@@ -2,6 +2,14 @@
 
 Cada línea sale tal cual en la ventana de actualizar.
 
+## 0.3.2 · 22 de diciembre de 2026
+
+- El botón «Jugar» abre Minecraft y, con Prism Launcher, entra directo en el servidor.
+- Con cualquier otro launcher, los servidores encendidos salen solos en Multijugador. Los de tus amigos también.
+- El paquete con los mods del servidor se abre directamente en Prism Launcher o en la app de Modrinth.
+- El campamento se encoge en Ajustes, Mods, Copias y Consola, y deja más sitio a lo que miras.
+- Al minimizar la ventana puede irse junto al reloj. Se elige en los ajustes de la aplicación.
+
 ## 0.3.1 · 22 de diciembre de 2026
 
 - Un engranaje arriba a la derecha con los ajustes de la aplicación: qué hace al cerrarla, abrirse con el PC, el tamaño de todo y cuánto ocupa.

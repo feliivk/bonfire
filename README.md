@@ -18,8 +18,8 @@ Windows 10 debería ir igual, pero todavía no se ha probado. No está firmado, 
 que Windows puede avisar la primera vez: **Más información** y **Ejecutar de
 todas formas**.
 
-Cuando haya una versión nueva junto al programa, aparece un botón junto al
-nombre para ponerla sin volver a instalar nada.
+Cuando haya una versión nueva, aparece un botón abajo a la izquierda para ponerla
+sin volver a instalar nada.
 
 ## Qué hace
 
@@ -30,7 +30,8 @@ nombre para ponerla sin volver a instalar nada.
 - **Traer lo que ya tienes:** un servidor hecho a mano, una instancia de Prism o
   de otro launcher, un modpack descargado o un mundo tuyo.
 - **Como instancias:** nombre, icono, grupo, copiar, exportar y accesos directos
-  que lo encienden.
+  que lo encienden. Cada uno acampa en su paisaje, con su color de fuego: bosque,
+  nieve, desierto, costa, cerezos o cueva.
 - **Mods y plugins:** de Modrinth y Hangar, buscando desde la ventana. De
   CurseForge, bajando el archivo con el navegador: bonfire lo reconoce al llegar.
   Si uno no deja encender el servidor, señala el más probable y enciende sin él.

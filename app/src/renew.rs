@@ -2,7 +2,7 @@
 //! mundo y cómo volver a la de antes.
 
 use crate::backups::{Anyway, or_why};
-use crate::import::EVERY;
+use crate::import::{EVERY, warning};
 use crate::packs::{plays_on, upload_label};
 use crate::shop::Picked;
 use crate::ui::{Confirm, Dialog, Icon, Notice, Pic, Progress, Retry, Wait, again, attempt, browse, go, icon, say};
@@ -26,6 +26,8 @@ pub struct Next {
     picture: String,
     pixels: bool,
     from: PackFrom,
+    /// Lo que conviene saber de quien lo hizo.
+    warning: Option<&'static str>,
 }
 
 impl Next {
@@ -37,6 +39,7 @@ impl Next {
             picture: found.icon.as_ref().map(|raw| pics::link("image/png", raw)).unwrap_or_default(),
             pixels: found.icon.as_deref().is_some_and(pics::tiny),
             from: PackFrom::File(found.path.clone()),
+            warning: warning(found),
         }
     }
 
@@ -48,6 +51,7 @@ impl Next {
             picture: pack.icon.clone().unwrap_or_default(),
             pixels: false,
             from: PackFrom::Upload(upload),
+            warning: None,
         }
     }
 }
@@ -222,6 +226,9 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
                 li { "Antes se guarda una copia, y durante {UNDO_DAYS} días puedes volver." }
             }
             p { class: "muted", "Tus amigos también tienen que pasar a {version} para entrar." }
+            if let Some(warning) = next.warning {
+                p { class: "muted", "{warning}" }
+            }
             if let Some(job) = view.job.clone().filter(|_| busy()) {
                 Progress { job }
             }

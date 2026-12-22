@@ -37,6 +37,21 @@ fn about(game: &Profile, found: &Found) -> String {
     text
 }
 
+/// Un archivo casi siempre lo hizo otra persona, y los mods son programas. Los que
+/// bonfire descarga de Modrinth, no: esos salen de su página.
+pub fn warning(found: &Found) -> Option<&'static str> {
+    if !found.path.is_file() {
+        return None;
+    }
+    match found.shape {
+        Shape::Server | Shape::Export => Some("Un servidor es un programa: ábrelo solo si te fías de quien lo hizo."),
+        Shape::Pack | Shape::Instance if found.own > 0 => {
+            Some("Trae mods, que son programas: ábrelo solo si te fías de quien lo hizo.")
+        }
+        Shape::Pack | Shape::Instance => None,
+    }
+}
+
 fn picture(found: &Found) -> String {
     found.icon.as_ref().map(|raw| pics::link("image/png", raw)).unwrap_or_default()
 }
@@ -220,9 +235,7 @@ pub fn Review(draft: Draft, found: Found, onchange: EventHandler<Found>, onback:
     let looking = use_signal(|| false);
     // Solo se pregunta la versión si no hubo forma de saberla.
     let unknown = use_hook(|| found.version.is_empty());
-    // Un archivo casi siempre lo hizo otra persona. Lo que descarga bonfire de una
-    // lista de mods, no: eso sale de su página.
-    let foreign = use_hook(|| matches!(found.shape, Shape::Server | Shape::Export) && found.path.is_file());
+    let foreign = use_hook(|| warning(&found));
     let versions = use_resource(move || async move {
         match (unknown, game.kinds.iter().find(|k| k.id == "vanilla")) {
             (true, Some(kind)) => engine().releases(&game.id, &kind.id).await.unwrap_or_default(),
@@ -266,11 +279,11 @@ pub fn Review(draft: Draft, found: Found, onchange: EventHandler<Found>, onback:
                         "Se hace una copia: el original se queda como está."
                         if instance { " Los mods que solo sirven para jugar, como los de gráficos, llegan apagados." }
                     }
-                    if foreign {
-                        p { class: "small muted", "Un servidor es un programa: ábrelo solo si te fías de quien lo hizo." }
+                    if let Some(foreign) = foreign {
+                        p { class: "small muted", "{foreign}" }
                     }
                     if let Some(place) = &found.lost {
-                        Notice { title: "Falta su mundo", text: "Lo guarda en «{words::shorten(place, 60)}», y ahí no hay ninguno. Si sigues, empezará uno nuevo." }
+                        Notice { title: "Falta su mundo", text: "Lo guarda en «{words::tail(place, 60)}», y de ahí no se pudo traer. Si sigues, empezará uno nuevo." }
                     }
                     if let Some(place) = &found.away {
                         div { class: "small muted",

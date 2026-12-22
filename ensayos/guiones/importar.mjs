@@ -55,6 +55,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   const review = async (path, button) => {
     await p.click('Crear servidor');
     await p.click('Importar');
+    if (await p.js(`document.querySelector('main').innerText.includes('Elegir otro')`)) await p.click('Elegir otro');
     elegir(p, path);
     await p.click(button);
     await p.text('Se hace una copia');
@@ -85,4 +86,40 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   const foreign = await review(zip, 'Elegir un archivo');
   ok(foreign.includes('ábrelo solo si te fías'), 'recuerda que es un programa');
   await p.shot('49c-de-otra-persona', { full: true });
+  // Pulsar otra vez lo mismo no descarta lo elegido.
+  await p.click('css:.segments label:has(input:checked)');
+  await p.wait(200);
+  ok(await p.js(`document.querySelector('main').innerText.includes('Se hace una copia')`), 'sigue lo que se eligió');
+
+  // Un modpack puede llevar dentro mods de quien lo hizo.
+  const pack = join(p.dir, 'modpack'), index = { formatVersion: 1, game: 'minecraft', versionId: '1', name: 'De alguien', files: [], dependencies: { minecraft: '26.3', 'fabric-loader': '0.17.2' } };
+  mkdirSync(join(pack, 'overrides', 'mods'), { recursive: true });
+  writeFileSync(join(pack, 'modrinth.index.json'), JSON.stringify(index));
+  writeFileSync(join(pack, 'overrides', 'mods', 'suyo.jar'), 'nada');
+  const packed = join(p.dir, 'de-alguien-pack.zip');
+  execFileSync(join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-c', '-f', packed, '-C', pack, '.']);
+  const inside = await review(packed, 'Elegir un archivo');
+  ok(inside.includes('Trae mods, que son programas'), 'también en un modpack');
+  await p.shot('49d-modpack-de-otra-persona', { full: true });
+
+  // Lo que exportó otro bonfire: un dibujo inventado y dos veces el mismo mod.
+  const theirs = join(p.dir, 'de-otro-bonfire');
+  const mine = JSON.parse(readFileSync(join(p.dir, 'bonfire/servidores/cursed-walking/bonfire.json'), 'utf8'));
+  mkdirSync(join(theirs, 'servidor'), { recursive: true });
+  writeFileSync(join(theirs, 'servidor', 'server.properties'), 'server-ip=127.0.0.1\n');
+  writeFileSync(join(theirs, 'bonfire.json'), JSON.stringify({ ...mine, name: 'De otro', icon: { drawing: '../../%FF' }, addons: [...mine.addons, ...mine.addons] }));
+  await review(theirs, 'Elegir una carpeta');
+  await p.click('css:.summary input[type=checkbox]');
+  await p.click('css:.summary .btn-main');
+  await p.until(`document.querySelector('h1')?.innerText === 'De otro'`, 'que se importe');
+  await p.wait(500);
+  ok(!p.ended(), 'la ventana sigue');
+
+  // Una imagen de otra página no se pide: podría mandar a cualquier parte.
+  const asked = await p.js(`new Promise(r => {
+    document.addEventListener('securitypolicyviolation', e => r(e.effectiveDirective), { once: true });
+    new Image().src = 'http://127.0.0.1:9/x.png';
+    setTimeout(() => r('la pidió'), 3000);
+  })`);
+  ok(asked === 'img-src', 'el navegador tampoco la pediría: ' + asked);
 });

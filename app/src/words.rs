@@ -129,6 +129,17 @@ pub fn shorten(name: &str, most: usize) -> String {
     whole.trim_end_matches([' ', ',', '-', ':']).into()
 }
 
+/// El final de una ruta larga, que es lo que la distingue.
+pub fn tail(path: &str, most: usize) -> String {
+    let long = path.chars().count();
+    if long <= most {
+        return path.into();
+    }
+    let end: String = path.chars().skip(long - most).collect();
+    let folder = end.find(['/', '\\']).unwrap_or(0);
+    format!("…{}", &end[folder..])
+}
+
 /// Un modpack con su versión, que a veces ya lleva el nombre dentro.
 pub fn pack(title: &str, version: &str) -> String {
     let version = version.trim_end_matches(".zip");
@@ -440,6 +451,9 @@ mod tests {
         assert_eq!(shorten("Cursed Walking - A Modern Zombie Apocalypse", 32), "Cursed Walking");
         assert_eq!(shorten("El servidor de los viernes por la noche", 32), "El servidor de los viernes por");
         assert_eq!(shorten("Unapalabrademasiadolargaparacaberentera", 32).chars().count(), 32);
+        assert_eq!(tail(r"D:\juegos\aldea", 20), r"D:\juegos\aldea");
+        assert_eq!(tail(r"C:\Users\Ana\Documentos\servidores\aldea", 20), r"…\servidores\aldea");
+        assert_eq!(tail("unacarpetaconunnombrelarguísimo", 10), "…larguísimo");
     }
 
     #[test]

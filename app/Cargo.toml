@@ -1,6 +1,9 @@
 [package]
 name = "bonfire"
 version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
 edition = "2024"
 description = "Servidores de juegos para amigos, sin abrir puertos"
 

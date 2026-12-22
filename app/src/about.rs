@@ -149,6 +149,7 @@ pub fn About() -> Element {
                         "Abrir la carpeta"
                     }
                 }
+                p { class: "small muted", "Software libre (AGPL-3.0)." }
                 details { ontoggle: move |_| reading.set(true),
                     summary { class: "link", "Licencias de letras, iconos y librerías" }
                     // Son miles de líneas: solo están si alguien las abre.

@@ -616,7 +616,7 @@ async fn se_actualiza_desde_internet() {
     let program = home.0.join("programa").join("bonfire.exe");
     put(&home.0, "programa/bonfire.exe", "la de antes");
     // Mientras no haya nada publicado, el sitio no tiene ni el aviso.
-    assert!(engine.look_for_update(&program).await.is_err());
+    assert_eq!(engine.look_for_update(&program).await.unwrap(), None);
     origin.released.store(true, Ordering::Relaxed);
     let fresh = engine.look_for_update(&program).await.unwrap().unwrap();
     assert_eq!((fresh.notice.version.as_str(), fresh.notice.notes.len()), ("9.9.9", 1));

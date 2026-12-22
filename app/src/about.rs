@@ -6,7 +6,7 @@ use crate::ui::{Dialog, Icon, Wait, attempt, icon, reveal};
 use crate::{engine, program, window};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use motor::update::{Fresh, NEWS, VERSION};
+use motor::update::{Fresh, VERSION};
 use std::time::Duration;
 use tokio::time::sleep;
 
@@ -23,7 +23,7 @@ enum Look {
 static LOOK: GlobalSignal<Look> = Signal::global(|| Look::Searching);
 static OPEN: GlobalSignal<bool> = Signal::global(|| false);
 
-const EVERY: Duration = Duration::from_secs(15 * 60);
+const EVERY: Duration = Duration::from_secs(60 * 60);
 
 async fn look() {
     if *LOOK.peek() == Look::Installing {
@@ -85,7 +85,6 @@ pub fn About() -> Element {
         return rsx! {};
     }
     let busy = LOOK() == Look::Installing;
-    let place = if NEWS.is_some() { "" } else { " en la carpeta del programa" };
     let off = turning_off(&SNAP.read());
     rsx! {
         Dialog { title: "bonfire {VERSION}", onclose: move |_| if !busy { *OPEN.write() = false },
@@ -96,7 +95,7 @@ pub fn About() -> Element {
                         Wait {}
                     },
                     Look::Current => rsx! {
-                        p { class: "muted", "No hay una versión más nueva{place}." }
+                        p { class: "muted", "No hay una versión más nueva." }
                         button { r#type: "button", class: "btn btn-s", onclick: move |_| again(), "Buscar otra vez" }
                     },
                     Look::Failed(why) => rsx! {

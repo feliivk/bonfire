@@ -3,16 +3,17 @@
 
 use crate::engine::Engine;
 use crate::files;
-use crate::http::{Download, Hash, Http, Progress};
+use crate::http::{Download, Hash, Http, Missing, Progress};
 use crate::version::Version;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Dónde se anuncian por internet. Vacío hasta que haya un sitio público; las
-/// que estén junto al programa se encuentran igual.
-pub const NEWS: Option<&str> = None;
+/// Dónde se anuncian por internet: la última que se publicó en GitHub. Mientras el
+/// repositorio sea privado no hay nada ahí, y las que estén junto al programa se
+/// encuentran igual.
+pub const NEWS: &str = "https://github.com/feliivk/bonfire/releases/latest/download/novedades.json";
 
 /// La versión de este programa.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -73,6 +74,8 @@ pub async fn look(http: &Http, web: Option<&str>, folder: &Path, current: &str) 
                 let base = web.rsplit_once('/').map_or(web, |(base, _)| base).to_string();
                 found.push(Fresh { notice, from: From::Web(base) });
             }
+            // Todavía no se publicó ninguna ahí.
+            Err(e) if e.is::<Missing>() => {}
             Err(e) => failed = Some(e),
         }
     }

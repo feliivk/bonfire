@@ -39,6 +39,18 @@ pub struct Download {
     pub size: Option<u64>,
 }
 
+/// El sitio contestó, pero no tiene eso.
+#[derive(Debug)]
+pub struct Missing(String);
+
+impl std::fmt::Display for Missing {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{} no tiene lo que se pidió.", self.0)
+    }
+}
+
+impl std::error::Error for Missing {}
+
 pub type Progress<'a> = &'a (dyn Fn(u64, Option<u64>) + Send + Sync);
 
 enum Hasher {
@@ -144,7 +156,7 @@ impl Http {
         let answer = answer.with_context(|| format!("No se pudo llegar a {host}. Comprueba tu conexión a internet."))?;
         match answer.status() {
             s if s.is_success() => Ok(answer),
-            StatusCode::NOT_FOUND => bail!("{host} no tiene lo que se pidió."),
+            StatusCode::NOT_FOUND => Err(Missing(host.into()).into()),
             StatusCode::TOO_MANY_REQUESTS => bail!("{host} pide esperar un poco antes de seguir. Prueba en un minuto."),
             s => bail!("{host} contestó con un error ({}). Prueba más tarde.", s.as_u16()),
         }

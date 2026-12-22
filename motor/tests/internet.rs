@@ -120,3 +120,12 @@ async fn modpacks_y_reconocer_un_archivo() {
     let found = shop.identify(&["0".repeat(128), hash.clone()]).await.unwrap();
     assert_eq!((found.len(), found[&1].0.title.as_str()), (1, pack.title.as_str()));
 }
+
+#[tokio::test]
+#[ignore = "usa internet"]
+async fn pregunta_por_una_version_nueva() {
+    let nowhere = std::env::temp_dir().join("bonfire-sin-nada-al-lado");
+    // Si el repositorio es privado no hay ninguna, y tampoco es un error.
+    let found = motor::update::look(&Http::new().unwrap(), Some(motor::update::NEWS), &nowhere, "0.0.1").await.unwrap();
+    println!("{:?}", found.map(|f| f.notice.version));
+}

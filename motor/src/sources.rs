@@ -36,7 +36,7 @@ impl Default for Endpoints {
             adoptium: "https://api.adoptium.net".into(),
             modrinth: "https://api.modrinth.com".into(),
             hangar: "https://hangar.papermc.io".into(),
-            news: crate::update::NEWS.map(Into::into),
+            news: Some(crate::update::NEWS.into()),
         }
     }
 }

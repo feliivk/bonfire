@@ -57,6 +57,11 @@ pub fn Toasts() -> Element {
             toasts.drain(..extra);
         }
     });
+    rsx! { Shelf {} }
+}
+
+#[component]
+fn Shelf() -> Element {
     rsx! {
         div { class: "toasts", role: "alert",
             for toast in TOASTS() {
@@ -502,6 +507,8 @@ pub fn Dialog(title: String, #[props(default)] wide: bool, onclose: EventHandler
                 h2 { id: "dialogo-titulo", "{title}" }
                 {children}
             }
+            // Con un diálogo abierto, los de la ventana quedan detrás y a oscuras.
+            Shelf {}
         }
     }
 }

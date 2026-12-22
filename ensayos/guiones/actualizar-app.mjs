@@ -39,6 +39,12 @@ try {
     ok(!isNew(), 'dañada, no se cambia');
     await p.wait(200);
     await p.shot('142-danada');
+    const seen = `(() => { const toast = document.querySelector('.dialog .toast'), box = toast.getBoundingClientRect();
+      return toast.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })()`;
+    ok(await p.js(seen), 'el aviso se ve por encima del diálogo');
+    await p.click('css:.dialog .toast .btn');
+    await p.gone('está dañado');
+    ok(await p.js(`document.querySelector('.dialog').open`), 'cerrar el aviso no cierra el diálogo');
     notice();
     await p.key('Escape', 'Escape', 27);
 

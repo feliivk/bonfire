@@ -1027,11 +1027,14 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 }
 .dialog[data-wide] { width: min(46rem, calc(100vw - 2 * var(--space-md))); max-height: min(90vh, 52rem); }
 .update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm) var(--space-md); }
-.dialog > div { display: flex; flex-direction: column; gap: var(--space-md); }
+.dialog > div:not(.toasts) { display: flex; flex-direction: column; gap: var(--space-md); }
 .dialog::backdrop { background: var(--color-backdrop); }
 @starting-style {
   .dialog[open] { opacity: 0; transform: translateY(8px); }
+  /* Mientras el diálogo se mueve, lo que va fijo se coloca dentro de él. */
+  .dialog > .toasts { opacity: 0; }
 }
+.dialog > .toasts { transition: opacity 0s var(--dur-dialog); }
 .dialog pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 .toasts {

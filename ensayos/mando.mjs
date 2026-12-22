@@ -93,15 +93,14 @@ export async function open({ name = own, port = +(process.env.PUERTO ?? 9333), f
     while (Date.now() < end) { if (await js(code)) return; await wait(60); }
     throw new Error('no llegó: ' + what + '\n' + (await js(`[...document.querySelectorAll('main, dialog[open], .toast')].map(e => e.innerText).join('\\n---\\n').replace(/\\n+/g, ' | ')`)).slice(0, 700));
   };
-  // La ventana está fuera de la pantalla, pero los menús, las listas y los globos de
-  // ayuda salen siempre dentro, encima de lo que esté haciendo quien use el PC. Y los
-  // enlaces que no pasen por `ui::Link` le abrirían el navegador: son un error.
+  // La ventana está fuera de la pantalla, pero las listas y los globos de ayuda salen
+  // siempre dentro, encima de lo que esté haciendo quien use el PC. El menú del botón
+  // derecho lo para `ensayo.rs`. Y los enlaces que no pasen por `ui::Link` le abrirían
+  // el navegador: son un error.
   const shut = async () => {
     await until('!!window.interpreter', 'la página');
     await js(`(() => {
-      const stop = Event.prototype.stopImmediatePropagation, quiet = e => e.isTrusted && e.preventDefault();
-      Event.prototype.stopImmediatePropagation = function () { if (this.type === 'contextmenu') quiet(this); stop.call(this); };
-      addEventListener('contextmenu', quiet, true);
+      const quiet = e => e.isTrusted && e.preventDefault();
       addEventListener('mousedown', e => e.target.closest('select') && quiet(e), true);
       addEventListener('keydown', e => e.target.closest('select, [type=time]') && e.key !== 'Tab' && !/^[0-9]$/.test(e.key) && quiet(e), true);
       const style = document.createElement('style');

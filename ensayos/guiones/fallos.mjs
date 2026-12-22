@@ -40,7 +40,7 @@ await run({}, async (p, ok) => {
   await p.shot('93-consola-con-errores');
   await p.click('Avisos y errores');
   await p.wait(200);
-  ok(await p.js(`[...document.querySelectorAll('.log p')].every(e => ['warn', 'error'].includes(e.dataset.level))`), 'solo avisos y errores');
+  ok(await p.js(`[...document.querySelectorAll('.log [data-level]')].every(e => ['warn', 'error'].includes(e.dataset.level))`), 'solo avisos y errores');
   rmSync(join(files, 'falla.txt'));
   await p.wait(550);
   await encender(p);

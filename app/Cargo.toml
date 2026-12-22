@@ -18,6 +18,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 webbrowser = { version = "1", features = ["hardened"] }
 
 [target.'cfg(windows)'.dependencies]
+# Los mismos que ya trae wry: el menú del botón derecho no se elige desde Dioxus.
+webview2-com = "0.38"
+windows-core = "0.61"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",

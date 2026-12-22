@@ -15,6 +15,8 @@ mod home;
 mod import;
 mod instance;
 mod kit;
+#[cfg(windows)]
+mod menus;
 mod packs;
 mod pick;
 mod pics;
@@ -79,6 +81,8 @@ pub struct Rehearsal {
     pub picks: fn() -> Option<PathBuf>,
     /// Las páginas y carpetas que se abrirían.
     pub opens: fn(&str),
+    /// Lo que ofrecería el menú del botón derecho.
+    pub menus: fn(&str),
     /// Con qué se vuelve a abrir al actualizarse.
     pub again: Vec<String>,
 }
@@ -165,6 +169,8 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     if let Some(rehearsal) = &rehearsal {
         let _ = pick::ANSWER.set(rehearsal.picks);
         let _ = ui::OPENS.set(rehearsal.opens);
+        #[cfg(windows)]
+        let _ = menus::TOLD.set(rehearsal.menus);
         let _ = window::AGAIN.set(rehearsal.again.clone());
         (rehearsal.started)(engine().clone());
     }

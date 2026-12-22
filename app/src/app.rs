@@ -78,6 +78,10 @@ async fn obey() {
 pub fn App() -> Element {
     use_hook(|| {
         window::zoom(PREFS.peek().zoom);
+        #[cfg(windows)]
+        if let Err(e) = crate::menus::trim() {
+            eprintln!("aviso: el botón derecho trae el menú de una página: {e}");
+        }
         // Aquí y no más tarde: escondida, la página ya no avanza.
         if window::starts_hidden() {
             check(tray::hide());

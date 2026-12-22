@@ -93,10 +93,11 @@ pub fn Console(id: String, on: bool) -> Element {
                 } else {
                     div {
                         for line in lines.read().iter().filter(shown) {
-                            p {
+                            // Con un párrafo por renglón, al copiar varios saldrían líneas en blanco.
+                            div {
                                 key: "{line.number}",
+                                "data-time": "{line.time}",
                                 "data-level": match line.level { Level::Info => "info", Level::Warn => "warn", Level::Error => "error", Level::Typed => "typed" },
-                                time { "{line.time}" }
                                 span { if line.level == Level::Typed { "> " } "{line.text}" }
                             }
                         }

@@ -113,11 +113,12 @@ pub fn aside() -> bool {
 const SCRIPT: &str = r#"
 document.documentElement.lang = 'es';
 document.documentElement.spellcheck = false;
-// Copiar y pegar con el botón derecho, solo donde hay algo que copiar. Dioxus lo
-// quita de todas partes, así que ahí no hay que dejar que se entere.
+// El botón derecho sobre una dirección, un código o un renglón lo elige entero, si no
+// había nada elegido debajo. Así su menú trae «Copiar».
 addEventListener('contextmenu', e => {
-  if (e.target.closest('input, textarea, .selectable, .code, .address, .log')) e.stopImmediatePropagation();
-  else e.preventDefault();
+  const line = e.target.closest('.address, .code, .log [data-level], .prose :is(h3, p, li)'), chosen = getSelection();
+  const under = r => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (line && (chosen.isCollapsed || ![...chosen.getRangeAt(0).getClientRects()].some(under))) chosen.selectAllChildren(line);
 }, true);
 for (const kind of ['dragover', 'drop']) addEventListener(kind, e => e.preventDefault());
 // Con la rueda, un enlace se abriría en una ventana suelta y no en el navegador.
@@ -229,8 +230,8 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
         .with_background_color((NIGHT.0, NIGHT.1, NIGHT.2, 255))
         .with_data_directory(engine().folder().join("ventana"))
         .with_disable_drag_drop_handler(true)
-        // Lo mismo al desarrollar que en el programa que se reparte.
-        .with_disable_context_menu(true)
+        // En Windows se elige qué trae, en `menus.rs`.
+        .with_disable_context_menu(cfg!(not(windows)))
         .with_close_behaviour(WindowCloseBehaviour::WindowHides)
         .with_tray_icon_show_window_on_click(false)
         .with_windows_browser_args(format!("{BROWSER_ARGS} {}", rehearsal.unwrap_or_default()))

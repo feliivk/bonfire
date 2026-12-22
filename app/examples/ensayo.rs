@@ -21,6 +21,7 @@
 //! - `caidos`: mientras exista, los sitios contestan con un error.
 //! - `bluemap`: ese plugin ya salió para la 26.4, y el modpack sacó otra versión.
 //! - `navegador.txt`: la última página o carpeta que se abriría.
+//! - `menu.txt`: lo que ofrecería el último menú del botón derecho.
 //! - `pc`: donde se buscan servidores e instancias que ya se tuvieran. También
 //!   está ahí el launcher de mentira, que apunta en `abierto.txt` qué le piden.
 //! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack, un mapa
@@ -236,6 +237,7 @@ fn main() {
             },
             picks: picked,
             opens: |what| std::fs::write(dir().join("navegador.txt"), what).unwrap(),
+            menus: |what| std::fs::write(dir().join("menu.txt"), what).unwrap(),
             again: vec![std::env::args().nth(1).unwrap()],
         }),
     )

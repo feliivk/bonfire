@@ -48,10 +48,6 @@ await run({}, async (p, ok) => {
   await p.key('Escape', 'Escape', 27);
   await p.until(`!document.querySelector('dialog')`, 'todo cerrado');
 
-  // El botón derecho, solo donde hay algo que copiar.
-  const right = q => p.js(`(e => { const c = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); e.dispatchEvent(c); return c.defaultPrevented; })(document.querySelector('${q}'))`);
-  ok(!await right('.address') && await right('.camp-name'), 'se puede copiar con el botón derecho donde toca');
-
   await hide(p);
   await p.wait(500);
   (await jugar(address, 'Marta')).destroy();

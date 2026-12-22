@@ -1032,8 +1032,9 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   user-select: text;
   cursor: text;
 }
-.log > div > p { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); overflow-wrap: anywhere; white-space: pre-wrap; }
-.log time { color: var(--color-muted); user-select: none; }
+.log [data-time] { position: relative; padding-left: 4.75rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* La hora se ve, pero no es texto: ni se elige ni se copia con su renglón. */
+.log [data-time]::before { content: attr(data-time); position: absolute; left: 0; color: var(--color-muted); }
 .log [data-level="warn"] span { color: var(--color-warn); }
 .log [data-level="error"] span { color: var(--color-error); }
 .log [data-level="typed"] span { color: var(--color-accent); }

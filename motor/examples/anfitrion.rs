@@ -6,8 +6,9 @@
 //! En la carpeta tiene que haber una `bonfire` con el servidor. Deja escrita la
 //! dirección en `direccion.txt`, manda al servidor cada línea de `orden.txt` y
 //! espera a que aparezca un archivo `fin`. La orden `admitir` mete en la lista
-//! blanca a quien se haya quedado fuera. Si no enciende por un mod, hace lo que
-//! propone la ventana. Con `anunciar`, el servidor sale en la lista del Minecraft
+//! blanca a quien se haya quedado fuera. `copia`, `cosas`, `devolver`, `echar`,
+//! `vetar` y `perdonar` hacen lo mismo que los botones de Jugadores con la última
+//! persona que entró. Si no enciende por un mod, hace lo que propone la ventana. Con `anunciar`, el servidor sale en la lista del Minecraft
 //! que esté abierto en este PC. Con `jugar`, además, abre él el de esa instancia,
 //! como el botón de la ventana.
 
@@ -29,6 +30,33 @@ async fn open(dir: &Path, network: Network, places: Places) -> Result<Engine> {
         places,
     })
     .await
+}
+
+/// Lo que lleva alguien, sin decir quién es.
+fn told(things: &Things) -> String {
+    let some: Vec<String> = things.items.iter().take(6).map(|(name, many)| format!("{name} ×{many}")).collect();
+    format!("nivel {}, {} cosas distintas: {}", things.level, things.items.len(), some.join(", "))
+}
+
+/// Lo que hacen los botones de la página de jugadores.
+async fn act(host: &Engine, id: &str, who: &str, what: &str) -> Result<String> {
+    match what {
+        "copia" => host.backup(id).await?,
+        "echar" => host.kick(id, who).await?,
+        "vetar" => host.ban(id, who, true).await?,
+        "perdonar" => host.ban(id, who, false).await?,
+        "cosas" | "devolver" => {
+            let has = host.belongings(id, who).await?;
+            let last = has.kept.first();
+            if what == "devolver" {
+                host.give_back(id, who, &last.context("No hay nada que devolver")?.from).await?;
+            }
+            let kept = last.map_or("nada".into(), |k| format!("{} de las {}", told(&k.things), k.at.format("%H:%M:%S")));
+            return Ok(format!("lleva {} · guardado ({}): {kept}", has.now.as_ref().map_or("?".into(), told), has.kept.len()));
+        }
+        _ => anyhow::bail!("no conozco esa orden"),
+    }
+    Ok("sí".into())
 }
 
 #[tokio::main]
@@ -125,10 +153,14 @@ async fn main() -> Result<()> {
         println!("{:>4} s  abierto {}", clock.elapsed().as_secs(), way.name);
     }
 
-    let (mut before, mut shut) = ((0, None), 0);
+    let (mut before, mut shut, mut last) = ((0, None), 0, String::new());
     while !end.exists() && clock.elapsed() < Duration::from_secs(3600) {
         let link = guest.snapshot().guests.first().and_then(|g| g.link);
-        let now = (view()?.players.len(), link.map(|l| l.direct));
+        let players = view()?.players;
+        if let Some(player) = players.last() {
+            last = player.name.clone();
+        }
+        let now = (players.len(), link.map(|l| l.direct));
         if now != before {
             let way = link.map_or("sin conexión".into(), |l| format!("{} ms, directo: {}", l.rtt.as_millis(), l.direct));
             println!("{:>4} s  jugando: {}  túnel: {way}", clock.elapsed().as_secs(), now.0);
@@ -152,8 +184,13 @@ async fn main() -> Result<()> {
             std::fs::remove_file(&orders)?;
             for line in lines.lines().filter(|l| !l.trim().is_empty()) {
                 println!("{:>4} s  orden: {line}", clock.elapsed().as_secs());
+                if ["copia", "cosas", "devolver", "echar", "vetar", "perdonar"].contains(&line) {
+                    let done = act(&host, &id, &last, line).await.unwrap_or_else(|e| format!("no: {e:#}"));
+                    println!("{:>4} s  {line}: {done}", clock.elapsed().as_secs());
+                    continue;
+                }
                 if line != "admitir" {
-                    host.command(&id, line)?;
+                    host.command(&id, &line.replace("{quien}", &last))?;
                     continue;
                 }
                 for player in &refused {

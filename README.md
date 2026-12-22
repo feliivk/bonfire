@@ -36,9 +36,12 @@ nombre para ponerla sin volver a instalar nada.
   Si uno no deja encender el servidor, señala el más probable y enciende sin él.
 - **Modpacks:** cambiar de versión sin perder el mundo, y volver atrás durante 7
   días.
+- **Jugar:** un botón abre Minecraft. Con Prism Launcher entras directo; con
+  cualquier otro, el servidor sale solo en Multijugador, sin copiar la dirección.
+  A tus amigos les pasa igual.
 - **Los mods de quien juega:** un botón prepara un archivo con los mismos mods y el
-  servidor ya puesto, para importarlo en Prism, MultiMC, ATLauncher o la app de
-  Modrinth.
+  servidor ya puesto, y lo abre en Prism o en la app de Modrinth. También sirve
+  para MultiMC y ATLauncher.
 - **Amigos:** una invitación por persona, quién puede encender el servidor, quién
   es operador y la lista blanca con un clic. El chat de voz y el mapa también les
   llegan.
@@ -46,8 +49,8 @@ nombre para ponerla sin volver a instalar nada.
   cerrar, la ventana se puede esconder junto al reloj con todo en marcha.
 - **Ajustes explicados**, y un apartado avanzado con la orden de arranque y
   `server.properties` con interruptores.
-- **Ajustes de la app**, en el engranaje: qué hace al cerrarla, abrirse con el
-  PC, el tamaño de todo y cuánto ocupa.
+- **Ajustes de la app**, en el engranaje: qué hace al cerrarla o minimizarla,
+  abrirse con el PC, el tamaño de todo y cuánto ocupa.
 
 ![Un servidor encendido, con los amigos junto al fuego](docs/capturas/servidor.png)
 

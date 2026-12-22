@@ -1,6 +1,6 @@
 //! Los amigos: a quién se invitó, qué puede hacer y cómo le va la conexión.
 
-use crate::ui::{Confirm, CopyButton, Icon, Switch, Wait, attempt, check, go, icon, reveal};
+use crate::ui::{Confirm, CopyButton, Icon, Person, Switch, Wait, attempt, check, go, icon, reveal};
 use crate::{engine, pics, words};
 use chrono::Local;
 use dioxus::prelude::*;
@@ -120,20 +120,14 @@ fn state(friend: &FriendView) -> String {
 fn Friend(server: ServerView, friend: FriendView, open: bool, ontoggle: EventHandler<()>) -> Element {
     let light = (server.phase == Phase::On && friend.online).then_some(server.record.flame);
     rsx! {
-        button {
-            class: "friend-row",
-            aria_expanded: open,
-            "data-away": if !friend.online { "" },
-            onclick: move |_| ontoggle.call(()),
-            img { src: "{pics::camper(&friend.name, light)}", alt: "" }
-            div {
-                strong { "{friend.name}" }
-                span { class: "small", {state(&friend)} }
-            }
-            span { class: "friend-link small muted nums",
-                if let Some(link) = &friend.link { {words::link(link)} }
-            }
-            Icon { svg: icon::CHEVRON }
+        Person {
+            picture: pics::camper(&friend.name, light),
+            name: friend.name.clone(),
+            state: state(&friend),
+            side: friend.link.as_ref().map(words::link).unwrap_or_default(),
+            away: !friend.online,
+            open,
+            ontoggle,
         }
         if open {
             More { server, friend: friend.clone() }
@@ -173,7 +167,7 @@ fn More(server: ServerView, friend: FriendView) -> Element {
     };
     let start = allow.clone();
     rsx! {
-        div { class: "friend-more",
+        div { class: "person-more",
             if friend.joined_before {
                 p { class: "small muted", "Su código ya quedó unido a su PC y no le sirve a nadie más. Si cambia de PC, quítale el acceso y vuelve a invitarle." }
             } else if let Some(Some(code)) = code() {

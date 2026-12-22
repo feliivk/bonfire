@@ -280,6 +280,36 @@ pub fn CopyButton(text: Callback<(), String>, label: String, #[props(default)] c
     }
 }
 
+/// Alguien en una lista, con su muñeco. Al pulsarlo se abre lo que se puede hacer.
+#[component]
+pub fn Person(
+    picture: String,
+    name: String,
+    state: String,
+    /// Un dato corto, a la derecha.
+    side: String,
+    #[props(default)] away: bool,
+    open: bool,
+    ontoggle: EventHandler<()>,
+) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            class: "person",
+            aria_expanded: open,
+            "data-away": if away { "" },
+            onclick: move |_| ontoggle.call(()),
+            img { src: "{picture}", alt: "" }
+            div {
+                strong { "{name}" }
+                span { class: "small", "{state}" }
+            }
+            span { class: "person-side small muted nums", "{side}" }
+            Icon { svg: icon::CHEVRON }
+        }
+    }
+}
+
 /// Una línea de ajustes: qué es, qué cambia y el control a la derecha. `code`
 /// es cómo se llama en su archivo.
 #[component]

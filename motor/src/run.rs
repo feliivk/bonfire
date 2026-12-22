@@ -4,6 +4,7 @@ use crate::command;
 use crate::engine::Engine;
 use crate::fall::{Fall, Sign};
 use crate::log::{self, Level};
+use crate::players::is_name;
 use crate::server::{Phase, Player, Process, Record, Server, Side, Trouble, What, Who};
 use anyhow::{Context, Result, bail};
 use chrono::Local;
@@ -282,8 +283,10 @@ impl Engine {
         if let Some(player) = refused.filter(|_| knocked) {
             server.event(What::Refused { friend: player.friend(), player: player.name });
         }
+        let now = Local::now().naive_local();
         if let Some(player) = joined {
             let friend = player.friend();
+            server.note(|diary| diary.came(&player.name, friend.clone(), now));
             let _ = server.edit(|r| {
                 let access = match &player.who {
                     Who::Owner => Some(&mut r.owner),
@@ -301,6 +304,7 @@ impl Engine {
             server.event(What::Joined { player: player.name, friend });
         }
         if let Some(player) = left.filter(|_| gone) {
+            server.note(|diary| diary.went(Some(&player), now));
             server.event(What::Left { player });
         }
         if notable {
@@ -330,19 +334,19 @@ impl Engine {
         if server.state().phase != Phase::On {
             return Ok(());
         }
-        let mut commands: Vec<String> = record.demote.iter().map(|p| rules.revoke.replace("{player}", p)).collect();
+        let mut orders: Vec<(String, &String)> = record.demote.iter().map(|p| (p.clone(), &rules.revoke)).collect();
         server.edit(|r| {
             r.demote.clear();
             for access in r.friends.values_mut().chain([&mut r.owner]).filter(|a| a.operator != a.granted) {
                 if let Some(player) = &access.player {
-                    let rule = if access.operator { &rules.grant } else { &rules.revoke };
-                    commands.push(rule.replace("{player}", player));
+                    orders.push((player.clone(), if access.operator { &rules.grant } else { &rules.revoke }));
                     access.granted = access.operator;
                 }
             }
         })?;
-        for command in commands {
-            server.state().send(&command);
+        // Sin cuentas de pago alguien puede llamarse `@a`, y sería una orden para todos.
+        for (player, order) in orders.iter().filter(|(player, _)| is_name(player)) {
+            server.state().send(&order.replace("{player}", player));
         }
         Ok(())
     }
@@ -378,6 +382,7 @@ impl Engine {
             state.phase = if crash { Phase::Crashed(trouble.clone()) } else { Phase::Off };
             (crash.then_some(trouble), again)
         };
+        server.note(|diary| diary.went(None, Local::now().naive_local()));
         let _ = server.edit(|r| r.process = None);
         server.running.send_replace(false);
         server.event(match crash {

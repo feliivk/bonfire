@@ -122,7 +122,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.click('css:.summary input[type=checkbox]');
   await p.click('css:.summary .btn-main');
   await apagado(p, 'montado con el paquete oficial');
-  await p.click('css:.tab:nth-child(3)');
+  await p.click('Mods');
   await p.until(`document.querySelectorAll('.mods tbody tr').length === 2`, 'sus dos mods');
 
   // Con la instancia con la que ya se juega, y uno de sus mundos.
@@ -141,7 +141,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.click('css:.summary input[type=checkbox]');
   await p.click('css:.summary .btn-main');
   await apagado(p, 'montado con la instancia');
-  await p.click('css:.tab:nth-child(3)');
+  await p.click('Mods');
   await p.until(`document.querySelectorAll('.mods tbody tr').length === 5`, 'sus cinco mods');
   await p.wait(300);
   await p.shot('59-mods-de-la-instancia');

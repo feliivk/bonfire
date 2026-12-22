@@ -23,9 +23,11 @@ pub mod loaders;
 pub mod log;
 mod mend;
 mod mods;
+mod nbt;
 mod nearby;
 pub mod packs;
 mod play;
+mod players;
 pub mod prefs;
 pub mod profile;
 pub mod programs;
@@ -56,6 +58,7 @@ pub use mend::{Fix, Why};
 pub use mods::Results;
 pub use nearby::Nearby;
 pub use play::{Way, Whose};
+pub use players::{Belongings, Keeper, Keepsake, Regular, Things};
 pub use renew::{PackChange, PackFrom, UNDO_DAYS, pack_order};
 pub use server::{
     Access, Advanced, BackupPlan, Before, BuildInfo, Event, Job, PackInfo, Phase, Player, Process, Record, Side, Trouble, Usage,

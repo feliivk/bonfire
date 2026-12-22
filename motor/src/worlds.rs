@@ -1,13 +1,12 @@
 //! Los mundos que ya están en el PC, para seguirlos con amigos: los de quien
 //! juega solo, el de otro servidor o un mapa descargado.
 
+use crate::nbt::{Leaf, leaves, unpack};
 use crate::tree::Tree;
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
-use flate2::read::GzDecoder;
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -88,7 +87,7 @@ impl World {
             Leaf::Byte(on) => (on != 0).to_string(),
             Leaf::Int(many) => many.to_string(),
             Leaf::Text(text) => text,
-            Leaf::Long(_) => return,
+            Leaf::Long(_) | Leaf::Float(_) => return,
         };
         self.rules.insert(name.trim_start_matches("minecraft:").into(), value);
     }
@@ -136,11 +135,12 @@ pub fn read(folder: &Path) -> Result<World> {
 pub(crate) fn from(folder: &Path, name: &str, file: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<World> {
     let mut world = World { folder: folder.into(), name: name.into(), ..World::default() };
     let level = file(LEVEL).context("No se pudo leer level.dat")?;
-    leaves(&level, &mut |path, leaf| world.learn(path, leaf))?;
+    let read = |raw: &[u8], on: &mut dyn FnMut(&[String], Leaf)| leaves(&unpack(raw)?, on);
+    read(&level, &mut |path, leaf| world.learn(path, leaf)).context("No se entiende su archivo level.dat")?;
     if let Some(raw) = file(RULES) {
         // Los nombres de las reglas no se confunden con nada, estén a la altura
         // que estén. Y si no se entiende, el mundo se puede seguir igual.
-        let _ = leaves(&raw, &mut |path, leaf| match path.last() {
+        let _ = read(&raw, &mut |path, leaf| match path.last() {
             Some(name) if name != "DataVersion" => world.rule(name, leaf),
             _ => {}
         });
@@ -241,104 +241,11 @@ impl Part {
     }
 }
 
-const COMPOUND: u8 = 10;
-
-/// Un valor suelto, de las clases que interesan aquí.
-enum Leaf {
-    Byte(u8),
-    Int(i32),
-    Long(i64),
-    Text(String),
-}
-
-/// Recorre un archivo NBT y da cada valor con los nombres que llevan a él.
-fn leaves(raw: &[u8], on: &mut dyn FnMut(&[String], Leaf)) -> Result<()> {
-    let mut data = vec![];
-    GzDecoder::new(raw).take(64 << 20).read_to_end(&mut data)?;
-    let mut nbt = Nbt { data: &data };
-    ensure!(nbt.byte()? == COMPOUND, "level.dat no es válido");
-    nbt.text()?;
-    nbt.walk(COMPOUND, &mut vec![], on)
-}
-
-/// Lo justo del formato NBT para leer unos pocos datos y saltarse el resto.
-struct Nbt<'a> {
-    data: &'a [u8],
-}
-
-impl Nbt<'_> {
-    fn take(&mut self, n: usize) -> Result<&[u8]> {
-        let (head, rest) = self.data.split_at_checked(n).context("level.dat está cortado")?;
-        self.data = rest;
-        Ok(head)
-    }
-
-    fn byte(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn length(&mut self) -> Result<usize> {
-        Ok(i32::from_be_bytes(self.take(4)?.try_into()?).max(0) as usize)
-    }
-
-    /// Pasa de largo una lista de números, de `size` bytes cada uno.
-    fn skip(&mut self, size: usize) -> Result<()> {
-        let many = self.length()?;
-        self.take(many * size)?;
-        Ok(())
-    }
-
-    fn text(&mut self) -> Result<String> {
-        let size = u16::from_be_bytes(self.take(2)?.try_into()?);
-        Ok(String::from_utf8_lossy(self.take(size.into())?).into_owned())
-    }
-
-    fn walk(&mut self, tag: u8, path: &mut Vec<String>, on: &mut dyn FnMut(&[String], Leaf)) -> Result<()> {
-        ensure!(path.len() < 64, "level.dat está dañado");
-        match tag {
-            1 => on(path, Leaf::Byte(self.byte()?)),
-            2 => _ = self.take(2)?,
-            3 => on(path, Leaf::Int(i32::from_be_bytes(self.take(4)?.try_into()?))),
-            4 => on(path, Leaf::Long(i64::from_be_bytes(self.take(8)?.try_into()?))),
-            5 => _ = self.take(4)?,
-            6 => _ = self.take(8)?,
-            7 => self.skip(1)?,
-            8 => on(path, Leaf::Text(self.text()?)),
-            9 => {
-                let (inner, many) = (self.byte()?, self.length()?);
-                // Cada pieza ocupa algo; si no, unos pocos bytes darían mil vueltas.
-                ensure!(inner != 0 || many == 0, "level.dat está dañado");
-                for _ in 0..many {
-                    path.push(String::new());
-                    self.walk(inner, path, on)?;
-                    path.pop();
-                }
-            }
-            COMPOUND => loop {
-                let inner = self.byte()?;
-                if inner == 0 {
-                    break;
-                }
-                let name = self.text()?;
-                path.push(name);
-                self.walk(inner, path, on)?;
-                path.pop();
-            },
-            11 => self.skip(4)?,
-            12 => self.skip(8)?,
-            0 => {}
-            _ => bail!("level.dat está dañado"),
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nbt::tests::{group, named, pack, text};
     use crate::tree::tests::{put, zip};
-    use flate2::{Compression, write::GzEncoder};
-    use std::io::Write;
 
     #[test]
     fn sabe_si_minecraft_lo_tiene_abierto() {
@@ -352,25 +259,6 @@ mod tests {
         drop(game);
         assert!(!in_use(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    fn named(tag: u8, name: &str, body: &[u8]) -> Vec<u8> {
-        [&[tag], &(name.len() as u16).to_be_bytes()[..], name.as_bytes(), body].concat()
-    }
-
-    fn text(value: &str) -> Vec<u8> {
-        [&(value.len() as u16).to_be_bytes()[..], value.as_bytes()].concat()
-    }
-
-    fn pack(root: &[u8]) -> Vec<u8> {
-        let mut gz = GzEncoder::new(vec![], Compression::fast());
-        gz.write_all(root).unwrap();
-        gz.finish().unwrap()
-    }
-
-    /// Un grupo de valores, con su nombre y el cero que lo cierra.
-    fn group(name: &str, inside: &[Vec<u8>]) -> Vec<u8> {
-        named(COMPOUND, name, &[inside.concat(), vec![0]].concat())
     }
 
     /// Un `level.dat` con esos valores y nada más.
@@ -411,11 +299,6 @@ mod tests {
         assert_eq!((world.rules["keepInventory"].as_str(), world.rules["random_tick_speed"].as_str()), ("true", "9"));
         assert_eq!(lines(&world), [("difficulty", "hard"), ("gamemode", "adventure"), ("hardcore", "true")]);
         assert!(world.fits("1.21.11") && world.fits("26.3") && !world.fits("1.21.10"));
-
-        // Una lista de dos mil millones de nadas ocupa cinco bytes.
-        let endless = group("", &[named(9, "x", &[0, 0x7f, 0xff, 0xff, 0xff])]);
-        std::fs::write(dir.join(LEVEL), pack(&endless)).unwrap();
-        assert!(read(&dir).unwrap_err().to_string().contains("dañado"));
 
         // Un archivo cortado da error, no un cuelgue ni un pánico.
         for cut in 1..root.len() - 1 {

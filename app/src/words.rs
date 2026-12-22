@@ -2,8 +2,9 @@
 
 use chrono::{Datelike, NaiveDateTime};
 use motor::worlds::World;
-use motor::{GuestPhase, GuestView, HostState, Phase, Player, Record, ServerView, Trouble, What, Who, Why};
+use motor::{GuestPhase, GuestView, HostState, Phase, Player, Record, ServerView, Things, Trouble, What, Who, Why};
 use std::path::Path;
+use std::time::Duration;
 
 /// El color del punto que acompaña a un estado.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -205,6 +206,10 @@ pub fn event(what: &What) -> String {
         What::Backup => "Copia guardada".into(),
         What::BackupFailed(_) => "No se pudo hacer la copia".into(),
         What::Restored => "Copia restaurada".into(),
+        What::Kicked(player) => format!("Echaste a {player}"),
+        What::Banned(player) => format!("Vetaste a {player}"),
+        What::Pardoned(player) => format!("{player} puede volver a entrar"),
+        What::GaveBack(player) => format!("{player} tiene otra vez sus cosas"),
         What::Updated(version) => format!("Actualizado a la {version}"),
         What::PackChanged { title, version } if version.is_empty() => format!("Otra versión de {title}"),
         What::PackChanged { title, version } => format!("Modpack cambiado: {}", pack(title, version)),
@@ -212,7 +217,7 @@ pub fn event(what: &What) -> String {
 }
 
 /// Para seguir una frase: «Falta memoria» → «falta memoria».
-fn lower(text: &str) -> String {
+pub fn lower(text: &str) -> String {
     let mut letters = text.chars();
     letters.next().map(|c| c.to_lowercase().chain(letters).collect()).unwrap_or_default()
 }
@@ -237,6 +242,13 @@ pub fn date(at: NaiveDateTime) -> String {
 /// Lo mismo con la hora.
 pub fn when(at: NaiveDateTime, now: NaiveDateTime) -> String {
     format!("{}, {}", day(at, now), at.format("%H:%M"))
+}
+
+/// Lo mismo, para empezar una línea: «Hoy, 18:20».
+pub fn moment(at: NaiveDateTime, now: NaiveDateTime) -> String {
+    let text = when(at, now);
+    let mut letters = text.chars();
+    letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
 /// De dónde y de cuándo es un mundo: «Versión 1.20.1, jugado ayer», o «En
@@ -275,6 +287,38 @@ pub fn lasting(since: NaiveDateTime, now: NaiveDateTime) -> String {
         (1, h, _) => format!("1 día y {h} h"),
         (d, h, _) => format!("{d} días y {h} h"),
     }
+}
+
+/// Cuánto ha jugado alguien. Pasadas unas horas, los minutos ya no dicen nada.
+pub fn played(time: Duration) -> String {
+    let minutes = time.as_secs() / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, 0) => String::new(),
+        (0, m) => format!("{m} min en total"),
+        (h @ 1..10, m @ 1..) => format!("{h} h {m} min en total"),
+        (h, _) => format!("{h} h en total"),
+    }
+}
+
+/// Cuándo se vio a alguien por última vez: «hoy a las 18:20», «el 12 dic».
+pub fn seen(at: NaiveDateTime, now: NaiveDateTime) -> String {
+    match day(at, now) {
+        near if near == "hoy" || near == "ayer" => format!("{near} a las {}", at.format("%H:%M")),
+        far => format!("el {far}"),
+    }
+}
+
+/// Lo que llevaba alguien, para reconocerlo de un vistazo: «Nivel 31, con Diamond
+/// Sword, Torch y 3 más».
+pub fn things(things: &Things) -> String {
+    const SHOWN: usize = 3;
+    let names: Vec<&str> = things.items.iter().take(SHOWN).map(|(name, _)| name.as_str()).collect();
+    let carried = match (names.join(", "), things.items.len().saturating_sub(SHOWN)) {
+        (none, _) if none.is_empty() => "sin nada encima".into(),
+        (some, 0) => format!("con {some}"),
+        (some, extra) => format!("con {some} y {extra} más"),
+    };
+    format!("Nivel {}, {carried}", things.level)
 }
 
 /// Un número con coma y un decimal como mucho.
@@ -362,6 +406,20 @@ mod tests {
     }
 
     #[test]
+    fn lo_que_juega_y_lo_que_lleva() {
+        let time = |minutes: u64| played(Duration::from_secs(minutes * 60 + 59));
+        assert_eq!(
+            [0, 35, 120, 200, 1625].map(time),
+            ["", "35 min en total", "2 h en total", "3 h 20 min en total", "27 h en total"]
+        );
+        let bag =
+            |names: &[&str]| super::things(&Things { items: names.iter().map(|n| (n.to_string(), 1)).collect(), level: 31 });
+        assert_eq!(bag(&[]), "Nivel 31, sin nada encima");
+        assert_eq!(bag(&["Torch", "Dirt"]), "Nivel 31, con Torch, Dirt");
+        assert_eq!(bag(&["Torch", "Dirt", "Bread", "Elytra", "Map"]), "Nivel 31, con Torch, Dirt, Bread y 2 más");
+    }
+
+    #[test]
     fn nombres_que_no_caben() {
         assert_eq!(shorten(" La isla ", 32), "La isla");
         assert_eq!(shorten("Cursed Walking - A Modern Zombie Apocalypse", 32), "Cursed Walking");
@@ -379,6 +437,8 @@ mod tests {
         assert_eq!(coming(at(21, 22, 0), now), "hoy a las 22:00");
         assert_eq!(coming(at(22, 0, 0), now), "mañana a las 00:00");
         assert_eq!(coming(at(25, 19, 0), now), "el viernes a las 19:00");
+        assert_eq!((moment(at(20, 23, 59), now), moment(at(12, 8, 0), now)), ("Ayer, 23:59".into(), "12 dic, 08:00".into()));
+        assert_eq!((seen(at(20, 23, 59), now), seen(at(12, 8, 0), now)), ("ayer a las 23:59".into(), "el 12 dic".into()));
         assert_eq!(lasting(at(21, 21, 46), now), "menos de un minuto");
         assert_eq!(lasting(at(21, 19, 31), now), "2 h 15 min");
         assert_eq!(lasting(at(19, 19, 46), now), "2 días y 2 h");

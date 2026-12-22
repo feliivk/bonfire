@@ -11,7 +11,7 @@ await run({ env: { FALSO_ESPERA: '900' } }, async (p, ok) => {
   await p.wait(200);
   await p.shot('10-invitar');
   ok(/^juego-[a-z2-7]{82}$/.test(await p.js(`document.querySelector('.code').innerText.trim()`)), 'el código tiene su forma');
-  await p.click('css:.friend-row');
+  await p.click('css:.person');
   for (const n of ['Luis', 'Valentina de la Cruz']) { await p.type('css:#invitar', n); await p.click('Invitar'); await p.wait(250); }
   await p.click('css:.camp-head .btn-main');
   await p.until(`document.querySelector('.camp').dataset.light === 'low'`);

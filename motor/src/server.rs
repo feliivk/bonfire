@@ -8,6 +8,7 @@ use crate::files::{self, Dirs};
 use crate::log::{Level, Line};
 use crate::mend::Fix;
 use crate::play::Played;
+use crate::players::Diary;
 use crate::profile::Value;
 use crate::providers::Provider;
 use crate::schedule::Schedule;
@@ -399,14 +400,30 @@ pub enum What {
     OnBy(String),
     Off,
     Crashed(String),
-    Joined { player: String, friend: Option<String> },
-    Left { player: String },
-    Refused { player: String, friend: Option<String> },
+    Joined {
+        player: String,
+        friend: Option<String>,
+    },
+    Left {
+        player: String,
+    },
+    Refused {
+        player: String,
+        friend: Option<String>,
+    },
     Backup,
     BackupFailed(String),
     Restored,
+    Kicked(String),
+    Banned(String),
+    Pardoned(String),
+    /// Se le devolvió lo que llevaba en una copia.
+    GaveBack(String),
     Updated(String),
-    PackChanged { title: String, version: String },
+    PackChanged {
+        title: String,
+        version: String,
+    },
 }
 
 /// Cómo estaba todo al arrancar, para saber si hace falta reiniciar.
@@ -444,6 +461,8 @@ pub(crate) struct State {
     /// Lo que se comparte además del juego, con su puerto en este PC.
     pub sides: Vec<(Side, u16)>,
     pub events: VecDeque<Event>,
+    /// Quién ha jugado, y cuánto.
+    pub diary: Diary,
     /// Alguien jugó desde la última copia.
     pub played: bool,
     pub falls: Vec<Instant>,
@@ -497,6 +516,7 @@ impl Server {
         }
         let record: Record = files::read_json(&file)?.with_context(|| format!("Falta {}", file.display()))?;
         let events = files::read_json(&dir.join("actividad.json")).ok().flatten().unwrap_or_default();
+        let diary = files::read_json(&dir.join("jugadores.json")).ok().flatten().unwrap_or_default();
         let phase = match record.build {
             Some(_) if record.todo.is_empty() => Phase::Off,
             _ => Phase::NotInstalled(Trouble::new("La instalación quedó a medias", "Vuelve a intentarlo; no se pierde nada.")),
@@ -522,6 +542,7 @@ impl Server {
                 fall: Fall::default(),
                 sides: vec![],
                 events,
+                diary,
                 played: false,
                 falls: vec![],
                 warned: None,
@@ -555,6 +576,11 @@ impl Server {
         self.dir.join("anterior")
     }
 
+    /// Lo que llevaba cada jugador antes de devolverle otra cosa.
+    pub fn aside(&self) -> PathBuf {
+        self.dir.join("jugadores")
+    }
+
     /// La imagen que eligió el usuario para reconocerlo.
     pub fn picture(&self) -> PathBuf {
         self.dir.join("icono.png")
@@ -581,6 +607,14 @@ impl Server {
         state.events.truncate(EVENTS);
         // Es solo un diario: si no se puede guardar, el servidor sigue.
         let _ = files::save_json(&self.dir.join("actividad.json"), &state.events);
+    }
+
+    /// Cambia lo que se apunta de quien juega.
+    pub fn note(&self, change: impl FnOnce(&mut Diary)) {
+        let mut state = self.state();
+        change(&mut state.diary);
+        // Como la actividad: sin guardarlo, el servidor sigue.
+        let _ = files::save_json(&self.dir.join("jugadores.json"), &state.diary);
     }
 
     pub fn friend_at(&self, ip: &str) -> Option<String> {

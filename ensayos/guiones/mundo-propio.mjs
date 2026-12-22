@@ -24,7 +24,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.click('css:.summary .btn-main');
   await p.text('Elige qué mundo quieres usar');
   await p.shot('95-mundo-propio', { full: true });
-  ok(await p.js(`[...document.querySelectorAll('.worlds input')].filter(i => i.disabled).length`) === 1, 'el de una versión más nueva no se puede elegir');
+  ok(await p.js(`[...document.querySelectorAll('.capped input')].filter(i => i.disabled).length`) === 1, 'el de una versión más nueva no se puede elegir');
   ok(await version() === '26.4.1', 'sin mundo, la más nueva');
   await p.click('El refugio');
   await p.text('Es de la 1.20.1, y el servidor usará esa misma');
@@ -38,7 +38,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   elegir(p, apart);
   await p.click('Elegir otra carpeta');
   await p.text('El de la memoria USB');
-  ok(await p.js(`document.querySelector('.worlds .option:has(:checked) strong').textContent`) === 'El de la memoria USB', 'el de otra carpeta queda elegido');
+  ok(await p.js(`document.querySelector('.capped .option:has(:checked) strong').textContent`) === 'El de la memoria USB', 'el de otra carpeta queda elegido');
   ok(await version() === '26.3', 'con otro mundo, otra versión');
   ok(await p.js(`[...document.querySelectorAll('#version option')].filter(o => o.disabled).map(o => o.value).join()`) === '1.21.1,1.20.1', 'las de antes no lo abrirían');
   await p.click('La casa del lago');

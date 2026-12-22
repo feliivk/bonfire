@@ -872,7 +872,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2xs) var(--space-md); align-items: center; padding: var(--space-sm) 0; }
 .item p { color: var(--color-ink-2); overflow-wrap: anywhere; }
 
-.friend-row {
+.person {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto auto;
   align-items: center;
@@ -886,13 +886,13 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   cursor: pointer;
   transition: background-color var(--dur-hover) var(--ease-out);
 }
-.friend-row img { width: 30px; height: 32px; }
-.friend-row[data-away] img { filter: grayscale(0.85); opacity: 0.6; }
-.friend-row strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.friend-row .small { display: block; color: var(--color-ink-2); }
-.friend-row > .icon { color: var(--color-ink-2); transition: transform var(--dur-hover) var(--ease-out); }
-.friend-row[aria-expanded="true"] > .icon { transform: rotate(180deg); }
-.friend-more { display: flex; flex-direction: column; gap: var(--space-md); padding: var(--space-xs) var(--space-xs) var(--space-lg) calc(30px + var(--space-md) + var(--space-xs)); }
+.person img { width: 30px; height: 32px; }
+.person[data-away] img { filter: grayscale(0.85); opacity: 0.6; }
+.person strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person .small { display: block; color: var(--color-ink-2); }
+.person > .icon { color: var(--color-ink-2); transition: transform var(--dur-hover) var(--ease-out); }
+.person[aria-expanded="true"] > .icon { transform: rotate(180deg); }
+.person-more { display: flex; flex-direction: column; gap: var(--space-md); padding: var(--space-xs) var(--space-xs) var(--space-lg) calc(30px + var(--space-md) + var(--space-xs)); }
 
 .setting {
   display: grid;
@@ -1029,7 +1029,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .welcome { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-2xl); align-items: start; padding-top: var(--space-md); }
 .welcome .stack { gap: var(--space-lg); }
 
-.worlds { max-height: 18rem; overflow: hidden auto; }
+.capped { max-height: min(18rem, 40vh); overflow: hidden auto; }
 /* Lo que se abre al elegir una opción, separado de la lista de opciones. */
 .options + .stack { margin-top: var(--space-md); }
 
@@ -1098,7 +1098,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 
 /* ── Al pulsar ─────────────────────────────────────────────── */
 
-:is(.place, .brand, .tab, .friend-row, .link, .option, .check, .sections button, .more summary, .flames label, .days label, .segments label, .looks label,
+:is(.place, .brand, .tab, .person, .link, .option, .check, .sections button, .more summary, .flames label, .days label, .segments label, .looks label,
   .tile-open, .group-name, .chip, button.hit, .mod-open, .mods th button):active:not(:has(:disabled)),
 :is(.switch, .select):active:not(:disabled) { opacity: 0.8; }
 .range:active::-webkit-slider-thumb { background: var(--color-ink-2); }
@@ -1109,7 +1109,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .btn:hover:not(:disabled, [aria-busy="true"]) { background: color-mix(in oklch, var(--color-paper-3), var(--color-ink) 9%); }
   .btn-main:hover:not(:disabled, [aria-busy="true"]) { background: color-mix(in oklch, var(--color-accent), var(--color-ink) 22%); }
   .btn-quiet:hover:not(:disabled, [aria-busy="true"]) { background: var(--color-paper-2); color: var(--color-ink); }
-  .place:hover:not([aria-current]), .brand:hover, .friend-row:hover, .option:hover, button.hit:hover, .group-name:hover { background: var(--color-paper-2); }
+  .place:hover:not([aria-current]), .brand:hover, .person:hover, .option:hover, button.hit:hover, .group-name:hover { background: var(--color-paper-2); }
   .tile:has(.tile-open:hover) { background: var(--color-paper-3); }
   .tile .btn-quiet:hover:not(:disabled) { background: var(--color-paper-3); }
   .menu button:hover:not(:disabled) { background: color-mix(in oklch, var(--color-paper-3), var(--color-ink) 12%); }
@@ -1172,7 +1172,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 @container stage (max-width: 560px) {
   .page { padding-inline: var(--space-md); }
   .tabs, .camp-head { padding-inline: var(--space-md); }
-  /* Las cinco pestañas a la vista, sin tener que arrastrarlas. */
+  /* Todas las pestañas a la vista, sin tener que arrastrarlas. */
   .tabs { justify-content: space-between; gap: var(--space-2xs); }
   .tab { font-size: var(--text-sm); }
   /* Sin sitio para los dos, el nombre y el botón van debajo del dibujo. */
@@ -1197,9 +1197,9 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .picked { grid-template-columns: auto minmax(0, 1fr); }
   .picked > .btn { grid-column: 2; justify-self: start; }
   .setting[data-switch] { grid-template-columns: minmax(0, 1fr) auto; }
-  .friend-row { grid-template-columns: 30px minmax(0, 1fr) auto; }
-  .friend-row .friend-link { grid-column: 2; grid-row: 2; }
-  .friend-more { padding-left: var(--space-xs); }
+  .person { grid-template-columns: 30px minmax(0, 1fr) auto; }
+  .person .person-side { grid-column: 2; grid-row: 2; }
+  .person-more { padding-left: var(--space-xs); }
   .item { grid-template-columns: minmax(0, 1fr); }
   .notice { grid-template-columns: auto minmax(0, 1fr); }
   .notice > :is(.btn, .row) { grid-column: 2; justify-content: start; justify-self: start; }

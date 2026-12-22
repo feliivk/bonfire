@@ -21,7 +21,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.click('css:.summary .btn-main');
   await apagado(p, 'importado');
   await p.shot('44-importado');
-  await p.click('css:.tab:nth-child(3)');
+  await p.click('Mods');
   await p.until(`document.querySelectorAll('.mods tbody tr').length === 4`, 'sus cuatro mods');
   await p.shot('45-sus-mods');
   ok(await p.js(`[...document.querySelectorAll('td.mod-site')].map(e => e.innerText).sort().join()`) === 'CurseForge,Modrinth,Modrinth,Sin reconocer', 'se sabe de dónde salió cada uno: ' + await p.js(`[...document.querySelectorAll('td.mod-site')].map(e => e.innerText).join()`));

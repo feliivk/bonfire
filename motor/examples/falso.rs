@@ -2,18 +2,22 @@
 //! `server.properties`, escribe la misma consola y atiende su puerto. También
 //! hace de instalador de Forge y de NeoForge.
 //!
-//! Quien se conecta manda su nombre en la primera línea y ya «está jugando».
+//! Quien se conecta manda su nombre en la primera línea y ya «está jugando». Al
+//! salir se guarda lo que lleva, que es nada si escribió «muero» en el chat.
 
 use chrono::Local;
+use flate2::{Compression, write::GzEncoder};
 use motor::loaders::{ARGS_FILE, HOMES};
 use serde_json::{Value as Json, json};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::process::exit;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::Notify;
 use tokio::time::sleep;
 
 /// Como Java, sigue aunque ya nadie lea su consola.
@@ -90,16 +94,82 @@ async fn voice() -> Option<UdpSocket> {
     exit(1)
 }
 
-/// Los nombres de la lista blanca.
-fn listed() -> Vec<String> {
-    let list: Vec<Json> = serde_json::from_str(&read("whitelist.json")).unwrap_or_default();
+const ALLOWED: &str = "whitelist.json";
+const BANNED: &str = "banned-players.json";
+/// Las cuentas de todos los que han entrado.
+const KNOWN: &str = "usercache.json";
+
+/// Los nombres de una de esas listas.
+fn listed(file: &str) -> Vec<String> {
+    let list: Vec<Json> = serde_json::from_str(&read(file)).unwrap_or_default();
     list.iter().filter_map(|one| Some(one["name"].as_str()?.to_string())).collect()
 }
 
-fn list(names: &[String]) {
-    let all: Vec<Json> =
-        names.iter().map(|name| json!({ "uuid": "00000000-0000-0000-0000-000000000000", "name": name })).collect();
-    std::fs::write("whitelist.json", serde_json::to_string_pretty(&all).unwrap()).unwrap();
+fn list(file: &str, names: &[String]) {
+    let all: Vec<Json> = names.iter().map(|name| json!({ "uuid": account(name), "name": name })).collect();
+    std::fs::write(file, serde_json::to_string_pretty(&all).unwrap()).unwrap();
+}
+
+/// Mete un nombre en una lista, o lo saca.
+fn enlist(file: &str, name: &str, inside: bool) {
+    let mut names: Vec<String> = listed(file).into_iter().filter(|n| n != name).collect();
+    names.extend(inside.then(|| name.to_string()));
+    list(file, &names);
+}
+
+/// Siempre la misma para cada nombre, como en un servidor sin cuentas de pago.
+fn account(name: &str) -> String {
+    let sum = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |sum, b| (sum ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    format!("{:08x}-0000-3000-8000-{:012x}", sum >> 32, sum & 0xffff_ffff_ffff)
+}
+
+/// Quién está dentro, para poder echarlo.
+static INSIDE: LazyLock<Mutex<HashMap<String, Arc<Notify>>>> = LazyLock::new(Default::default);
+
+fn kick(player: &str) {
+    if let Some(out) = INSIDE.lock().unwrap().get(player) {
+        out.notify_one();
+    }
+}
+
+/// Lo que guarda Minecraft de alguien: su nivel, lo que lleva y su cofre de ender.
+fn things(level: i32, items: &[(&str, i32)], chest: &[(&str, i32)]) -> Vec<u8> {
+    let text = |t: &str| [&(t.len() as u16).to_be_bytes()[..], t.as_bytes()].concat();
+    let named = |tag: u8, name: &str, body: &[u8]| [&[tag], &text(name)[..], body].concat();
+    let pile = |(id, many): &(&str, i32)| {
+        let id = named(8, "id", &text(&format!("minecraft:{id}")));
+        [named(3, "count", &many.to_be_bytes()), id, vec![0]].concat()
+    };
+    let list = |name: &str, all: &[(&str, i32)]| {
+        let many = (all.len() as i32).to_be_bytes();
+        named(
+            9,
+            name,
+            &[&[if all.is_empty() { 0 } else { 10 }], &many[..], &all.iter().map(pile).collect::<Vec<_>>().concat()].concat(),
+        )
+    };
+    let inside = [named(3, "XpLevel", &level.to_be_bytes()), list("Inventory", items), list("EnderItems", chest), vec![0]];
+    let mut gz = GzEncoder::new(vec![], Compression::fast());
+    gz.write_all(&named(10, "", &inside.concat())).unwrap();
+    gz.finish().unwrap()
+}
+
+/// Al salir. Cada visita cuenta como una hora y cuarto.
+fn keep(player: &str, dead: bool) {
+    let id = account(player);
+    let (file, stats) = (format!("world/playerdata/{id}.dat"), format!("world/stats/{id}.json"));
+    ["world/playerdata", "world/stats"].iter().for_each(|dir| std::fs::create_dir_all(dir).unwrap());
+    if dead {
+        std::fs::write(&file, things(0, &[], &[("ender_pearl", 5)])).unwrap();
+    } else if !Path::new(&file).exists() {
+        let items =
+            [("diamond_sword", 1), ("diamond_pickaxe", 1), ("cooked_beef", 23), ("torch", 64), ("torch", 17), ("diamond", 9)];
+        std::fs::write(&file, things(31, &items, &[("ender_pearl", 5), ("ancient_debris", 4)])).unwrap();
+    }
+    let old: Json = serde_json::from_str(&read(&stats)).unwrap_or_default();
+    let ticks = old["stats"]["minecraft:custom"]["minecraft:play_time"].as_u64().unwrap_or(0) + 75 * 60 * 20;
+    let new = json!({ "stats": { "minecraft:custom": { "minecraft:play_time": ticks } }, "DataVersion": 4786 });
+    std::fs::write(&stats, new.to_string()).unwrap();
 }
 
 #[tokio::main]
@@ -233,12 +303,25 @@ fn obey(line: &str) {
         ["deop", player] => info(&format!("Made {player} no longer a server operator")),
         ["whitelist", "add", "Nadie"] => info("That player does not exist"),
         ["whitelist", "add", player] => {
-            list(&[listed(), vec![player.into()]].concat());
+            enlist(ALLOWED, player, true);
             info(&format!("Added {player} to the whitelist"));
         }
         ["whitelist", "remove", player] => {
-            list(&listed().into_iter().filter(|name| name != player).collect::<Vec<_>>());
+            enlist(ALLOWED, player, false);
             info(&format!("Removed {player} from the whitelist"));
+        }
+        ["kick", player, ..] => {
+            info(&format!("Kicked {player}: {}", words[2..].join(" ")));
+            kick(player);
+        }
+        ["ban", player, ..] => {
+            enlist(BANNED, player, true);
+            info(&format!("Banned {player}: Banned by an operator."));
+            kick(player);
+        }
+        ["pardon", player] => {
+            enlist(BANNED, player, false);
+            info(&format!("Unbanned {player}"));
         }
         ["difficulty", level] => info(&format!("The difficulty has been set to {level}")),
         ["say", ..] => info(&format!("[Not Secure] [Server] {}", &line[4..])),
@@ -251,8 +334,11 @@ async fn play(stream: TcpStream) {
     let (read, mut write) = stream.into_split();
     let mut lines = BufReader::new(read).lines();
     let Ok(Some(name)) = lines.next_line().await else { return };
-    info(&format!("UUID of player {name} is 00000000-0000-0000-0000-000000000000"));
-    if property("white-list") == "true" && !listed().contains(&name) {
+    info(&format!("UUID of player {name} is {}", account(&name)));
+    if listed(BANNED).contains(&name) {
+        return info(&format!("Disconnecting {name} (/{from}): You are banned from this server."));
+    }
+    if property("white-list") == "true" && !listed(ALLOWED).contains(&name) {
         let who = match *FORGE {
             true => format!(
                 "com.mojang.authlib.GameProfile@5c7bfdc1[id=00000000-0000-0000-0000-000000000000,name={name},properties={{}},legacy=false] (/{from})"
@@ -264,10 +350,24 @@ async fn play(stream: TcpStream) {
     }
     info(&format!("{name} joined the game"));
     info(&format!("{name}[/{from}] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)"));
+    enlist(KNOWN, &name, true);
+    let out = INSIDE.lock().unwrap().entry(name.clone()).or_default().clone();
     let _ = write.write_all(b"hola\n").await;
-    while let Ok(Some(text)) = lines.next_line().await {
-        info(&format!("<{name}> {text}"));
-    }
-    info(&format!("{name} lost connection: Disconnected"));
+    let mut dead = false;
+    let why = loop {
+        tokio::select! {
+            line = lines.next_line() => match line {
+                Ok(Some(text)) => {
+                    dead |= text == "muero";
+                    info(&format!("<{name}> {text}"));
+                }
+                _ => break "Disconnected",
+            },
+            () = out.notified() => break "Kicked by an operator",
+        }
+    };
+    // Como el de verdad: dice que se fue y después guarda lo que llevaba.
+    info(&format!("{name} lost connection: {why}"));
+    keep(&name, dead);
     info(&format!("{name} left the game"));
 }

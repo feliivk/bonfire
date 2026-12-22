@@ -33,6 +33,9 @@ await run({}, async (p, ok) => {
   await look('amigos', [320, 414, 768, 1680, 2400]);
   const high = () => p.js(`document.querySelector('.camp').getBoundingClientRect().height`);
   ok(await high() > 200, 'con los amigos, el campamento entero');
+  await p.click('Jugadores');
+  await p.until(`document.querySelectorAll('.person').length === 7`, 'los siete');
+  await look('siete-jugadores', [320, 1680]);
   await p.click('Copias');
   await p.wait(200);
   await look('copias', [320]);

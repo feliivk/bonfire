@@ -20,7 +20,7 @@ await run({}, async (p, ok) => {
   await p.text('Tu navegador está descargando algo');
   await p.text('La torre');
   await p.shot('97-mapa', { full: true });
-  await p.click('css:.worlds .option');
+  await p.click('css:.capped .option');
   await p.text('Es de la 1.20.1');
   await p.shot('97-mapa-elegido', { full: true });
   await p.click('css:.summary .btn-main');

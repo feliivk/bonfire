@@ -407,6 +407,29 @@ grant = "op {player}"
 revoke = "deop {player}"
 
 # Hasta la 1.20.1, la consola enseña la cuenta entera en vez del nombre.
+# Lo de cada jugador cambió de carpeta en la 26.1.
+[players]
+kick = "kick {player} Te sacaron del servidor. Puedes volver a entrar."
+hold = "kick {player} Te están devolviendo tus cosas. Vuelve a entrar en unos segundos."
+ban = "ban {player} Lo decidió quien lleva el servidor."
+pardon = "pardon {player}"
+banned = "banned-players.json"
+names = ["usercache.json", "usernamecache.json"]
+things = ["{world}/players/data/{id}.dat", "{world}/playerdata/{id}.dat"]
+stats = ["{world}/players/stats/{id}.json", "{world}/stats/{id}.json"]
+# Lo que no se pierde al morir. Lo que montaba tampoco vuelve: saldrían dos.
+stays = [
+  "EnderItems",
+  "SpawnX", "SpawnY", "SpawnZ", "SpawnForced", "SpawnAngle", "SpawnDimension", "respawn",
+  "RootVehicle", "ShoulderEntityLeft", "ShoulderEntityRight", "ender_pearls",
+  "playerGameType", "previousPlayerGameType", "abilities",
+  "recipeBook", "seenCredits", "LastDeathLocation",
+]
+place = [
+  "Pos", "Dimension", "Rotation", "Motion", "OnGround", "FallDistance", "fall_distance", "FallFlying",
+  "SleepingX", "SleepingY", "SleepingZ", "sleeping_pos", "SleepTimer",
+]
+
 [allowlist]
 setting = "lista_blanca"
 file = "whitelist.json"

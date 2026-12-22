@@ -40,6 +40,7 @@ pub struct Profile {
     pub icon: Option<String>,
     pub backup: BackupRules,
     pub operator: Option<Operator>,
+    pub players: Option<Players>,
     pub allowlist: Option<Allowlist>,
     pub kinds: Vec<Kind>,
     pub groups: Vec<Group>,
@@ -270,6 +271,29 @@ pub struct BackupRules {
 pub struct Operator {
     pub grant: String,
     pub revoke: String,
+}
+
+/// Quién ha jugado, cómo sacarlo y dónde guarda el juego lo de cada uno.
+#[derive(Clone, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Players {
+    pub kick: String,
+    /// Lo mismo, mientras se le devuelve lo suyo.
+    pub hold: String,
+    pub ban: String,
+    pub pardon: String,
+    /// Un JSON con el `name` de cada vetado.
+    pub banned: String,
+    /// Donde dice qué cuenta es cada nombre.
+    pub names: Vec<String>,
+    /// Lo que lleva cada uno, con `{world}` y `{id}`. Vale el primero que esté.
+    pub things: Vec<String>,
+    /// Lo que ha hecho, con el tiempo que lleva jugado.
+    pub stats: Vec<String>,
+    /// Lo que no cambia al devolverle a alguien lo que llevaba.
+    pub stays: Vec<String>,
+    /// Dónde está. Tampoco cambia, si sigue con vida.
+    pub place: Vec<String>,
 }
 
 /// La lista del propio juego con quién puede entrar.

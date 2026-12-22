@@ -73,7 +73,7 @@ pub fn Backups(view: ServerView) -> Element {
                         for one in view.backups.clone() {
                             li { key: "{one.file}", class: "item",
                                 div {
-                                    h3 { class: "nums", {words::when(one.at, now)} }
+                                    h3 { class: "nums", {words::moment(one.at, now)} }
                                     p { class: "nums", "{reason(one.reason)}, versión {one.version}, {words::size(one.size)}" }
                                 }
                                 div { class: "row",

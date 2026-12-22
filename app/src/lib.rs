@@ -19,6 +19,7 @@ mod packs;
 mod pick;
 mod pics;
 mod play;
+mod players;
 mod power;
 mod prefs;
 mod renew;

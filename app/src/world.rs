@@ -242,7 +242,7 @@ fn Worlds(
     rsx! {
         div { class: "field", role: "group", aria_label: "{label}",
             span { class: "label", "{label}" }
-            div { class: "options worlds",
+            div { class: "options capped",
                 for w in apart.into_iter().chain(list) {
                     Choice {
                         key: "{w.folder.display()}",

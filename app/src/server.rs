@@ -10,6 +10,7 @@ use crate::console::Console;
 use crate::friends::Friends;
 use crate::instance::{MoreButton, Target};
 use crate::play::PlayButton;
+use crate::players::Players;
 use crate::power::{Do, act, ask};
 use crate::settings::Settings;
 use crate::ui::{Icon, Notice, Progress, Wait, go, icon};
@@ -21,6 +22,7 @@ use motor::{Phase, ServerView, Trouble, Who, Whose, Why};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
     Friends,
+    Players,
     Settings,
     Addons,
     Backups,
@@ -35,8 +37,13 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
     let Some(view) = view() else { return rsx! {} };
 
     let record = &view.record;
-    let kind = engine().game(&record.game).ok().and_then(|g| g.kind(&record.kind).ok());
-    let mut tabs = vec![(Tab::Friends, "Amigos"), (Tab::Settings, "Ajustes")];
+    let game = engine().game(&record.game).ok();
+    let kind = game.and_then(|g| g.kind(&record.kind).ok());
+    let mut tabs = vec![(Tab::Friends, "Amigos")];
+    if game.is_some_and(|g| g.players.is_some()) {
+        tabs.push((Tab::Players, "Jugadores"));
+    }
+    tabs.push((Tab::Settings, "Ajustes"));
     if let Some(rules) = kind.and_then(|k| k.addons.as_ref()) {
         tabs.push((Tab::Addons, &rules.title));
     }
@@ -133,6 +140,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
             }
             match tab() {
                 Tab::Friends => rsx! { Friends { view: view.clone(), open: friend } },
+                Tab::Players => rsx! { Players { view: view.clone() } },
                 Tab::Settings => rsx! { Settings { view: view.clone() } },
                 Tab::Addons => rsx! { Addons { view: view.clone() } },
                 Tab::Backups => rsx! { Backups { view: view.clone() } },

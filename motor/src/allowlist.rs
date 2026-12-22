@@ -2,6 +2,7 @@
 
 use crate::engine::Engine;
 use crate::files;
+use crate::players::is_name;
 use crate::server::Phase;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value as Json;
@@ -11,13 +12,8 @@ use tokio::time::sleep;
 /// Lo que se espera al juego, que busca la cuenta en internet.
 const ANSWER: Duration = Duration::from_secs(8);
 
-/// Lo que puede llevar un nombre. El punto es de quien entra desde un móvil o
-/// una consola. Va dentro de una orden: nada de espacios, `@` ni comillas.
-fn is_name(text: &str) -> bool {
-    (1..=32).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.".contains(&b))
-}
-
-fn names(raw: &[u8]) -> Result<Vec<String>> {
+/// Los de un archivo del juego: el de quien puede entrar o el de los vetados.
+pub(crate) fn names(raw: &[u8]) -> Result<Vec<String>> {
     let list: Vec<Json> = serde_json::from_slice(raw)?;
     let mut names: Vec<String> = list.iter().filter_map(|one| one["name"].as_str().map(String::from)).collect();
     names.sort_by_key(|name| name.to_lowercase());

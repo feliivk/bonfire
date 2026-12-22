@@ -5,7 +5,7 @@ const check = `(() => {
   if (stage.scrollWidth > stage.clientWidth) bad.push('.stage se sale ' + (stage.scrollWidth - stage.clientWidth));
   const name = e => e.tagName.toLowerCase() + (e.className ? '.' + String(e.className).replace(/ /g, '.') : '') + ' «' + (e.innerText || e.value || '').slice(0, 30) + '»';
   for (const e of document.querySelectorAll('button, .btn, .segments span')) {
-    if (!e.getClientRects().length || e.matches('.friend-row, .place, .tile-open, .hit, .mod-open')) continue;
+    if (!e.getClientRects().length || e.matches('.person, .place, .tile-open, .hit, .mod-open')) continue;
     const lines = new Set(), walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
     while (walk.nextNode()) {
       const p = walk.currentNode.parentElement.getBoundingClientRect();

@@ -309,7 +309,7 @@ pub fn Review(draft: Draft, found: Found, onchange: EventHandler<Found>, onback:
                 if !found.saves.is_empty() {
                     fieldset {
                         legend { "Mundo" }
-                        div { class: "options worlds",
+                        div { class: "options capped",
                             Choice { group: "mundo", title: "Empezar uno nuevo", about: "", on: found.follow.is_none(), onpick: move |_| follow.call(None) }
                             for world in found.saves.clone() {
                                 Choice {

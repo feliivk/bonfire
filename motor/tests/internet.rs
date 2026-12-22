@@ -126,6 +126,14 @@ async fn modpacks_y_reconocer_un_archivo() {
 async fn pregunta_por_una_version_nueva() {
     let nowhere = std::env::temp_dir().join("bonfire-sin-nada-al-lado");
     // Si el repositorio es privado no hay ninguna, y tampoco es un error.
-    let found = motor::update::look(&Http::new().unwrap(), Some(motor::update::NEWS), &nowhere, "0.0.1").await.unwrap();
+    let found = motor::update::look(
+        &Http::new().unwrap(),
+        Some(motor::update::NEWS),
+        &motor::update::KEYS.map(String::from),
+        &nowhere,
+        "0.0.1",
+    )
+    .await
+    .unwrap();
     println!("{:?}", found.map(|f| f.notice.version));
 }

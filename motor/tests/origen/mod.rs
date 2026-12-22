@@ -8,6 +8,7 @@
 pub mod pc;
 mod tienda;
 
+use ed25519_dalek::{Signer, SigningKey};
 use motor::sources::Endpoints;
 use serde_json::{Value, json};
 use sha1::Sha1;
@@ -59,6 +60,11 @@ struct Request {
 
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// La clave de las pruebas, para firmar una versión nueva de mentira.
+fn signing() -> SigningKey {
+    SigningKey::from_bytes(&[7; 32])
 }
 
 /// El programa compilado de `examples/falso.rs`.
@@ -142,6 +148,7 @@ impl Origin {
             modrinth: here(),
             hangar: here(),
             news: Some(format!("{}/novedades.json", self.url)),
+            keys: vec![hex(signing().verifying_key().as_bytes())],
         }
     }
 }
@@ -268,10 +275,12 @@ impl Site {
         let link = |name: &str| format!("{}/archivos/{name}", self.url);
         Some(match parts[..] {
             ["novedades.json"] if self.released.load(Ordering::Relaxed) => {
-                let file = jar("bonfire nuevo");
+                let body = jar("bonfire nuevo");
+                let (note, file, sha256) = ("Un cambio de mentira.", "bonfire-9.9.9.exe", hex(&Sha256::digest(&body)));
+                let signed = format!("bonfire\n9.9.9\n{file}\n{}\n{sha256}\n{note}", body.len());
                 json!({
-                    "version": "9.9.9", "notes": ["Un cambio de mentira."], "file": "bonfire-9.9.9.exe",
-                    "size": file.len(), "sha256": hex(&Sha256::digest(&file)),
+                    "version": "9.9.9", "notes": [note], "file": file, "size": body.len(), "sha256": sha256,
+                    "signature": hex(&signing().sign(signed.as_bytes()).to_bytes()),
                 })
             }
             ["v3", "projects", "paper"] => json!({ "versions": {

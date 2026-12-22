@@ -1,10 +1,14 @@
 // Que el programa se cambie a sí mismo por uno más nuevo y vuelva a abrirse.
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { out, program, run, target } from '../mando.mjs';
 import { crear, encender, state } from '../pasos.mjs';
+import { seal } from '../../herramientas/firma.mjs';
+
+// 32 veces el 7. Solo la acepta el ensayo.
+const key = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.alloc(32, 7)]), format: 'der', type: 'pkcs8' });
 
 // Una carpeta como la que tendría alguien: el programa y, al lado, la novedad.
 const home = join(out, 'actualizar-app-programa'), exe = join(home, 'bonfire.exe');
@@ -15,10 +19,10 @@ copyFileSync(join(target, 'debug', 'examples', 'falso.exe'), join(home, 'example
 const mark = Buffer.from('la nueva'), fresh = Buffer.concat([readFileSync(program), mark]);
 // Con lo que se cuenta de verdad se ve si cabe.
 const notes = readFileSync(join(import.meta.dirname, '../../docs/novedades.md'), 'utf8').split(/^## /m)[1].match(/^- .+$/gm).map(line => line.slice(2));
-const notice = (extra = {}) => writeFileSync(join(home, 'novedades.json'), JSON.stringify({
+const notice = (extra = {}, after = {}) => writeFileSync(join(home, 'novedades.json'), JSON.stringify({ ...seal({
   version: '9.9.9', notes, file: 'bonfire-9.9.9.exe', size: fresh.length,
   sha256: createHash('sha256').update(fresh).digest('hex'), ...extra,
-}));
+}, key), ...after }));
 const isNew = () => readFileSync(exe).subarray(-mark.length).equals(mark);
 
 try {
@@ -37,8 +41,15 @@ try {
     await p.shot('140-licencias');
     await p.click('Licencias de letras, iconos y librerías');
 
-    // Una novedad dañada no toca nada.
+    // Una que alguien cambió después de firmarla ni se enseña.
     writeFileSync(join(home, 'bonfire-9.9.9.exe'), fresh);
+    notice({}, { notes: ['Descárgala de otro sitio.'] });
+    await p.click('Buscar otra vez');
+    await p.text('No hay una versión más nueva');
+    await p.wait(350);
+    ok(!await p.js(`document.body.innerText.includes('9.9.9')`), 'sin una firma buena, no hay novedad');
+
+    // Una novedad dañada no toca nada.
     notice({ sha256: '0'.repeat(64) });
     await p.click('Buscar otra vez');
     await p.text('Ya está la versión 9.9.9');

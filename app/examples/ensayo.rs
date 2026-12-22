@@ -192,7 +192,9 @@ fn main() {
             let slow = Duration::from_millis(number("ENSAYO_LENTO").unwrap_or(0));
             let origin = Origin::start(0, slow).await;
             // Como la de verdad, que solo mira si hay novedades en su carpeta.
-            tell.send(Endpoints { news: None, ..origin.endpoints() }).unwrap();
+            // La clave es la de las pruebas, que conoce cualquiera: ver `actualizar-app.mjs`.
+            let keys = vec!["ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c".into()];
+            tell.send(Endpoints { news: None, keys, ..origin.endpoints() }).unwrap();
             loop {
                 origin.corrupt.store(dir().join("rotos").exists(), Ordering::Relaxed);
                 origin.late.store(dir().join("bluemap").exists(), Ordering::Relaxed);

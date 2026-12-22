@@ -363,6 +363,7 @@ dependencies = [
  "chrono",
  "data-encoding",
  "dioxus",
+ "ed25519-dalek",
  "flate2",
  "image",
  "motor",
@@ -3517,6 +3518,7 @@ version = "0.3.6"
 dependencies = [
  "anyhow",
  "chrono",
+ "ed25519-dalek",
  "flate2",
  "image",
  "regex-lite",

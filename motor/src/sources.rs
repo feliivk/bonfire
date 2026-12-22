@@ -22,6 +22,8 @@ pub struct Endpoints {
     pub hangar: String,
     /// Dónde se anuncian las versiones nuevas de bonfire.
     pub news: Option<String>,
+    /// De quién se aceptan.
+    pub keys: Vec<String>,
 }
 
 impl Default for Endpoints {
@@ -37,6 +39,7 @@ impl Default for Endpoints {
             modrinth: "https://api.modrinth.com".into(),
             hangar: "https://hangar.papermc.io".into(),
             news: Some(crate::update::NEWS.into()),
+            keys: crate::update::KEYS.map(String::from).into(),
         }
     }
 }

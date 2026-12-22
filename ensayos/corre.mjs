@@ -2,21 +2,24 @@
 // sus servidores inventados. Ninguno toca los servidores del usuario ni abre
 // puertos a la red.
 //
-//   node ensayos/corre.mjs                  todos, salvo los que usan internet
+//   node ensayos/corre.mjs                  todos, salvo los de APART
 //   node ensayos/corre.mjs mods ajustes     solo esos
+//
+// Con `A_LA_VEZ=4` se nota menos en un PC que se está usando.
 import { execFileSync, spawn } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { out, root } from './mando.mjs';
 
 const guiones = join(import.meta.dirname, 'guiones');
-/** Estos salen a internet: solo se corren si se piden por su nombre. */
-const INTERNET = ['codigo', 'compatible'];
-const AT_ONCE = 8;
+/** Solo corren si se piden por su nombre: dos salen a internet y el otro pulsa al
+ *  azar, así que no es igual dos veces. */
+const APART = ['codigo', 'compatible', 'azar'];
+const AT_ONCE = Number(process.env.A_LA_VEZ ?? 8);
 
 const all = readdirSync(guiones).map(f => f.replace('.mjs', ''));
 const asked = process.argv.slice(2);
-const names = asked.length ? asked : all.filter(n => !INTERNET.includes(n));
+const names = asked.length ? asked : all.filter(n => !APART.includes(n));
 const unknown = names.filter(n => !all.includes(n));
 if (unknown.length) {
   console.log(`No hay guion ${unknown.join(' ni ')}. Hay: ${all.join(', ')}`);

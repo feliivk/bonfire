@@ -1,5 +1,5 @@
 // A cada ancho: nada se sale de la ventana, ningún botón se parte ni se corta.
-const check = `(() => {
+export const medir = `(() => {
   const bad = [], w = innerWidth, stage = document.querySelector('.stage');
   if (document.documentElement.scrollWidth > w) bad.push('la página mide ' + document.documentElement.scrollWidth);
   if (stage.scrollWidth > stage.clientWidth) bad.push('.stage se sale ' + (stage.scrollWidth - stage.clientWidth));
@@ -102,7 +102,7 @@ export const widths = [320, 375, 414, 768, 1180, 1680, 2400];
 export const anchos = (p, ok) => async (page, shots = []) => {
   for (const w of widths) {
     await p.resize(w, w > 1500 ? 1000 : 740);
-    const bad = await p.js(check);
+    const bad = await p.js(medir);
     ok(!bad.length, `${page} a ${w}: ${bad.slice(0, 4).join(' · ')}`);
     if (shots.includes(w)) await p.shot(`120-${page}-${w}`, { full: w < 700 });
   }

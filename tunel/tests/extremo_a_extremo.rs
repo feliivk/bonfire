@@ -9,9 +9,12 @@ use tunel::{Host, JoinError, Joined, Network, Port, Proto, SecretKey, Status, St
 
 const LIMIT: Duration = Duration::from_secs(20);
 
+// Los servidores de mentira solo escuchan dentro de este PC: si lo hicieran en
+// la red, Windows preguntaría al usuario en cada prueba.
+
 /// Contesta primero con la IP del cliente y luego repite lo que llegue.
-async fn tcp_server(ip: Ipv4Addr) -> Port {
-    let listener = TcpListener::bind((ip, 0)).await.unwrap();
+async fn tcp_server() -> Port {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let number = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut stream, from)) = listener.accept().await {
@@ -27,7 +30,7 @@ async fn tcp_server(ip: Ipv4Addr) -> Port {
 }
 
 async fn udp_server() -> Port {
-    let socket = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+    let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let number = socket.local_addr().unwrap().port();
     tokio::spawn(async move {
         let mut buf = vec![0u8; 65_535];
@@ -68,9 +71,7 @@ async fn udp_echo(port: u16, payload: &[u8]) -> bool {
 
 #[tokio::test]
 async fn tcp_y_udp_llegan_enteros() {
-    // En 0.0.0.0, como un servidor real: comprueba que el túnel no se
-    // conecte consigo mismo al estar todo en un solo PC.
-    let (tcp, udp) = (tcp_server(Ipv4Addr::UNSPECIFIED).await, udp_server().await);
+    let (tcp, udp) = (tcp_server().await, udp_server().await);
     let host = Host::start("Prueba", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
     let ana = enter(&host, "Ana").await;
     assert_eq!(ana.game, "Prueba");
@@ -97,7 +98,7 @@ async fn tcp_y_udp_llegan_enteros() {
 
 #[tokio::test]
 async fn cada_amigo_tiene_su_ip() {
-    let tcp = tcp_server(Ipv4Addr::LOCALHOST).await;
+    let tcp = tcp_server().await;
     let host = Host::start("Prueba", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
     let ana = enter(&host, "Ana").await;
     let luis = enter(&host, "Luis").await;
@@ -113,7 +114,7 @@ async fn cada_amigo_tiene_su_ip() {
 /// El amigo ve el estado en vivo y puede pedir cosas; cada uno, lo suyo.
 #[tokio::test]
 async fn las_noticias_y_los_pedidos_llegan() {
-    let port = tcp_server(Ipv4Addr::LOCALHOST).await;
+    let port = tcp_server().await;
     let mut host = Host::start("Prueba", vec![port], Store::in_memory(), Network::Local).await.unwrap();
     let mut requests = host.take_requests().unwrap();
     assert!(host.take_requests().is_none());
@@ -141,7 +142,7 @@ async fn las_noticias_y_los_pedidos_llegan() {
 
 #[tokio::test]
 async fn la_invitacion_es_de_un_solo_pc() {
-    let tcp = tcp_server(Ipv4Addr::LOCALHOST).await;
+    let tcp = tcp_server().await;
     let host = Host::start("Prueba", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
     let code = host.invite("Ana").unwrap();
     let key = SecretKey::generate();
@@ -158,7 +159,7 @@ async fn la_invitacion_es_de_un_solo_pc() {
 
 #[tokio::test]
 async fn quitar_el_acceso_corta_en_el_acto() {
-    let tcp = tcp_server(Ipv4Addr::LOCALHOST).await;
+    let tcp = tcp_server().await;
     let host = Host::start("Prueba", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
     let code = host.invite("Ana").unwrap();
     let key = SecretKey::generate();
@@ -179,7 +180,7 @@ async fn quitar_el_acceso_corta_en_el_acto() {
 async fn over_internet(network: Network) {
     let dir = std::env::temp_dir().join(format!("tunel-prueba-{}-{network:?}", std::process::id()));
     let file = dir.join("anfitrion.json");
-    let (tcp, udp) = (tcp_server(Ipv4Addr::LOCALHOST).await, udp_server().await);
+    let (tcp, udp) = (tcp_server().await, udp_server().await);
     let ports = vec![tcp, udp];
     let host = Host::start("Prueba", ports.clone(), Store::open(&file).unwrap(), network).await.unwrap();
     assert!(host.online(LIMIT).await, "sin conexión con los servidores de iroh");

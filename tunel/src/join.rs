@@ -460,6 +460,19 @@ mod tests {
         assert!(timeout(Duration::from_millis(300), private.accept()).await.is_err());
     }
 
+    /// Un servidor de verdad abre su puerto en 0.0.0.0, y Windows dejaría abrirlo
+    /// otra vez en 127.0.0.1: el túnel se conectaría consigo mismo. Aquí se
+    /// apartan sin escuchar, para que el cortafuegos no pregunte nada.
+    #[test]
+    fn un_puerto_abierto_en_la_red_esta_ocupado() {
+        let tcp = TcpSocket::new_v4().unwrap();
+        tcp.bind((Ipv4Addr::UNSPECIFIED, 0).into()).unwrap();
+        let udp = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+        for (proto, addr) in [(Proto::Tcp, tcp.local_addr().unwrap()), (Proto::Udp, udp.local_addr().unwrap())] {
+            assert!(!port_is_free(Port { proto, number: addr.port() }), "{proto:?}");
+        }
+    }
+
     #[test]
     fn las_sesiones_viejas_dejan_sitio() {
         let mut table = Table::default();

@@ -256,8 +256,8 @@ mod native {
     use windows_sys::Win32::System::Threading::SetProcessShutdownParameters;
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, IsIconic, IsWindowVisible, PostMessageW, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOW, SendMessageTimeoutW,
-        SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_COPYDATA, WM_QUERYENDSESSION,
+        FindWindowExW, IsIconic, IsWindowVisible, PostMessageW, SC_KEYMENU, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOW,
+        SendMessageTimeoutW, SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_COPYDATA, WM_QUERYENDSESSION, WM_SYSCOMMAND,
     };
 
     /// Distingue nuestros mensajes de los de otros programas.
@@ -299,6 +299,12 @@ mod native {
         }
         if message == BACK {
             tray::come_back();
+            return 0;
+        }
+        // Soltar Alt abre el menú de la ventana, que aquí no se ve. El navegador
+        // espera a que se cierre, y la página se queda parada hasta el próximo
+        // clic. Con Alt y la barra espaciadora sí se abre: `l` trae esa tecla.
+        if message == WM_SYSCOMMAND && w & 0xFFF0 == SC_KEYMENU as usize && l == 0 {
             return 0;
         }
         if message == WM_QUERYENDSESSION && engine().snapshot().servers.iter().any(|s| s.phase.alive()) {

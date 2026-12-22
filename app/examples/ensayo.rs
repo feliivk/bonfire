@@ -25,9 +25,10 @@
 //!   o un mod.
 //! - `Descargas`: la carpeta que se mira.
 //! - `Inicio`: lo que Windows abriría al encender el PC.
-//! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `apagar-pc` o
-//!   `menu N`, esa opción del icono junto al reloj. Un clic en él no se puede
-//!   imitar: no hace caso si está detrás de la flecha.
+//! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `apagar-pc`,
+//!   `alt`, que es soltar esa tecla, o `menu N`, esa opción del icono junto al
+//!   reloj. Un clic en él no se puede imitar: no hace caso si está detrás de la
+//!   flecha.
 
 #[path = "../../motor/tests/origen/mod.rs"]
 mod origen;
@@ -123,6 +124,11 @@ fn windows_does(what: &str) {
             Some(("menu", n)) => SendMessageW(icon, WM_COMMAND, n.parse().unwrap(), 0),
             _ if what == "cerrar" => PostMessageW(window, WM_CLOSE, 0, 0) as isize,
             _ if what == "apagar-pc" => SendMessageW(window, WM_QUERYENDSESSION, 0, 0),
+            // Lo que manda el navegador, que se queda esperando la respuesta.
+            _ if what == "alt" => {
+                let answered = SendMessageTimeoutW(window, WM_SYSCOMMAND, SC_KEYMENU as usize, 0, SMTO_NORMAL, 2000, &mut 0);
+                isize::from(answered != 0)
+            }
             _ => panic!("orden desconocida: {what}"),
         }
     };

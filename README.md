@@ -18,6 +18,10 @@ Windows 10 debería ir igual, pero todavía no se ha probado. No está firmado, 
 que Windows puede avisar la primera vez: **Más información** y **Ejecutar de
 todas formas**.
 
+La ventana usa WebView2, que ya viene con Windows 11. Si falta, bonfire lo dice al
+abrirse: se descarga de
+[la página de Microsoft](https://developer.microsoft.com/es-es/microsoft-edge/webview2/consumer/).
+
 Cuando haya una versión nueva, aparece un botón abajo a la izquierda para ponerla
 sin volver a instalar nada.
 
@@ -61,9 +65,11 @@ sin volver a instalar nada.
 
 ## Lo que conviene saber
 
-- Tu PC tiene que estar encendido para que jueguen los demás.
+- Tu PC tiene que estar encendido para que jueguen los demás. Con un servidor en
+  marcha, bonfire no deja que se duerma solo.
 - En conexión directa, tus amigos pueden ver tu dirección IP, como en cualquier
-  partida entre dos PC.
+  partida entre dos PC. Aunque le quites el acceso a alguien, con su código puede
+  seguir viendo si estás conectado.
 - Si dos redes no se dejan conectar directamente, el tráfico pasa cifrado por un
   servidor intermedio gratuito y se nota más retraso.
 - No envía datos de uso a nadie.

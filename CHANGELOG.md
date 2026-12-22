@@ -1,85 +1,156 @@
-# Novedades
+# Changelog
 
-Cada línea sale tal cual en la ventana de actualizar.
+What changed in each version, newest first. The window shows the same list in Spanish,
+from [docs/novedades.md](docs/novedades.md).
 
-## 0.3.6 · 22 de diciembre de 2026
+## 0.3.6 · 2026-12-22
 
-- El botón derecho ya no trae el menú de una página web, con «Actualizar» o «Imprimir». Solo copiar y pegar, donde sirve.
-- Al pulsar con él sobre una dirección, un código o un renglón de la consola, se elige entero para copiarlo.
-- Al copiar varios renglones de la consola ya no salen líneas en blanco en medio.
+### Changed
 
-## 0.3.5 · 22 de diciembre de 2026
+- Right-clicking an address, a code or a line of the console selects all of it, ready to
+  copy.
 
-- El PC ya no se duerme solo con un servidor encendido. Se puede quitar en los ajustes de la aplicación.
-- El permiso de operador es de una cuenta. Si entra otra desde el mismo PC, te pregunta antes de pasárselo.
-- Las copias ya no fallan por un archivo suelto que no se deja leer, y siempre puedes volver a una buena aunque lo de ahora esté dañado.
-- Se hace una copia antes de abrir el mundo sin un mod que tenía, porque lo de ese mod se perdería. Si no cabe, decides tú.
-- Un mundo grande tiene tiempo de guardarse entero al apagar.
-- Al importar un servidor también llega su mundo si estaba en otra carpeta, y te avisa si falta.
-- Cambiar de versión de Minecraft pregunta antes, y si el programa del servidor se daña, se descarga otra vez con un botón.
-- Corregido un cierre de golpe al elegir otra versión de un modpack y pulsar «Cancelar».
-- Lo que no se pudo consultar se puede reintentar, y los errores dicen qué pasó con palabras normales.
-- Todas las ventanas tienen su botón para cerrarlas, y el menú de un servidor ya no se corta abajo.
-- Los enlaces se abren siempre en tu navegador, y una sola vez aunque hagas doble clic.
-- Más protección frente a códigos, archivos y servidores hechos con mala intención.
-- Las licencias de las librerías se leen al pulsar el nombre de bonfire.
+### Fixed
 
-## 0.3.4 · 22 de diciembre de 2026
+- The right button no longer brings up a web page's menu, with "Reload" or "Print". It only
+  offers copy and paste, and only where they are useful.
+- Copying several lines of the console no longer leaves blank lines in between.
 
-- Cada servidor acampa en su propio paisaje: bosque, nieve, desierto, costa, cerezos o cueva. Se elige al crearlo o en «Nombre, aspecto y grupo».
-- Tus amigos ven el mismo sitio que tú.
-- En la nieve nieva y entre los cerezos caen pétalos. Se paran con el mismo interruptor que el fuego.
-- Corregido un fallo de la portada cuando jugaban a la vez dos personas con el mismo nombre.
+## 0.3.5 · 2026-12-22
 
-## 0.3.3 · 22 de diciembre de 2026
+### Added
 
-- En Jugadores ves quién ha entrado en tu servidor, cuándo fue y cuánto lleva jugando.
-- Si alguien pierde sus cosas, se las devuelves desde una copia. Al mundo y a los demás no les pasa nada, y se puede deshacer.
-- Echa o veta a alguien con un clic, sin escribir órdenes.
+- The PC no longer goes to sleep while a server is on. It can be turned off in the app's
+  settings.
+- A backup is made before opening the world without a mod it had, because what belongs to
+  that mod would be lost. If there is no room for it, you decide.
+- If the server program gets damaged, a button downloads it again.
+- What could not be loaded can be retried, and errors say what happened in plain words.
+- The licenses of the libraries can be read by clicking on the name.
 
-## 0.3.2 · 22 de diciembre de 2026
+### Changed
 
-- El botón «Jugar» abre Minecraft y, con Prism Launcher, entra directo en el servidor.
-- Con cualquier otro launcher, los servidores encendidos salen solos en Multijugador. Los de tus amigos también.
-- El paquete con los mods del servidor se abre directamente en Prism Launcher o en la app de Modrinth.
-- El campamento se encoge en Ajustes, Mods, Copias y Consola, y deja más sitio a lo que miras.
-- Al minimizar la ventana puede irse junto al reloj. Se elige en los ajustes de la aplicación.
+- Operator permission belongs to an account. If another one joins from the same PC, you are
+  asked before it gets the permission.
+- A large world has time to save completely when the server shuts down.
+- Changing the Minecraft version asks first.
+- Every dialog has a button to close it.
 
-## 0.3.1 · 22 de diciembre de 2026
+### Fixed
 
-- Un engranaje arriba a la derecha con los ajustes de la aplicación: qué hace al cerrarla, abrirse con el PC, el tamaño de todo y cuánto ocupa.
-- Ordena los modpacks y los mods por popularidad, descargas o fecha.
-- Empieza con un mapa descargado o con un mundo de otro launcher, y sigue con sus mismas reglas.
-- Al crear un mundo también eliges si hay aldeas y estructuras, y hasta dónde llega.
-- El servidor original va primero, y después Paper, Fabric, NeoForge y Forge.
-- La bienvenida habla de jugar con amigos, no solo de Minecraft.
-- Pulsar Alt ya no deja la ventana parada.
+- Backups no longer fail because of a single unreadable file, and you can always go back to
+  a good one even if the current world is damaged.
+- Importing a server also brings its world when it was in another folder, and warns you if
+  it is missing.
+- The app no longer closes when you pick another version of a modpack and press "Cancel".
+- A server's menu is no longer cut off at the bottom.
+- Links always open in your browser, and only once even with a double click.
 
-## 0.3.0 · 22 de diciembre de 2026
+### Security
 
-- CurseForge funciona sin ninguna clave: baja el modpack con tu navegador y bonfire lo reconoce al llegar.
-- Crea un servidor desde una instancia de Prism o de otro launcher, con sus mismos mods y sin volver a descargarlos.
-- Cambia un modpack de versión sin perder el mundo, y vuelve atrás durante 7 días si algo sale mal.
-- Si un mod no deja encender el servidor, señala el más probable y enciendes sin él con un clic.
-- Si la lista blanca deja fuera a alguien, te avisa y lo dejas entrar con un clic.
-- Un botón prepara los mods del servidor para tu launcher. Tus amigos también lo tienen: importan un archivo y listo.
-- El chat de voz y el mapa del servidor también llegan a tus amigos por el túnel. Si algo se lo impide, dice qué.
-- Al cerrar puedes esconder la ventana junto al reloj, y el servidor sigue encendido. Si apagas el PC, antes guarda el mundo.
-- Si se va la luz mientras restaura una copia o cambia un modpack, lo termina o lo deshace al volver.
-- Las copias automáticas se hacen aunque jueguen solo un rato cada día.
-- Los servidores con mods se apagan en menos de medio minuto.
+- More protection against codes, files and servers made with bad intentions.
 
-## 0.2.0 · 22 de diciembre de 2026
+## 0.3.4 · 2026-12-22
 
-- Se llama bonfire y tiene letras más parejas en toda la ventana.
-- Los servidores son instancias: ponles nombre, icono y grupo, cópialos, expórtalos y crea accesos directos.
-- Trae un servidor que ya tenías y enciéndelo tal cual.
-- Instala modpacks y mods de Modrinth, y plugins de Hangar.
-- Cada mod se ve con su icono, su nombre de verdad, su versión, su fecha y de dónde salió.
-- Cambia la orden de arranque y server.properties con interruptores.
-- Un botón para actualizar el programa sin volver a instalarlo.
+### Added
 
-## 0.1.0 · 21 de diciembre de 2026
+- Each server camps in its own landscape: forest, snow, desert, coast, cherry trees or cave.
+- Friends see the same place as you.
+- Snow falls in the snow, and petals among the cherry trees. They stop with the same switch
+  as the fire.
 
-- Crea servidores de Minecraft e invita a tus amigos con un código, sin abrir puertos.
-- Ajustes explicados, plantillas, copias de seguridad, horario y consola.
+### Fixed
+
+- The home page no longer breaks when two people with the same name play at once.
+
+## 0.3.3 · 2026-12-22
+
+### Added
+
+- A players page: who has joined, when, and how long they have played.
+- Give someone back what they lost from a backup. Nothing happens to the world or to
+  anyone else, and it can be undone.
+- Kick or ban with a click, without typing commands.
+
+## 0.3.2 · 2026-12-22
+
+### Added
+
+- The "Jugar" button opens Minecraft and, with Prism Launcher, joins the server directly.
+- With any other launcher, servers that are on show up in Multiplayer by themselves. So do
+  your friends' ones.
+- The package with the server's mods opens directly in Prism Launcher or the Modrinth app.
+- Minimizing the window can send it next to the clock.
+
+### Changed
+
+- The camp shrinks in Settings, Mods, Backups and Console, leaving more room for what you
+  are looking at.
+
+## 0.3.1 · 2026-12-22
+
+### Added
+
+- A gear at the top right with the app's settings: what closing it does, opening with the
+  PC, the size of everything and how much disk it uses.
+- Sort modpacks and mods by popularity, downloads or date.
+- Start with a downloaded map or a world from another launcher, and keep its rules.
+- Choose whether a new world has villages and structures, and how far it reaches.
+
+### Changed
+
+- Vanilla comes first in the list of server types, then Paper, Fabric, NeoForge and Forge.
+- The welcome talks about playing with friends, not only about Minecraft.
+
+### Fixed
+
+- Pressing Alt no longer freezes the window.
+
+## 0.3.0 · 2026-12-22
+
+### Added
+
+- CurseForge without a key: download the modpack with your browser, and it is recognized
+  when it arrives.
+- Create a server from an instance of Prism or another launcher, with its own mods.
+- Change a modpack's version without losing the world, and go back within 7 days.
+- When a mod stops the server from starting, the likely culprit is pointed out, and a click
+  starts without it.
+- When the allowlist keeps someone out, you are told and can let them in with a click.
+- A button prepares the server's mods for your launcher, and for your friends' ones.
+- Voice chat and the server's map reach your friends through the tunnel.
+- The window can hide next to the clock while the server stays on. Turning off the PC saves
+  the world first.
+
+### Changed
+
+- Automatic backups are made even if you only play a while each day.
+- Servers with mods shut down in under half a minute.
+
+### Fixed
+
+- If the power goes out while restoring a backup or changing a modpack, it is finished or
+  undone afterwards.
+
+## 0.2.0 · 2026-12-22
+
+### Added
+
+- Servers are instances: give them a name, an icon and a group, copy them, export them and
+  create shortcuts.
+- Bring a server you already had and turn it on as it is.
+- Install modpacks and mods from Modrinth, and plugins from Hangar.
+- Each mod shows its icon, real name, version, date and where it came from.
+- Change the start command and `server.properties` with switches.
+- A button to update the program without installing it again.
+
+### Changed
+
+- It is called bonfire, with more even lettering across the window.
+
+## 0.1.0 · 2026-12-21
+
+### Added
+
+- Create Minecraft servers and invite your friends with a code, without opening ports.
+- Settings in plain words, templates, backups, a schedule and a console.

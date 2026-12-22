@@ -3,7 +3,7 @@
 //
 //   node herramientas/publicar.mjs
 //
-// El número sale de Cargo.toml. Lo que cuenta, de su apartado en CHANGELOG.md.
+// El número sale de Cargo.toml. Lo que cuenta, de su apartado en docs/novedades.md.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,10 +23,10 @@ function searchFlags(exe) {
 const root = resolve(import.meta.dirname, '..');
 const read = file => readFileSync(join(root, file), 'utf8');
 const version = read('Cargo.toml').match(/\[workspace\.package\]\s+version = "([^"]+)"/)[1];
-const told = read('CHANGELOG.md').split(/^## /m).find(part => part.split(/\s/, 1)[0] === version);
+const told = read('docs/novedades.md').split(/^## /m).find(part => part.split(/\s/, 1)[0] === version);
 const notes = (told?.match(/^- .+$/gm) ?? []).map(line => line.slice(2));
 if (!notes.length) {
-  console.error(`Falta contar la ${version} en CHANGELOG.md`);
+  console.error(`Falta contar la ${version} en docs/novedades.md`);
   process.exit(1);
 }
 

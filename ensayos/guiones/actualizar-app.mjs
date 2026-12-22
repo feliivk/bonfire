@@ -14,7 +14,7 @@ copyFileSync(program, exe);
 copyFileSync(join(target, 'debug', 'examples', 'falso.exe'), join(home, 'examples', 'falso.exe'));
 const mark = Buffer.from('la nueva'), fresh = Buffer.concat([readFileSync(program), mark]);
 // Con lo que se cuenta de verdad se ve si cabe.
-const notes = readFileSync(join(import.meta.dirname, '../../CHANGELOG.md'), 'utf8').split(/^## /m)[1].match(/^- .+$/gm).map(line => line.slice(2));
+const notes = readFileSync(join(import.meta.dirname, '../../docs/novedades.md'), 'utf8').split(/^## /m)[1].match(/^- .+$/gm).map(line => line.slice(2));
 const notice = (extra = {}) => writeFileSync(join(home, 'novedades.json'), JSON.stringify({
   version: '9.9.9', notes, file: 'bonfire-9.9.9.exe', size: fresh.length,
   sha256: createHash('sha256').update(fresh).digest('hex'), ...extra,

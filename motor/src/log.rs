@@ -109,6 +109,16 @@ mod tests {
     }
 
     #[test]
+    fn un_nombre_no_cabe_como_si_fuera_una_linea() {
+        let rule = &builtin().unwrap().remove(0).log.line;
+        for name in ["[00:00:00 A]:", "[00:00:00] [/Z]:", "[00:00:00 INF]:"] {
+            let heard = parse(rule, &format!("{name} Stopping server"));
+            assert!(!heard.told(), "{name}");
+        }
+        assert!(parse(rule, "[00:00:00 INFO]: Stopping server").told());
+    }
+
+    #[test]
     fn separa_dos_lineas_que_llegan_juntas() {
         // Así fue de verdad: la tabla de mods no termina en un salto de línea.
         let rule = &builtin().unwrap().remove(0).log.line;

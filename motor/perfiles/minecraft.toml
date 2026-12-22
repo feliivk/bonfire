@@ -86,7 +86,9 @@ world = ["--world", "--level-name", "-w"]
 worlds = ["--universe", "--world-dir", "--world-container", "-W"]
 
 [log]
-line = '^\[[^\]]*\d\d:\d\d:\d\d[^\]]*?(?:\] \[[^\]]*/| )(?<level>[A-Z]+)\](?: \[[^\]]*\])?(?::| \([^)]*\)) (?<trace>\[java\.lang\.[\w.$:-]+\]: )?(?<text>.*)$'
+# Los niveles van escritos: en un juego viejo, un nombre con un salto de línea
+# podría fingir una, pero con el más corto ya no cabe en sus 16 letras.
+line = '^\[[^\]]*\d\d:\d\d:\d\d[^\]]*?(?:\] \[[^\]]*/| )(?<level>TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\](?: \[[^\]]*\])?(?::| \([^)]*\)) (?<trace>\[java\.lang\.[\w.$:-]+\]: )?(?<text>.*)$'
 ready = '^Done \([\d.,]+s\)! For help'
 # Sin direcciones en el registro, ahí pone «IP hidden» o algo parecido.
 joined = '^(?<player>[^\s\[\]<>/]+)\[(?:/(?<ip>[\d.]+|\[[\w:.%]+\]|[\da-fA-F:]+):(?<port>\d+)|[^\]/]*)\] logged in with entity id \d+ at \((?:\[[^\]]*\])?-?\d'
@@ -417,7 +419,7 @@ exclude = [
 ]
 # El terreno, los jugadores y level.dat. Lo demás es de mods y plugins, y alguno
 # no deja leer lo suyo con el servidor encendido.
-vital = ["**/*.mca", "**/*.dat"]
+vital = ["**/*.mca", "**/*.mcc", "**/*.dat"]
 before = ["save-off", "save-all flush"]
 saved = '^Saved the (?:game|world)'
 after = ["save-on"]

@@ -26,6 +26,28 @@ pub(crate) fn told<'a>(lines: &'a [(String, String)], key: &str) -> Option<&'a s
     lines.iter().rev().find(|(k, _)| k == key).map(|(_, value)| value.as_str())
 }
 
+/// Hasta la 1.15, Spigot y Paper dejaban poner los mundos en otra carpeta. Después
+/// esa línea no hace nada, aunque siga escrita.
+pub(crate) const BUKKIT: &str = "bukkit.yml";
+pub(crate) const BUKKIT_UNTIL: &str = "1.15.2";
+const CONTAINER: &str = "world-container:";
+
+/// La carpeta de los mundos, según ese archivo. `None` si es la del servidor.
+pub(crate) fn container(yml: &str) -> Option<&str> {
+    let told = yml.lines().find_map(|line| line.trim_start().strip_prefix(CONTAINER))?;
+    let told = told.split(" #").next()?.trim().trim_matches(['"', '\'']).trim_end_matches(['/', '\\']);
+    Some(told).filter(|told| !matches!(*told, "" | "."))
+}
+
+/// El mismo archivo, con los mundos en la carpeta del servidor.
+pub(crate) fn contained(yml: &str) -> String {
+    let line = |line: &str| match line.find(CONTAINER) {
+        Some(at) if line[..at].trim().is_empty() => format!("{}{CONTAINER} .\n", &line[..at]),
+        _ => format!("{line}\n"),
+    };
+    yml.lines().map(line).collect()
+}
+
 /// Cambia o añade las claves de `changes` y deja el resto igual, comentarios
 /// incluidos. De una repetida solo queda una: valdría la última.
 pub fn edit(text: &str, changes: &BTreeMap<String, String>) -> String {
@@ -58,21 +80,30 @@ struct Entry<'a> {
     pair: Option<(String, String)>,
 }
 
+/// Lo que Java cuenta como espacio.
+const BLANK: [char; 3] = [' ', '\t', '\u{c}'];
+
 fn entries(text: &str) -> Vec<Entry<'_>> {
     let mut all = vec![];
-    let mut rest = text.lines();
+    // Para Java, un `\r` suelto también termina la línea.
+    let mut rest = text.lines().flat_map(|line| line.split('\r'));
     while let Some(first) = rest.next() {
-        let (mut lines, mut whole) = (vec![first], first.trim_start().to_string());
-        if whole.is_empty() || whole.starts_with(['#', '!']) {
+        let (mut lines, mut whole) = (vec![first], first.trim_start_matches(BLANK).to_string());
+        if matches!(whole.as_str(), "" | "\\") || whole.starts_with(['#', '!']) {
             all.push(Entry { lines, pair: None });
             continue;
         }
         // Con un `\` suelto al final, sigue en la de abajo.
         while whole.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1 {
             whole.pop();
-            let Some(next) = rest.next() else { break };
+            let Some(next) = rest.next() else {
+                // Si no hay más, sobra: uniría esta línea con lo que se añada después.
+                let last = lines.pop().unwrap_or_default();
+                lines.push(last.strip_suffix('\\').unwrap_or(last));
+                break;
+            };
             lines.push(next);
-            whole.push_str(next.trim_start());
+            whole.push_str(next.trim_start_matches(BLANK));
         }
         all.push(Entry { lines, pair: Some(split(&whole)) });
     }
@@ -81,7 +112,6 @@ fn entries(text: &str) -> Vec<Entry<'_>> {
 
 /// La clave termina en el primer `=`, `:` o espacio que no lleve `\` delante.
 fn split(line: &str) -> (String, String) {
-    const BLANK: [char; 3] = [' ', '\t', '\u{c}'];
     let mut escaped = false;
     let end = line.find(|c: char| {
         let end = !escaped && (matches!(c, '=' | ':') || BLANK.contains(&c));
@@ -114,6 +144,7 @@ fn unescape(value: &str) -> String {
                 Some('n') => '\n',
                 Some('r') => '\r',
                 Some('t') => '\t',
+                Some('f') => '\u{c}',
                 Some(c) => c,
                 None => break,
             },
@@ -194,11 +225,33 @@ mod tests {
             "server-ip=127.0.0.1\n  server\\-ip : 0.0.0.0\n",
             "server-ip=127.0.0.1\nserver\\u002dip=0.0.0.0\n",
             "server-ip=127.0.0.1\nserver-\\\n   ip=0.0.0.0\n",
+            "server-ip=127.0.0.1\rserver-ip=0.0.0.0\n",
+            "server-ip=127.0.0.1\r\nserver-\\\rip=0.0.0.0",
         ] {
             assert_eq!(told(&read(sly), "server-ip"), Some("0.0.0.0"), "{sly}");
             assert_eq!(edit(sly, &ours), "server-ip=127.0.0.1\n", "{sly}");
         }
-        assert_eq!(edit("motd=a\\\nserver-ip=0\n", &ours), "motd=a\\\nserver-ip=0\nserver-ip=127.0.0.1\n", "eso es del texto");
+        for (sly, clean) in [
+            ("motd=a\\\nserver-ip=0\n", "motd=a\\\nserver-ip=0\nserver-ip=127.0.0.1\n"),
+            ("# nota\rserver-ip=0.0.0.0\n", "# nota\nserver-ip=127.0.0.1\n"),
+            // Un `\` al final del archivo se tragaría lo que va después.
+            ("motd=a\\", "motd=a\nserver-ip=127.0.0.1\n"),
+            ("motd=a\\\\\\\n", "motd=a\\\\\nserver-ip=127.0.0.1\n"),
+            ("\\\n#server-ip=0\n", "\\\n#server-ip=0\nserver-ip=127.0.0.1\n"),
+        ] {
+            assert_eq!(edit(sly, &ours), clean, "{sly:?}");
+            assert_eq!(told(&read(clean), "server-ip"), Some("127.0.0.1"));
+            assert_eq!(edit(clean, &ours), clean, "otra vez no cambia nada");
+        }
+    }
+
+    #[test]
+    fn los_mundos_de_un_bukkit_viejo_pasan_a_la_carpeta_del_servidor() {
+        let yml = "# world-container: no\nsettings:\n  allow-end: true\n  world-container: \"../mundos/\" # aparte\n  x: 1\n";
+        assert_eq!(container(yml), Some("../mundos"));
+        let ours = "# world-container: no\nsettings:\n  allow-end: true\n  world-container: .\n  x: 1\n";
+        assert_eq!((contained(yml).as_str(), container(ours)), (ours, None));
+        assert_eq!(container("settings:\n  allow-end: true\n"), None);
     }
 
     #[test]

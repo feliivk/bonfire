@@ -82,8 +82,18 @@ fn push(out: &mut Vec<Block>, make: fn(String) -> Block, text: &str) {
     }
 }
 
+/// Hasta dónde se miran unos enlaces dentro de otros. Una página que abra miles
+/// de corchetes agotaría la pila, y con ella se cerraría el programa.
+const NESTED: usize = 8;
+/// Un corchete que no se cierra antes no es un enlace.
+const LABEL: usize = 2000;
+
 /// Quita las marcas dentro de una línea: negritas, enlaces, imágenes…
 fn inline(line: &str) -> String {
+    unmark(line, NESTED)
+}
+
+fn unmark(line: &str, deep: usize) -> String {
     let mut out = String::new();
     let mut rest = line;
     while let Some(at) = rest.find(['[', '!', '`', '*', '_', '~', '\\', 'h']) {
@@ -93,7 +103,10 @@ fn inline(line: &str) -> String {
         if let Some((_, after)) = image {
             rest = after;
         } else if let Some((label, after)) = rest.strip_prefix('[').and_then(link) {
-            out.push_str(&inline(label));
+            match deep {
+                0 => out.push_str(label),
+                _ => out.push_str(&unmark(label, deep - 1)),
+            }
             rest = after;
         } else if rest.starts_with("http://") || rest.starts_with("https://") {
             rest = &rest[rest.find(char::is_whitespace).unwrap_or(rest.len())..];
@@ -120,7 +133,7 @@ fn inline(line: &str) -> String {
 /// De `texto](dirección) resto` saca el texto y el resto.
 fn link(after: &str) -> Option<(&str, &str)> {
     let mut depth = 0;
-    let end = after.char_indices().find_map(|(i, c)| match c {
+    let end = after.char_indices().take(LABEL).find_map(|(i, c)| match c {
         '[' => {
             depth += 1;
             None
@@ -267,6 +280,10 @@ Notas\n-----\n| a | b |\n|---|---|\n```\ncódigo\n```\nMira https://x.org/ayuda 
     fn aguanta_paginas_rotas_y_largas() {
         for odd in ["", "[", "![", "[a](", "\\", "&#xD800;", "&", "<", "<script>", "```", "# ", "[[[[]", "**ñ", "é_é"] {
             let _ = blocks(odd);
+        }
+        let nested = "[".repeat(20_000) + "a" + &"]".repeat(20_000);
+        for odd in [nested, "[".repeat(60_000), "![".repeat(30_000), "[a](b".repeat(12_000)] {
+            let _ = blocks(&odd);
         }
         let long = "palabra ".repeat(200) + "\n\n";
         assert!(blocks(&long.repeat(50)).len() <= 3);

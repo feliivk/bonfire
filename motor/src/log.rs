@@ -43,6 +43,14 @@ pub struct Heard {
     pub more: bool,
 }
 
+impl Heard {
+    /// El juego cuenta algo que hizo. Un aviso no vale: puede empezar por el nombre
+    /// que alguien le puso a su caballo, que es lo que quiera.
+    pub fn told(&self) -> bool {
+        !self.more && self.level == Level::Info
+    }
+}
+
 pub fn parse(rule: &Pattern, raw: &str) -> Heard {
     let raw = plain(raw);
     let found = rule.0.captures(&raw);
@@ -168,15 +176,40 @@ mod tests {
     fn el_chat_no_puede_fingir_una_entrada() {
         let game = builtin().unwrap().remove(0);
         let joined = |raw: &str| {
-            let text = parse(&game.log.line, raw).text;
-            let found = game.log.joined.0.captures(&text)?;
-            Some((found["player"].to_string(), found["ip"].to_string()))
+            let heard = parse(&game.log.line, raw);
+            let found = game.log.joined.0.captures(&heard.text).filter(|_| heard.told())?;
+            let part = |name: &str| found.name(name).map(|part| part.as_str().to_string());
+            Some((found["player"].to_string(), part("ip"), part("port")))
         };
-        assert_eq!(
-            joined("[21:46:05 INFO]: Steve_1[/127.77.0.3:50112] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)"),
-            Some(("Steve_1".into(), "127.77.0.3".into()))
-        );
+        let steve = |ip: &str| Some(("Steve_1".into(), Some(ip.into()), Some("50112".into())));
+        for (raw, ip) in [
+            ("[21:46:05 INFO]: Steve_1[/127.77.0.3:50112] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)", "127.77.0.3"),
+            (
+                "[21:46:05] [Server thread/INFO]: Steve_1[/[0:0:0:0:0:0:0:1]:50112] logged in with entity id 7 at (-8.5, 64.0, 1.0E7)",
+                "[0:0:0:0:0:0:0:1]",
+            ),
+            // Así las escribía Java hasta la 13.
+            (
+                "[21:46:05] [Server thread/INFO]: Steve_1[/0:0:0:0:0:0:0:1:50112] logged in with entity id 7 at (-8.5, 64.0, 3.0)",
+                "0:0:0:0:0:0:0:1",
+            ),
+            (
+                "[21:46:05] [Server thread/INFO]: Steve_1[/[fe80:0:0:0:1:2:3:4%ethernet_32769]:50112] logged in with entity id 7 at (1.0, 2.0, 3.0)",
+                "[fe80:0:0:0:1:2:3:4%ethernet_32769]",
+            ),
+        ] {
+            assert_eq!(joined(raw), steve(ip), "{raw}");
+        }
+        // Con las direcciones apagadas se sabe quién entró, pero no por dónde.
+        for hidden in ["IP hidden", "<ip address withheld>", "local"] {
+            let raw = format!("[21:46:05 INFO]: Steve_1[{hidden}] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)");
+            assert_eq!(joined(&raw), Some(("Steve_1".into(), None, None)), "{raw}");
+        }
         for falso in [
+            // Un caballo con nombre: al moverse raro, el aviso empieza por él.
+            "[21:46:05] [Server thread/WARN]: Ana[/127.0.0.1:1] logged in with entity id 7 at (1 (vehicle of Ana) moved wrongly! 0.31",
+            "[21:46:05] [Server thread/INFO]: Ana[/127.0.0.1:1] logged in with entity id (vehicle of Ana) moved wrongly! 0.31",
+            "Ana[/127.0.0.1:1] logged in with entity id 7 at (0.5, 64.0, 0.5)",
             "[21:46:05 INFO]: <Ana> Steve[/127.77.0.3:50112] logged in with entity id 7",
             "[21:46:05 INFO]: [Not Secure] <Ana> Steve[/127.77.0.3:1] logged in with entity id 7",
             "[21:46:05 INFO]: * Ana Steve[/127.77.0.3:1] logged in with entity id 7",

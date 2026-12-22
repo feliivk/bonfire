@@ -3,6 +3,7 @@
 
 use crate::code::{InviteCode, Token};
 use crate::host::is_port_closed;
+use crate::keep;
 use crate::net::{self, Link, Network};
 use crate::ports::{port_is_free, tcp_taken, udp_taken};
 use crate::wire::{
@@ -26,6 +27,12 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
 const MAX_LOCAL_SESSIONS: usize = 64;
+/// Los números de los puertos los elige el otro PC. Se le abren pocos, y ninguno
+/// de los que Windows reserva para lo suyo.
+const MAX_PORTS: usize = 8;
+const FIRST_PORT: u16 = 1024;
+/// Quien entra y sale al momento no está dentro: se espera antes de insistir.
+const SETTLED: Duration = Duration::from_secs(20);
 /// Un juego por UDP no avisa al cerrarse: si calla este tiempo, ya no está.
 const QUIET: Duration = Duration::from_secs(10);
 
@@ -188,10 +195,7 @@ pub fn load_or_create_key(path: &Path) -> Result<SecretKey> {
         Ok(raw) => serde_json::from_slice(&raw).with_context(|| format!("{} está dañado", path.display())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let key = SecretKey::generate();
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            std::fs::write(path, serde_json::to_vec(&key)?)?;
+            keep::save(path, &serde_json::to_vec(&key)?)?;
             Ok(key)
         }
         Err(e) => Err(e).with_context(|| format!("No se pudo leer {}", path.display())),
@@ -219,10 +223,9 @@ pub async fn join(
     let (doors, tasks) = (Arc::default(), JoinSet::new());
     let mut joined =
         Joined { game, ports: vec![], status, news, endpoint: endpoint.clone(), conn: conn_rx.clone(), doors, tasks };
-    for (index, shared) in ports.iter().copied().enumerate() {
-        // Los demás puertos los busca el juego por su número: se pide siempre ese.
+    for (index, shared) in ports.iter().copied().take(MAX_PORTS).enumerate() {
         let before = previous.get(index).filter(|p| index == 0 && p.shared.proto == shared.proto);
-        let wanted = before.map_or(shared.number, |p| p.local);
+        let wanted = before.map_or(wanted(index, shared), |p| p.local);
         let (door, local) = joined.open(index, shared, wanted, avoid).await.map_err(|e| JoinError::Other(e.into()))?;
         joined.doors.lock().unwrap().push(door);
         joined.ports.push(LocalPort { shared, local });
@@ -231,6 +234,23 @@ pub async fn join(
     let doors = joined.doors.clone();
     joined.tasks.spawn(supervise(endpoint, target, code.token, ports, doors, conn_tx, status_tx));
     Ok(joined)
+}
+
+/// Con qué número se abre en este PC. Cero es cualquiera que esté libre.
+fn wanted(index: usize, shared: Port) -> u16 {
+    match shared.proto {
+        // Es una página, y se abre desde un botón: con su número podría ocupar el
+        // sitio de otro programa de este PC.
+        Proto::Tcp if index > 0 => 0,
+        // El juego se escribe a mano, y la voz se busca por su número.
+        _ if shared.number >= FIRST_PORT => shared.number,
+        _ => 0,
+    }
+}
+
+/// Un texto que manda el otro PC y se va a enseñar en este.
+fn tidy(text: &str, most: usize) -> String {
+    text.chars().filter(|c| !c.is_control()).take(most).collect()
 }
 
 async fn dial(endpoint: &Endpoint, target: &EndpointAddr, token: &Token) -> Result<(Connection, String, Vec<Port>), JoinError> {
@@ -245,10 +265,10 @@ async fn dial(endpoint: &Endpoint, target: &EndpointAddr, token: &Token) -> Resu
         read_msg::<Reply>(&mut recv).await
     };
     match timeout(Duration::from_secs(10), greet).await {
-        Ok(Ok(Reply::Welcome { game, ports })) => Ok((conn, game, ports)),
+        Ok(Ok(Reply::Welcome { game, ports })) => Ok((conn, tidy(&game, 60), ports)),
         Ok(Ok(Reply::Denied { reason })) => {
             conn.close(0u32.into(), b"");
-            Err(JoinError::Denied(reason))
+            Err(JoinError::Denied(tidy(&reason, 200)))
         }
         Ok(Err(e)) => Err(JoinError::Other(e)),
         Err(_) => Err(JoinError::Unreachable),
@@ -263,6 +283,9 @@ async fn listen_news(mut conn: watch::Receiver<Option<Connection>>, news: watch:
                 if let Ok(mut recv) = now.accept_uni().await {
                     while let Ok(text) = read_msg::<String>(&mut recv).await {
                         news.send_replace(Some(text));
+                        // Cada una se enseña en la ventana: las que vengan a
+                        // montones esperan en el PC de quien las manda.
+                        sleep(Duration::from_millis(200)).await;
                     }
                 }
                 // Con la conexión caída, lo último que contó ya no vale.
@@ -291,10 +314,12 @@ async fn supervise(
     conn_tx: watch::Sender<Option<Connection>>,
     status: watch::Sender<Status>,
 ) {
+    let mut wait = Duration::ZERO;
     loop {
         let Some(conn) = conn_tx.borrow().clone() else {
             return;
         };
+        let since = Instant::now();
         deliver_udp(&conn, &doors).await;
         let why = conn.closed().await;
         conn_tx.send_replace(None);
@@ -314,8 +339,12 @@ async fn supervise(
         }
 
         status.send_replace(Status::Reconnecting);
-        let mut wait = Duration::from_secs(1);
+        if since.elapsed() > SETTLED {
+            wait = Duration::ZERO;
+        }
         loop {
+            sleep(wait).await;
+            wait = (wait * 2).clamp(Duration::from_secs(1), Duration::from_secs(15));
             match dial(&endpoint, &target, &token).await {
                 Ok((_, _, now)) if now != ports => {
                     status.send_replace(Status::PortsChanged);
@@ -330,10 +359,7 @@ async fn supervise(
                     status.send_replace(Status::Ended(reason));
                     return;
                 }
-                Err(_) => {
-                    sleep(wait).await;
-                    wait = (wait * 2).min(Duration::from_secs(15));
-                }
+                Err(_) => {}
             }
         }
     }
@@ -465,6 +491,21 @@ mod tests {
         let list: Vec<u16> = candidates(25565, &[25565, 25567]).take(3).collect();
         assert_eq!(list, [25566, 25568, 25569]);
     }
+
+    /// Quien invita elige los números, y no tiene por qué ser de fiar.
+    #[test]
+    fn el_otro_pc_no_elige_cualquier_puerto_de_este() {
+        let port = |s: &str| s.parse().unwrap();
+        assert_eq!(wanted(0, port("tcp:25565")), 25565);
+        assert_eq!(wanted(1, port("udp:24454")), 24454);
+        assert_eq!(wanted(1, port("tcp:8100")), 0);
+        for low in ["tcp:80", "udp:53"] {
+            assert_eq!(wanted(0, port(low)), 0);
+        }
+        assert_eq!(tidy("No\n\u{1b}[2J puedes", 200), "No[2J puedes");
+        assert_eq!(tidy(&"a".repeat(5000), 200).len(), 200);
+    }
+
     use crate::host::{Host, Store};
     use tokio::io::AsyncReadExt;
 

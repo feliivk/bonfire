@@ -4,6 +4,7 @@
 mod code;
 mod host;
 mod join;
+mod keep;
 mod net;
 mod ports;
 mod wire;

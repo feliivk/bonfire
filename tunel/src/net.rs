@@ -9,6 +9,11 @@ use std::time::Duration;
 /// Cola de datagramas pequeña: con mala red es mejor perder paquetes viejos
 /// que acumular segundos de retraso.
 const DATAGRAM_QUEUE: usize = 128 * 1024;
+/// Lo que se guarda en memoria de cada PC mientras el juego no lo recoge. Con el
+/// límite de fábrica, que es ninguno, un solo amigo podría llenarla.
+const UNREAD: u32 = 8 * 1024 * 1024;
+/// Conexiones a la vez de cada PC: el juego, y lo que abra el navegador en el mapa.
+const STREAMS: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Network {
@@ -22,7 +27,12 @@ pub enum Network {
 }
 
 pub(crate) async fn bind(secret: SecretKey, network: Network) -> Result<Endpoint> {
-    let transport = QuicTransportConfig::builder().datagram_send_buffer_size(DATAGRAM_QUEUE).build();
+    let transport = QuicTransportConfig::builder()
+        .datagram_send_buffer_size(DATAGRAM_QUEUE)
+        .receive_window(UNREAD.into())
+        .max_concurrent_bidi_streams(STREAMS.into())
+        .max_concurrent_uni_streams(4u32.into())
+        .build();
     let builder = match network {
         Network::Internet => Endpoint::builder(presets::N0),
         Network::RelayOnly => Endpoint::builder(presets::N0).clear_ip_transports(),

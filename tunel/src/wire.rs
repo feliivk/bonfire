@@ -96,6 +96,7 @@ pub(crate) async fn read_msg<T: DeserializeOwned>(recv: &mut RecvStream) -> Resu
 // puerto(1) sesión(2) mensaje(2) trozo(1) total(1)
 const HEADER: usize = 7;
 const MAX_PENDING: usize = 256;
+const MAX_PENDING_BYTES: usize = 2 * 1024 * 1024;
 const PENDING_TTL: Duration = Duration::from_secs(2);
 
 /// Trocea un paquete UDP. Vacío si no cabe ni con 255 trozos.
@@ -139,12 +140,15 @@ pub(crate) fn send_packet(conn: &Connection, port: u8, session: u16, id: u16, pa
 struct Partial {
     chunks: Vec<Option<Bytes>>,
     missing: usize,
+    bytes: usize,
     since: Instant,
 }
 
 #[derive(Default)]
 pub(crate) struct Reassembler {
     pending: HashMap<(u8, u16, u16), Partial>,
+    /// Lo que ocupan entre todos los que están a medias.
+    bytes: usize,
 }
 
 impl Reassembler {
@@ -157,44 +161,57 @@ impl Reassembler {
         let session = u16::from_be_bytes([datagram[1], datagram[2]]);
         let id = u16::from_be_bytes([datagram[3], datagram[4]]);
         let (index, count) = (usize::from(datagram[5]), usize::from(datagram[6]));
-        let chunk = datagram.slice(HEADER..);
         if index >= count {
             return None;
         }
         if count == 1 {
-            return Some((port, session, chunk));
+            return Some((port, session, datagram.slice(HEADER..)));
         }
 
-        self.make_room();
+        // Copiado, porque un trozo pequeño retiene entero el paquete en que vino.
+        let chunk = Bytes::copy_from_slice(&datagram[HEADER..]);
+        self.make_room(chunk.len());
         let key = (port, session, id);
-        let fresh = || Partial { chunks: vec![None; count], missing: count, since: Instant::now() };
-        let partial = self.pending.entry(key).or_insert_with(fresh);
         // El contador dio la vuelta y quedaba un resto de un paquete viejo.
-        if partial.chunks.len() != count || partial.chunks[index].is_some() {
-            *partial = fresh();
+        if self.pending.get(&key).is_some_and(|p| p.chunks.len() != count || p.chunks[index].is_some()) {
+            self.forget(&key);
         }
+        let fresh = || Partial { chunks: vec![None; count], missing: count, bytes: 0, since: Instant::now() };
+        let partial = self.pending.entry(key).or_insert_with(fresh);
+        partial.bytes += chunk.len();
+        self.bytes += chunk.len();
         partial.chunks[index] = Some(chunk);
         partial.missing -= 1;
         if partial.missing > 0 {
             return None;
         }
-        let done = self.pending.remove(&key)?;
-        let mut out = BytesMut::new();
+        let done = self.forget(&key)?;
+        let mut out = BytesMut::with_capacity(done.bytes);
         for chunk in done.chunks.into_iter().flatten() {
             out.extend_from_slice(&chunk);
         }
         Some((port, session, out.freeze()))
     }
 
-    fn make_room(&mut self) {
-        if self.pending.len() < MAX_PENDING {
+    fn forget(&mut self, key: &(u8, u16, u16)) -> Option<Partial> {
+        let gone = self.pending.remove(key)?;
+        self.bytes -= gone.bytes;
+        Some(gone)
+    }
+
+    /// Sitio para un trozo más. Cuando aprieta se van los más viejos: a esos ya se
+    /// les perdió algún trozo.
+    fn make_room(&mut self, bytes: usize) {
+        let full = |r: &Self| r.pending.len() >= MAX_PENDING || r.bytes + bytes > MAX_PENDING_BYTES;
+        if !full(self) {
             return;
         }
         self.pending.retain(|_, p| p.since.elapsed() < PENDING_TTL);
-        if self.pending.len() >= MAX_PENDING
+        self.bytes = self.pending.values().map(|p| p.bytes).sum();
+        while full(self)
             && let Some(oldest) = self.pending.iter().min_by_key(|(_, p)| p.since).map(|(k, _)| *k)
         {
-            self.pending.remove(&oldest);
+            self.forget(&oldest);
         }
     }
 }
@@ -233,6 +250,17 @@ mod tests {
             assert_eq!(r.push(chunks[0].clone()), None);
         }
         assert!(r.pending.len() <= MAX_PENDING);
+
+        // Paquetes enormes a los que siempre les falta el último trozo.
+        let mut r = Reassembler::default();
+        for id in 0..200u16 {
+            let chunks = split(0, 0, id, &[0; 65_000], 1200);
+            for chunk in &chunks[1..] {
+                assert_eq!(r.push(chunk.clone()), None);
+                assert!(r.bytes <= MAX_PENDING_BYTES);
+            }
+        }
+        assert_eq!(r.bytes, r.pending.values().map(|p| p.bytes).sum::<usize>());
     }
 
     #[test]

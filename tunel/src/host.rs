@@ -2,6 +2,7 @@
 //! amigo hasta el servidor del juego, que corre en este mismo PC.
 
 use crate::code::{InviteCode, Token};
+use crate::keep;
 use crate::net::{self, Link, Network};
 use crate::wire::{
     CLOSE_HOST_OFF, CLOSE_NEW_PORTS, CLOSE_REPLACED, CLOSE_REVOKED, Port, Proto, REQUEST_PORT, Reassembler, Reply, read_msg,
@@ -20,13 +21,19 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpSocket, UdpSocket};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 const UDP_IDLE: Duration = Duration::from_secs(120);
 const MAX_UDP_SESSIONS: usize = 64;
 const HANDSHAKE: Duration = Duration::from_secs(10);
+/// Visitas que pueden estar a la vez sin haber enseñado su invitación.
+const AT_THE_DOOR: usize = 64;
+/// Conexiones nuevas por segundo de un amigo, y cuántas seguidas de golpe. Cada
+/// una gasta un puerto de este PC durante un rato.
+const NEW_PER_SECOND: f32 = 20.0;
+const NEW_AT_ONCE: f32 = 60.0;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Invite {
@@ -59,7 +66,10 @@ impl Store {
             Err(e) => return Err(e).with_context(|| format!("No se pudo leer {}", path.display())),
         };
         store.path = Some(path.to_path_buf());
-        store.save()?;
+        // Solo si es nuevo: lo que ya está escrito no se toca sin motivo.
+        if !path.exists() {
+            store.save()?;
+        }
         Ok(store)
     }
 
@@ -67,12 +77,7 @@ impl Store {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(&tmp, path)?;
+        keep::save(path, &serde_json::to_vec_pretty(self)?)?;
         Ok(())
     }
 
@@ -86,26 +91,32 @@ impl Store {
         getrandom::fill(&mut token).map_err(|e| anyhow!("sin números aleatorios: {e}"))?;
         let invite = Invite { name: name.to_string(), token, slot, device: None };
         self.invites.push(invite.clone());
-        self.save()?;
+        if let Err(e) = self.save() {
+            self.invites.pop();
+            return Err(e);
+        }
         Ok(invite)
     }
 
     fn authenticate(&mut self, token: &Token, device: EndpointId) -> Result<Invite, String> {
         // Se recorren todos los bytes para no dar pistas por el tiempo.
         let same = |t: &Token| t.iter().zip(token).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0;
-        let Some(invite) = self.invites.iter_mut().find(|i| same(&i.token)) else {
+        let Some(at) = self.invites.iter().position(|i| same(&i.token)) else {
             return Err("Esta invitación no existe o la retiraron.".into());
         };
-        match invite.device {
-            Some(known) if known == device => Ok(invite.clone()),
-            Some(_) => Err("Esta invitación ya la usa otro PC. Pide una nueva.".into()),
+        match self.invites[at].device {
+            Some(known) if known == device => {}
+            Some(_) => return Err("Esta invitación ya la usa otro PC. Pide una nueva.".into()),
             None => {
-                invite.device = Some(device);
-                let invite = invite.clone();
-                self.save().map_err(|_| "El anfitrión no pudo guardar tu acceso.".to_string())?;
-                Ok(invite)
+                self.invites[at].device = Some(device);
+                if self.save().is_err() {
+                    // Sin guardar, al reiniciar quedaría libre para cualquiera.
+                    self.invites[at].device = None;
+                    return Err("El PC de tu amigo no pudo guardar tu acceso. Puede que no le quede sitio en el disco.".into());
+                }
             }
         }
+        Ok(self.invites[at].clone())
     }
 }
 
@@ -161,11 +172,16 @@ impl Host {
         let accept = tokio::spawn({
             let inner = inner.clone();
             async move {
+                let door = Arc::new(Semaphore::new(AT_THE_DOOR));
                 while let Some(incoming) = inner.endpoint.accept().await {
+                    let Ok(seat) = door.clone().try_acquire_owned() else {
+                        incoming.refuse();
+                        continue;
+                    };
                     let inner = inner.clone();
                     tokio::spawn(async move {
                         // Un fallo aquí es de un solo visitante; el resto sigue.
-                        let _ = inner.serve(incoming).await;
+                        let _ = inner.serve(incoming, seat).await;
                     });
                 }
             }
@@ -267,10 +283,14 @@ impl Host {
 }
 
 impl Inner {
-    async fn serve(self: Arc<Self>, incoming: Incoming) -> Result<()> {
-        let conn = timeout(HANDSHAKE, incoming).await??;
-        let (mut send, mut recv) = timeout(HANDSHAKE, conn.accept_bi()).await??;
-        let token = timeout(HANDSHAKE, read_token(&mut recv)).await??;
+    async fn serve(self: Arc<Self>, incoming: Incoming, seat: OwnedSemaphorePermit) -> Result<()> {
+        let greet = async {
+            let conn = incoming.await?;
+            let (send, mut recv) = conn.accept_bi().await?;
+            let token = read_token(&mut recv).await?;
+            anyhow::Ok((conn, send, token))
+        };
+        let (conn, mut send, token) = timeout(HANDSHAKE, greet).await??;
 
         let invite = {
             // Registrar y comprobar bajo el mismo cerrojo que usa `revoke`:
@@ -286,7 +306,10 @@ impl Inner {
             checked
         };
         let invite = match invite {
-            Ok(invite) => invite,
+            Ok(invite) => {
+                drop(seat);
+                invite
+            }
             Err(reason) => {
                 write_msg(&mut send, &Reply::Denied { reason }).await?;
                 let _ = send.finish();
@@ -318,30 +341,62 @@ impl Inner {
         let _stop_news = AbortOnDrop(news);
 
         let source = source_ip(invite.slot);
-        let mut packets = Reassembler::default();
-        let mut udp = UdpSessions::new(conn.clone(), source);
-        let mut sweep = tokio::time::interval(Duration::from_secs(30));
-        loop {
-            tokio::select! {
-                stream = conn.accept_bi() => {
-                    let (send, recv) = stream?;
-                    let ports = ports.clone();
-                    let ask = Ask { friend: invite.name.clone(), requests: self.requests.clone() };
-                    tokio::spawn(async move {
-                        let _ = forward_tcp(&ports, source, ask, send, recv).await;
-                    });
-                }
-                datagram = conn.read_datagram() => {
-                    if let Some((port, session, data)) = packets.push(datagram?)
-                        && let Some(Port { proto: Proto::Udp, number }) = ports.get(usize::from(port))
-                    {
-                        // Si el juego está apagado, el paquete se pierde y ya.
-                        let _ = udp.deliver(port, *number, session, data).await;
-                    }
-                }
-                _ = sweep.tick() => udp.drop_idle(),
+        let streams = async {
+            let mut pace = Pace::new(Instant::now());
+            loop {
+                let (send, recv) = conn.accept_bi().await?;
+                // Mientras se espera no se aceptan más, así que las siguientes hacen
+                // cola en el PC de quien las abre.
+                tokio::time::sleep(pace.wait(Instant::now())).await;
+                let ports = ports.clone();
+                let ask = Ask { friend: invite.name.clone(), requests: self.requests.clone() };
+                tokio::spawn(async move {
+                    let _ = forward_tcp(&ports, source, ask, send, recv).await;
+                });
             }
+        };
+        let packets = async {
+            let mut packets = Reassembler::default();
+            let mut udp = UdpSessions::new(conn.clone(), source);
+            let mut sweep = tokio::time::interval(Duration::from_secs(30));
+            loop {
+                tokio::select! {
+                    datagram = conn.read_datagram() => {
+                        if let Some((port, session, data)) = packets.push(datagram?)
+                            && let Some(Port { proto: Proto::Udp, number }) = ports.get(usize::from(port))
+                        {
+                            // Si el juego está apagado, el paquete se pierde y ya.
+                            let _ = udp.deliver(port, *number, session, data).await;
+                        }
+                    }
+                    _ = sweep.tick() => udp.drop_idle(),
+                }
+            }
+        };
+        tokio::select! {
+            ended = streams => ended,
+            ended = packets => ended,
         }
+    }
+}
+
+/// Reparte las conexiones nuevas en el tiempo.
+struct Pace {
+    left: f32,
+    last: Instant,
+}
+
+impl Pace {
+    fn new(now: Instant) -> Self {
+        Pace { left: NEW_AT_ONCE, last: now }
+    }
+
+    /// Cuánto hay que esperar antes de atender la siguiente.
+    fn wait(&mut self, now: Instant) -> Duration {
+        let since = now.saturating_duration_since(self.last).as_secs_f32();
+        self.last = now;
+        self.left = (self.left + since * NEW_PER_SECOND).min(NEW_AT_ONCE) - 1.0;
+        Duration::from_secs_f32((-self.left / NEW_PER_SECOND).max(0.0))
     }
 }
 
@@ -353,7 +408,8 @@ fn count(ports: &[Port]) -> Result<()> {
 }
 
 fn source_ip(slot: u8) -> Ipv4Addr {
-    Ipv4Addr::new(127, 77, 0, slot)
+    // En macOS solo existe 127.0.0.1; ahí todos comparten IP.
+    if cfg!(target_os = "macos") { Ipv4Addr::LOCALHOST } else { Ipv4Addr::new(127, 77, 0, slot) }
 }
 
 struct AbortOnDrop(JoinHandle<()>);
@@ -401,19 +457,12 @@ impl Ask {
     }
 }
 
-/// Abre un zócalo que sale desde la IP local de este amigo.
+/// Abre un zócalo que sale desde la IP local de este amigo. Si no se puede, no se
+/// abre: desde 127.0.0.1 el servidor lo tomaría por quien usa este PC.
 fn tcp_from(source: Ipv4Addr) -> io::Result<TcpSocket> {
     let socket = TcpSocket::new_v4()?;
-    // En macOS solo existe 127.0.0.1; ahí todos comparten IP.
-    let _ = socket.bind((source, 0).into());
+    socket.bind((source, 0).into())?;
     Ok(socket)
-}
-
-async fn udp_from(source: Ipv4Addr) -> io::Result<UdpSocket> {
-    match UdpSocket::bind((source, 0)).await {
-        Ok(socket) => Ok(socket),
-        Err(_) => UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await,
-    }
 }
 
 async fn forward_tcp(ports: &[Port], source: Ipv4Addr, ask: Ask, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
@@ -484,7 +533,7 @@ impl UdpSessions {
     }
 
     async fn create(&self, port: u8, number: u16, session: u16) -> io::Result<UdpSession> {
-        let socket = Arc::new(udp_from(self.source).await?);
+        let socket = Arc::new(UdpSocket::bind((self.source, 0)).await?);
         socket.connect((Ipv4Addr::LOCALHOST, number)).await?;
         let last = Arc::new(Mutex::new(Instant::now()));
         let replies = tokio::spawn({
@@ -516,4 +565,45 @@ impl UdpSessions {
 
 pub(crate) fn is_port_closed(e: &io::Error) -> bool {
     matches!(e.kind(), io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionRefused)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Si no, el servidor lo vería llegar como a quien usa este PC.
+    #[test]
+    fn sin_su_direccion_un_amigo_no_entra() {
+        // Es de las que se reservan para los ejemplos: ningún PC la tiene.
+        assert!(tcp_from(Ipv4Addr::new(192, 0, 2, 7)).is_err());
+        assert!(tcp_from(source_ip(7)).is_ok());
+    }
+
+    #[test]
+    fn muchas_conexiones_de_golpe_hacen_cola() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        let waits: Vec<Duration> = (0..100).map(|_| pace.wait(start)).collect();
+        assert!(waits[..60].iter().all(Duration::is_zero));
+        assert_eq!(waits[99].as_millis(), 2000);
+        // Al rato vuelve a haber sitio para otras tantas.
+        assert!(pace.wait(start + Duration::from_secs(60)).is_zero());
+    }
+
+    /// Con el disco lleno, la invitación tiene que seguir siendo de quien la guarde.
+    #[test]
+    fn si_no_se_puede_guardar_nadie_se_queda_la_invitacion() {
+        let dir = std::env::temp_dir().join(format!("tunel-lleno-{}", std::process::id()));
+        let mut store = Store::open(&dir.join("amigos.json")).unwrap();
+        let invite = store.invite("Ana").unwrap();
+        // Donde iría el archivo hay una carpeta: guardar falla siempre.
+        std::fs::remove_file(dir.join("amigos.json")).unwrap();
+        std::fs::create_dir_all(dir.join("amigos.json").join("estorbo")).unwrap();
+        let device = SecretKey::generate().public();
+        assert!(store.authenticate(&invite.token, device).is_err());
+        assert!(store.invites[0].device.is_none());
+        assert!(store.invite("Luis").is_err());
+        assert_eq!(store.invites.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

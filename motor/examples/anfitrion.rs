@@ -5,7 +5,8 @@
 //!
 //! En la carpeta tiene que haber una `bonfire` con el servidor. Deja escrita la
 //! dirección en `direccion.txt`, manda al servidor cada línea de `orden.txt` y
-//! espera a que aparezca un archivo `fin`.
+//! espera a que aparezca un archivo `fin`. La orden `admitir` mete en la lista
+//! blanca a quien se haya quedado fuera.
 
 use anyhow::{Context, Result, ensure};
 use motor::sources::Endpoints;
@@ -61,6 +62,12 @@ async fn main() -> Result<()> {
         ensure!(clock.elapsed() < Duration::from_secs(480), "tardó demasiado");
     }
     println!("encendido en {} s", clock.elapsed().as_secs());
+    // El amigo no sabe nada de este servidor, porque aquí son dos bonfire: si
+    // entrara ya, le quitaría el puerto al chat de voz, que se abre después.
+    sleep(Duration::from_secs(3)).await;
+    if let Phase::Crashed(why) = view()?.phase {
+        anyhow::bail!("se cerró nada más encender: {} · {}", why.title, why.help);
+    }
 
     match far {
         true => guest.join(&code)?,
@@ -77,7 +84,7 @@ async fn main() -> Result<()> {
     println!("el amigo tiene la dirección {address} y también {:?}", mine.sides);
     std::fs::write(&told, &address)?;
 
-    let mut before = (0, None);
+    let (mut before, mut shut) = ((0, None), 0);
     while !end.exists() && clock.elapsed() < Duration::from_secs(3600) {
         let link = guest.snapshot().guests.first().and_then(|g| g.link);
         let now = (view()?.players.len(), link.map(|l| l.direct));
@@ -85,6 +92,16 @@ async fn main() -> Result<()> {
             let way = link.map_or("sin conexión".into(), |l| format!("{} ms, directo: {}", l.rtt.as_millis(), l.direct));
             println!("{:>4} s  jugando: {}  túnel: {way}", clock.elapsed().as_secs(), now.0);
             before = now;
+        }
+        let refused = view()?.refused;
+        if refused.len() != shut {
+            println!(
+                "{:>4} s  fuera de la lista: {} {:?}",
+                clock.elapsed().as_secs(),
+                refused.len(),
+                refused.first().map(|p| &p.who)
+            );
+            shut = refused.len();
         }
         if !view()?.phase.alive() {
             println!("el servidor ya no está encendido: {:?}", view()?.phase);
@@ -94,7 +111,18 @@ async fn main() -> Result<()> {
             std::fs::remove_file(&orders)?;
             for line in lines.lines().filter(|l| !l.trim().is_empty()) {
                 println!("{:>4} s  orden: {line}", clock.elapsed().as_secs());
-                host.command(&id, line)?;
+                if line != "admitir" {
+                    host.command(&id, line)?;
+                    continue;
+                }
+                for player in &refused {
+                    let done = host.admit(&id, &player.name, true).await;
+                    println!(
+                        "{:>4} s  admitido: {}",
+                        clock.elapsed().as_secs(),
+                        done.map_or_else(|e| e.to_string(), |()| "sí".into())
+                    );
+                }
             }
         }
         sleep(Duration::from_millis(500)).await;

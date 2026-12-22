@@ -1,4 +1,5 @@
-// Cerrar con algo encendido: esconderse junto al reloj, volver y apagar.
+// Cerrar con algo en marcha: esconderse junto al reloj, volver, apagar y terminar
+// lo que esté a medias.
 import { spawn } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -68,4 +69,24 @@ await run({ fresh: false }, async (p, ok) => {
   const home = join(p.dir, 'bonfire/servidores'), [id] = readdirSync(home);
   const last = JSON.parse(readFileSync(join(home, id, 'actividad.json'), 'utf8'))[0];
   ok(JSON.stringify(last.what).includes('Off'), 'y se apagó bien: ' + JSON.stringify(last.what));
+});
+
+// Con un cambio a medias, primero se termina.
+await run({ fresh: false, env: { ENSAYO_LENTO: '80' } }, async (p, ok) => {
+  await p.resize(1180, 740);
+  await p.click('Mundo de los viernes');
+  await p.click('Ajustes');
+  await p.click('General');
+  await p.text('Usa Paper 26.3');
+  await p.choose('.settings select[aria-label="Versión nueva"]', '26.4.1');
+  await p.click('Actualizar');
+  await p.until(`document.querySelector('.track')`, 'que empiece');
+  await close(p);
+  ok(await p.js(`document.querySelector('dialog').innerText.includes('Antes se termina lo que se está haciendo en Mundo de los viernes.')`), 'avisa de lo que está a medias');
+  await p.shot('171-cerrar-a-medias');
+  await p.click('Cerrar');
+  ok(await ended(p), 'lo termina y se cierra');
+  const home = join(p.dir, 'bonfire/servidores'), [id] = readdirSync(home);
+  const { version, build } = JSON.parse(readFileSync(join(home, id, 'bonfire.json'), 'utf8'));
+  ok(version === '26.4.1' && build !== null, 'y queda entero: ' + version);
 });

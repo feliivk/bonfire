@@ -257,11 +257,16 @@ pub fn any_on(snap: &Snapshot) -> bool {
 /// Qué se corta si se cierra ahora. Vacío si no hay nada en marcha.
 pub fn turning_off(snap: &Snapshot) -> String {
     let on: Vec<&str> = snap.servers.iter().filter(|s| s.phase.alive()).map(|s| s.record.name.as_str()).collect();
+    let half = snap.servers.iter().filter(|s| s.phase.idle() && s.job.is_some());
+    let half: Vec<&str> = half.map(|s| s.record.name.as_str()).collect();
     let mine: Vec<&str> = snap.guests.iter().filter(|g| g.playing).map(|g| g.name.as_str()).collect();
     let mut told = vec![];
     if !on.is_empty() {
         let off = if on.len() == 1 { "apaga" } else { "apagan" };
         told.push(format!("Antes se guarda el mundo y se {off} {}.", words::names(&on, 3)));
+    }
+    if !half.is_empty() {
+        told.push(format!("Antes se termina lo que se está haciendo en {}.", words::names(&half, 3)));
     }
     match snap.servers.iter().map(|s| s.players.len()).sum() {
         0 => {}

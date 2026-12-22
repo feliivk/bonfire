@@ -220,6 +220,9 @@ pub fn Review(draft: Draft, found: Found, onchange: EventHandler<Found>, onback:
     let looking = use_signal(|| false);
     // Solo se pregunta la versión si no hubo forma de saberla.
     let unknown = use_hook(|| found.version.is_empty());
+    // Un archivo casi siempre lo hizo otra persona. Lo que descarga bonfire de una
+    // lista de mods, no: eso sale de su página.
+    let foreign = use_hook(|| matches!(found.shape, Shape::Server | Shape::Export) && found.path.is_file());
     let versions = use_resource(move || async move {
         match (unknown, game.kinds.iter().find(|k| k.id == "vanilla")) {
             (true, Some(kind)) => engine().releases(&game.id, &kind.id).await.unwrap_or_default(),
@@ -262,6 +265,18 @@ pub fn Review(draft: Draft, found: Found, onchange: EventHandler<Found>, onback:
                     p { class: "small muted",
                         "Se hace una copia: el original se queda como está."
                         if instance { " Los mods que solo sirven para jugar, como los de gráficos, llegan apagados." }
+                    }
+                    if foreign {
+                        p { class: "small muted", "Un servidor es un programa: ábrelo solo si te fías de quien lo hizo." }
+                    }
+                    if let Some(place) = &found.lost {
+                        Notice { title: "Falta su mundo", text: "Lo guarda en «{words::shorten(place, 60)}», y ahí no hay ninguno. Si sigues, empezará uno nuevo." }
+                    }
+                    if let Some(place) = &found.away {
+                        div { class: "small muted",
+                            p { "Su mundo está en otra carpeta, y se copia también:" }
+                            code { class: "mono", "{place.display()}" }
+                        }
                     }
                     if found.running {
                         Notice { title: "Está encendido", text: "Apágalo donde lo abriste para poder copiarlo entero.",

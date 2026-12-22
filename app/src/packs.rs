@@ -5,7 +5,7 @@
 use crate::create::{Basics, Draft, Extras, Summary};
 use crate::import::{Downloads, Here, Instances};
 use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, SortBy, use_finding};
-use crate::ui::{Icon, Wait, attempt, browse, icon};
+use crate::ui::{Icon, Retry, Wait, again, attempt, browse, icon};
 use crate::{engine, words};
 use dioxus::prelude::*;
 use motor::providers::{PAGE, Project, Provider, Query, Sort, Upload, best, curseforge_packs};
@@ -63,7 +63,7 @@ fn Published(
             Box::pin(async move {
                 match engine().search_packs(&game.id, site, Query { text: &text, sort, page }).await {
                     Ok(found) => Results { more: found.len() >= PAGE, found, failed: vec![] },
-                    Err(e) => Results { failed: vec![(site, format!("{e:#}"))], ..Results::default() },
+                    Err(e) => Results { failed: vec![(site, motor::explain(&e))], ..Results::default() },
                 }
             })
         },
@@ -128,6 +128,7 @@ fn Chosen(draft: Draft, project: ReadSignal<Project>, onback: EventHandler<()>) 
         list.iter().find(|u| Some(&u.id) == picked().as_ref()).or(best(&list)).cloned()
     });
     let list = uploads().flatten().unwrap_or_default();
+    let failed = matches!(uploads(), Some(None));
     let now = upload();
     let submit = move |e: FormEvent| {
         e.prevent_default();
@@ -153,7 +154,15 @@ fn Chosen(draft: Draft, project: ReadSignal<Project>, onback: EventHandler<()>) 
                             disabled: list.is_empty(),
                             onchange: move |e| picked.set(Some(e.value())),
                             if list.is_empty() {
-                                option { if uploads().is_none() { "Buscando versiones" } else { "No hay ninguna que se pueda instalar" } }
+                                option {
+                                    if failed {
+                                        "No se pudieron consultar"
+                                    } else if uploads().is_none() {
+                                        "Buscando versiones"
+                                    } else {
+                                        "No hay ninguna que se pueda instalar"
+                                    }
+                                }
                             }
                             for one in &list {
                                 option { key: "{one.id}", value: "{one.id}", selected: Some(&one.id) == now.as_ref().map(|u| &u.id),
@@ -162,6 +171,9 @@ fn Chosen(draft: Draft, project: ReadSignal<Project>, onback: EventHandler<()>) 
                             }
                         }
                         p { id: "version-ayuda", class: "help", "Tus amigos tienen que jugar con la misma." }
+                        if failed {
+                            Retry { text: "Revisa tu conexión a internet.", onretry: move |()| again(uploads) }
+                        }
                     }
                 }
                 Basics { draft }

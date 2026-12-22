@@ -348,7 +348,7 @@ fn Style(view: ServerView) -> Element {
         };
         match work() {
             Ok(()) => close(()),
-            Err(e) => error.set(Some(format!("{e:#}"))),
+            Err(e) => error.set(Some(motor::explain(&e))),
         }
     };
     rsx! {
@@ -449,7 +449,7 @@ fn Copy(view: ServerView) -> Element {
                     }
                 }
                 Switch { label: "Con el mundo", help: "Si no, la copia empieza con un mundo nuevo.", on: world(), onchange: move |on| world.set(on) }
-                p { class: "small muted", "Los amigos no pasan a la copia: cada código vale para un solo servidor." }
+                p { class: "small muted", "No pasan los amigos, porque cada código vale para un solo servidor, ni quien sea operador." }
                 if let Some(first) = first.clone() {
                     p { class: "small muted", "{first}" }
                 }
@@ -498,7 +498,7 @@ fn Export(view: ServerView) -> Element {
     };
     rsx! {
         Dialog { title: "Exportar «{view.record.name}»", onclose: move |_| if !busy() { close(()) },
-            p { class: "muted", "Se guarda en un archivo, con sus ajustes y sus mods. No lleva a tus amigos ni las contraseñas." }
+            p { class: "muted", "Se guarda en un archivo, con sus ajustes y sus mods. No lleva a tus amigos, las contraseñas ni las listas de operadores, permitidos y vetados." }
             Switch { label: "Con el mundo", on: world(), locked: busy(), onchange: move |on| world.set(on) }
             if let Some(first) = first.clone() {
                 p { class: "small muted", "{first}" }

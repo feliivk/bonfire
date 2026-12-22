@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpSocket, UdpSocket};
@@ -102,23 +102,30 @@ impl Store {
         // Se recorren todos los bytes para no dar pistas por el tiempo.
         let same = |t: &Token| t.iter().zip(token).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0;
         let Some(at) = self.invites.iter().position(|i| same(&i.token)) else {
-            return Err("Esta invitación no existe o la retiraron.".into());
+            return Err(REFUSALS[0].into());
         };
         match self.invites[at].device {
             Some(known) if known == device => {}
-            Some(_) => return Err("Esta invitación ya la usa otro PC. Pide una nueva.".into()),
+            Some(_) => return Err(REFUSALS[1].into()),
             None => {
                 self.invites[at].device = Some(device);
                 if self.save().is_err() {
                     // Sin guardar, al reiniciar quedaría libre para cualquiera.
                     self.invites[at].device = None;
-                    return Err("El PC de tu amigo no pudo guardar tu acceso. Puede que no le quede sitio en el disco.".into());
+                    return Err(REFUSALS[2].into());
                 }
             }
         }
         Ok(self.invites[at].clone())
     }
 }
+
+/// Lo que se le contesta a quien no puede entrar.
+pub(crate) const REFUSALS: [&str; 3] = [
+    "Esta invitación no existe o la retiraron.",
+    "Esta invitación ya la usa otro PC. Pide una nueva.",
+    "El PC de tu amigo no pudo guardar tu acceso. Puede que no le quede sitio en el disco.",
+];
 
 /// Algo que pide un amigo, por ejemplo encender el servidor.
 pub struct Request {
@@ -147,6 +154,8 @@ struct Inner {
     /// Lo último que se le cuenta a cada amigo, por nombre.
     news: watch::Sender<HashMap<String, String>>,
     requests: mpsc::Sender<Request>,
+    /// Si lo que piden los amigos llega a los puertos.
+    open: AtomicBool,
 }
 
 pub struct Host {
@@ -168,6 +177,7 @@ impl Host {
             live: Mutex::default(),
             news: watch::Sender::default(),
             requests,
+            open: AtomicBool::new(true),
         });
         let accept = tokio::spawn({
             let inner = inner.clone();
@@ -241,6 +251,12 @@ impl Host {
             }
         }
         Ok(())
+    }
+
+    /// Con el servidor apagado, en su puerto puede haber otro programa que no es
+    /// para los amigos. Siguen conectados, pero nada de lo suyo pasa de aquí.
+    pub fn set_open(&self, open: bool) {
+        self.inner.open.store(open, Ordering::Relaxed);
     }
 
     /// Retira el acceso y corta la conexión si estaba dentro.
@@ -348,7 +364,7 @@ impl Inner {
                 // Mientras se espera no se aceptan más, así que las siguientes hacen
                 // cola en el PC de quien las abre.
                 tokio::time::sleep(pace.wait(Instant::now())).await;
-                let ports = ports.clone();
+                let ports = if self.open.load(Ordering::Relaxed) { ports.clone() } else { vec![] };
                 let ask = Ask { friend: invite.name.clone(), requests: self.requests.clone() };
                 tokio::spawn(async move {
                     let _ = forward_tcp(&ports, source, ask, send, recv).await;
@@ -364,6 +380,7 @@ impl Inner {
                     datagram = conn.read_datagram() => {
                         if let Some((port, session, data)) = packets.push(datagram?)
                             && let Some(Port { proto: Proto::Udp, number }) = ports.get(usize::from(port))
+                            && self.open.load(Ordering::Relaxed)
                         {
                             // Si el juego está apagado, el paquete se pierde y ya.
                             let _ = udp.deliver(port, *number, session, data).await;
@@ -474,7 +491,7 @@ async fn forward_tcp(ports: &[Port], source: Ipv4Addr, ask: Ask, mut send: SendS
     }
     // Sin esta comprobación un amigo podría llegar a cualquier cosa del PC.
     if !ports.contains(&port) {
-        let _ = send.reset(CLOSE_REVOKED.into());
+        let _ = send.reset(CLOSE_HOST_OFF.into());
         bail!("puerto no compartido");
     }
     let target = (Ipv4Addr::LOCALHOST, port.number).into();

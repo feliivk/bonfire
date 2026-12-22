@@ -2,7 +2,7 @@
 //! se conecta a `localhost` como si el servidor estuviera allí.
 
 use crate::code::{InviteCode, Token};
-use crate::host::is_port_closed;
+use crate::host::{REFUSALS, is_port_closed};
 use crate::keep;
 use crate::net::{self, Link, Network};
 use crate::ports::{port_is_free, tcp_taken, udp_taken};
@@ -177,9 +177,14 @@ impl Joined {
                 // Una página se abre en cualquiera.
                 Proto::Tcp => local == 0,
                 // La voz la busca el juego en ese número y en ningún otro.
-                Proto::Udp => local != shared.number && !avoid.contains(&shared.number) && port_is_free(shared),
+                Proto::Udp => {
+                    local != shared.number
+                        && wanted(at, shared) == shared.number
+                        && !avoid.contains(&shared.number)
+                        && port_is_free(shared)
+                }
             };
-            if ready && let Ok((door, local)) = self.open(at, shared, shared.number, avoid).await {
+            if ready && let Ok((door, local)) = self.open(at, shared, wanted(at, shared), avoid).await {
                 std::mem::replace(&mut self.doors.lock().unwrap()[at], door).task.abort();
                 self.ports[at].local = local;
                 any = true;
@@ -248,9 +253,20 @@ fn wanted(index: usize, shared: Port) -> u16 {
     }
 }
 
-/// Un texto que manda el otro PC y se va a enseñar en este.
-fn tidy(text: &str, most: usize) -> String {
-    text.chars().filter(|c| !c.is_control()).take(most).collect()
+/// Lo que contestó el otro PC. Si no es una frase de este programa, se dice que
+/// son palabras suyas: podría poner cualquier cosa.
+pub fn answered(text: &str, ours: &[&str]) -> String {
+    if ours.contains(&text) { text.into() } else { format!("El PC de tu amigo contestó: «{}»", tidy(text, 200)) }
+}
+
+/// Un texto que manda el otro PC y se va a enseñar en este: sin saltos de línea
+/// ni letras invisibles, que pueden darle la vuelta a lo que se lee.
+pub fn tidy(text: &str, most: usize) -> String {
+    let unseen = |c: char| {
+        matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+            || ('\u{e0000}'..='\u{e007f}').contains(&c)
+    };
+    text.chars().filter(|c| !c.is_control() && !unseen(*c)).take(most).collect()
 }
 
 async fn dial(endpoint: &Endpoint, target: &EndpointAddr, token: &Token) -> Result<(Connection, String, Vec<Port>), JoinError> {
@@ -268,7 +284,7 @@ async fn dial(endpoint: &Endpoint, target: &EndpointAddr, token: &Token) -> Resu
         Ok(Ok(Reply::Welcome { game, ports })) => Ok((conn, tidy(&game, 60), ports)),
         Ok(Ok(Reply::Denied { reason })) => {
             conn.close(0u32.into(), b"");
-            Err(JoinError::Denied(tidy(&reason, 200)))
+            Err(JoinError::Denied(answered(&reason, &REFUSALS)))
         }
         Ok(Err(e)) => Err(JoinError::Other(e)),
         Err(_) => Err(JoinError::Unreachable),

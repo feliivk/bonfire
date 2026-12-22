@@ -125,6 +125,26 @@ async fn se_sabe_si_el_juego_esta_abierto() {
     assert!(ana.playing());
 }
 
+/// Con el servidor apagado, en su puerto puede haber otra cosa.
+#[tokio::test]
+async fn cerrada_no_deja_pasar_a_nadie() {
+    let (tcp, udp) = (tcp_server().await, udp_server().await);
+    let host = Host::start("Prueba", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
+    let ana = enter(&host, "Ana").await;
+    host.set_open(false);
+    let mut stream = TcpStream::connect(("127.0.0.1", ana.ports[0].local)).await.unwrap();
+    let mut said = [0; 4];
+    assert!(timeout(LIMIT, stream.read_exact(&mut said)).await.unwrap().is_err(), "nadie contesta");
+    let voice = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    voice.send_to(b"hola", ("127.0.0.1", ana.ports[1].local)).await.unwrap();
+    assert!(timeout(Duration::from_millis(500), voice.recv_from(&mut said)).await.is_err());
+    // No hace falta volver a entrar.
+    host.set_open(true);
+    connect(ana.ports[0].local).await;
+    assert!(udp_echo(ana.ports[1].local, b"hola").await);
+    assert_eq!(*ana.status.borrow(), Status::Online);
+}
+
 #[tokio::test]
 async fn cada_amigo_tiene_su_ip() {
     let tcp = tcp_server().await;

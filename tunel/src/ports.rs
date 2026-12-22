@@ -6,6 +6,8 @@
 
 use crate::wire::{Port, Proto};
 use std::io;
+#[cfg(windows)]
+use std::net::IpAddr;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use tokio::net::TcpSocket;
 
@@ -57,20 +59,64 @@ pub(crate) fn udp_taken(port: u16) -> bool {
 #[cfg(windows)]
 fn udp_table(family: u16) -> Vec<u32> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedUdpTable, UDP_TABLE_OWNER_PID};
+    // SAFETY: `bytes` es lo que mide lo que hay en `into`, y Windows no escribe más.
+    let ask = |into, bytes: &mut u32| unsafe { GetExtendedUdpTable(into, bytes, 0, family.into(), UDP_TABLE_OWNER_PID, 0) };
+    table(ask).unwrap_or_default()
+}
+
+/// Una tabla de Windows, que solo la da entera si cabe. La primera vez dice cuánto
+/// ocupa, y puede crecer entre una y otra.
+#[cfg(windows)]
+fn table(ask: impl Fn(*mut std::ffi::c_void, &mut u32) -> u32) -> Option<Vec<u32>> {
     let mut bytes = 0;
-    // La primera vez solo dice cuánto ocupa, y puede crecer entre una y otra.
     let mut table: Vec<u32> = Vec::new();
     for _ in 0..5 {
         let into = if table.is_empty() { std::ptr::null_mut() } else { table.as_mut_ptr().cast() };
-        // SAFETY: `bytes` es lo que mide `table`, y Windows no escribe más.
-        if unsafe { GetExtendedUdpTable(into, &mut bytes, 0, family.into(), UDP_TABLE_OWNER_PID, 0) } == 0 {
-            return table;
+        if ask(into, &mut bytes) == 0 {
+            return Some(table);
         }
         bytes += 1024;
         table = vec![0; bytes as usize / 4];
         bytes = table.len() as u32 * 4;
     }
-    Vec::new()
+    None
+}
+
+/// Si alguien está conectado de verdad al puerto `port` de este PC desde esa
+/// dirección. `None` si no se puede saber.
+#[cfg(windows)]
+pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_CONNECTIONS};
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+    let rows = |family: u16, wide: usize| {
+        // SAFETY: `bytes` es lo que mide lo que hay en `into`, y Windows no escribe más.
+        let ask = |into, bytes: &mut u32| unsafe {
+            GetExtendedTcpTable(into, bytes, 0, family.into(), TCP_TABLE_OWNER_PID_CONNECTIONS, 0)
+        };
+        let table = table(ask)?;
+        let many = table.first().map_or(0, |n| *n as usize);
+        Some(table.get(1..)?.chunks_exact(wide).take(many).map(<[u32]>::to_vec).collect::<Vec<_>>())
+    };
+    let number = |cell: u32| u16::from_be(cell as u16);
+    let bytes = |cells: &[u32]| cells.iter().flat_map(|part| part.to_ne_bytes()).collect::<Vec<u8>>();
+    let from = SocketAddr::new(from.ip().to_canonical(), from.port());
+    // Cada fila son números de 32 bits. En IPv4: estado, IP y puerto de aquí, IP y
+    // puerto de allí, y el programa. En IPv6: IP de aquí (4), zona y puerto; IP de
+    // allí (4), zona y puerto; estado y programa.
+    let narrow = rows(AF_INET, 6)?.into_iter().any(|row| {
+        let there = <[u8; 4]>::try_from(bytes(&row[3..4])).map(IpAddr::from);
+        number(row[2]) == port && number(row[4]) == from.port() && there == Ok(from.ip())
+    });
+    let wide = rows(AF_INET6, 14)?.into_iter().any(|row| {
+        let there = <[u8; 16]>::try_from(bytes(&row[6..10])).map(|ip| IpAddr::from(ip).to_canonical());
+        number(row[5]) == port && number(row[11]) == from.port() && there == Ok(from.ip())
+    });
+    Some(narrow || wide)
+}
+
+#[cfg(not(windows))]
+pub fn is_connected(_: u16, _: SocketAddr) -> Option<bool> {
+    None
 }
 
 #[cfg(not(windows))]
@@ -104,6 +150,27 @@ mod tests {
             assert!(udp_taken(number) && !free(Proto::Udp, number), "{ip}");
             drop(udp);
             assert!(!udp_taken(number) && free(Proto::Udp, number), "{ip}, ya cerrado");
+        }
+    }
+
+    /// Lo que escribe un servidor en su consola se puede fingir; esto, no.
+    #[tokio::test]
+    async fn sabe_quien_esta_conectado() {
+        for home in [std::net::IpAddr::from(Ipv4Addr::LOCALHOST), Ipv6Addr::LOCALHOST.into()] {
+            let door = tokio::net::TcpListener::bind((home, 0)).await.unwrap();
+            let port = door.local_addr().unwrap().port();
+            let visit = tokio::net::TcpStream::connect((home, port)).await.unwrap();
+            let (_inside, from) = door.accept().await.unwrap();
+            assert_eq!(from, visit.local_addr().unwrap());
+            if !cfg!(windows) {
+                assert_eq!(is_connected(port, from), None);
+                continue;
+            }
+            assert_eq!(is_connected(port, from), Some(true), "{from}");
+            let other = SocketAddr::new(from.ip(), from.port() ^ 1);
+            assert_eq!(is_connected(port, other), Some(false), "ese puerto no es suyo");
+            assert_eq!(is_connected(port, "127.77.0.9:4000".parse().unwrap()), Some(false));
+            assert_eq!(is_connected(port ^ 1, from), Some(false), "ni está en otro servidor");
         }
     }
 

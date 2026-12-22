@@ -2,6 +2,22 @@
 
 Cada línea sale tal cual en la ventana de actualizar.
 
+## 0.3.5 · 22 de diciembre de 2026
+
+- El PC ya no se duerme solo con un servidor encendido. Se puede quitar en los ajustes de la aplicación.
+- El permiso de operador es de una cuenta. Si entra otra desde el mismo PC, te pregunta antes de pasárselo.
+- Las copias ya no fallan por un archivo suelto que no se deja leer, y siempre puedes volver a una buena aunque lo de ahora esté dañado.
+- Se hace una copia antes de abrir el mundo sin un mod que tenía, porque lo de ese mod se perdería. Si no cabe, decides tú.
+- Un mundo grande tiene tiempo de guardarse entero al apagar.
+- Al importar un servidor también llega su mundo si estaba en otra carpeta, y te avisa si falta.
+- Cambiar de versión de Minecraft pregunta antes, y si el programa del servidor se daña, se descarga otra vez con un botón.
+- Corregido un cierre de golpe al elegir otra versión de un modpack y pulsar «Cancelar».
+- Lo que no se pudo consultar se puede reintentar, y los errores dicen qué pasó con palabras normales.
+- Todas las ventanas tienen su botón para cerrarlas, y el menú de un servidor ya no se corta abajo.
+- Los enlaces se abren siempre en tu navegador, y una sola vez aunque hagas doble clic.
+- Más protección frente a códigos, archivos y servidores hechos con mala intención.
+- Las licencias de las librerías se leen al pulsar el nombre de bonfire.
+
 ## 0.3.4 · 22 de diciembre de 2026
 
 - Cada servidor acampa en su propio paisaje: bosque, nieve, desierto, costa, cerezos o cueva. Se elige al crearlo o en «Nombre, aspecto y grupo».

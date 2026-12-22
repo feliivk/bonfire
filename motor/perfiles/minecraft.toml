@@ -1,0 +1,497 @@
+# Minecraft, edición Java.
+#
+# Cada ajuste dice dónde se guarda en cada versión: hasta la 1.21.8 varios
+# estaban en server.properties, en la 1.21.9 pasaron a ser reglas del juego y
+# en la 1.21.11 esas reglas cambiaron de nombre.
+
+id = "minecraft"
+name = "Minecraft"
+ports = ["tcp:25565"]
+import = "minecraft"
+icon = "server-icon.png"
+join_steps = [
+  "Abre Minecraft Java en la versión {version}.",
+  "Entra en Multijugador y elige Añadir servidor.",
+  "Pega la dirección y guárdala: siempre será la misma.",
+]
+
+[terms]
+label = "las condiciones de uso de Minecraft"
+url = "https://aka.ms/MinecraftEULA"
+file = "eula.txt"
+content = "eula=true\n"
+
+[launch]
+command = [
+  "{java}", "-Xms512M", "-Xmx{memory}M", "{jvm}",
+  "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+  "-jar", "server.jar", "nogui",
+]
+stop = "stop"
+stop_seconds = 90
+say = "say {}"
+strip = "/"
+
+[log]
+line = '^\[\d\d:\d\d:\d\d(?:\] \[[^\]]*/| )(?<level>[A-Z]+)\](?::| \([^)]*\)) (?<text>.*)$'
+ready = '^Done \([\d.,]+s\)! For help'
+joined = '^(?<player>[^\s\[\]<>/]+)\[/(?<ip>[\d.]+):\d+\] logged in with entity id '
+left = '^(?<player>[^\s\[\]<>/]+) lost connection: '
+steps = [
+  { pattern = '^Downloading mojang_', text = "Descargando Minecraft" },
+  { pattern = '^Applying patches', text = "Preparando Paper" },
+  { pattern = '^Loading libraries', text = "Cargando librerías" },
+  { pattern = '^(?:Starting minecraft server|Loading \d+ mods|Loading Minecraft )', text = "Arrancando Minecraft" },
+  { pattern = '^Preparing (?:level|spawn area|start region)', text = "Preparando el mundo" },
+]
+
+[properties]
+file = "server.properties"
+[properties.fixed]
+server-port = "{port}"
+server-ip = "{address}"
+# Desde la 26.3 viene activada y nadie podría entrar. Aquí el filtro es la invitación.
+white-list = "false"
+enforce-whitelist = "false"
+
+[backup]
+exclude = [
+  "server.jar", "libraries", "versions", "cache", "logs", "crash-reports",
+  ".fabric", "bundler", "world/session.lock", "world_nether/session.lock", "world_the_end/session.lock",
+]
+before = ["save-off", "save-all flush"]
+saved = '^Saved the game'
+after = ["save-on"]
+
+[operator]
+grant = "op {player}"
+revoke = "deop {player}"
+
+# ── Tipos de servidor ─────────────────────────────────────────
+
+[[kinds]]
+id = "paper"
+name = "Paper"
+summary = "Va más fluido y admite plugins. Tus amigos entran con el Minecraft normal."
+source = "paper"
+oldest = "1.16.5"
+addons = { title = "Plugins", one = "plugin", folder = "plugins", project_type = "plugin", loaders = ["paper", "spigot", "bukkit"] }
+
+[[kinds]]
+id = "vanilla"
+name = "Original"
+summary = "El servidor de Mojang, tal cual y sin añadidos."
+source = "mojang"
+oldest = "1.18.2"
+
+[[kinds]]
+id = "fabric"
+name = "Fabric"
+summary = "Para mods. Algunos también los tienen que instalar tus amigos."
+source = "fabric"
+oldest = "1.18.2"
+addons = { title = "Mods", one = "mod", folder = "mods", project_type = "mod", loaders = ["fabric"] }
+
+# ── Ajustes ───────────────────────────────────────────────────
+
+[[groups]]
+id = "partida"
+name = "Partida"
+
+[[groups]]
+id = "mundo"
+name = "Mundo"
+
+[[groups]]
+id = "servidor"
+name = "Servidor"
+
+[[settings]]
+key = "dificultad"
+group = "partida"
+label = "Dificultad"
+help = "En pacífico no hay monstruos ni hambre. En difícil, el hambre puede matar."
+type = "choice"
+options = [["peaceful", "Pacífico"], ["easy", "Fácil"], ["normal", "Normal"], ["hard", "Difícil"]]
+default = "normal"
+targets = [{ property = "difficulty", command = "difficulty {}" }]
+
+[[settings]]
+key = "modo"
+group = "partida"
+label = "Modo de juego"
+help = "El que recibe cada jugador la primera vez que entra."
+type = "choice"
+options = [["survival", "Supervivencia"], ["creative", "Creativo"], ["adventure", "Aventura"]]
+default = "survival"
+targets = [{ property = "gamemode", command = "defaultgamemode {}" }]
+
+[[settings]]
+key = "una_vida"
+group = "partida"
+label = "Una sola vida"
+help = "Quien muere se queda como espectador. Solo se elige al crear el mundo."
+type = "toggle"
+default = false
+creation = true
+targets = [{ property = "hardcore" }]
+
+[[settings]]
+key = "pvp"
+group = "partida"
+label = "Daño entre jugadores"
+help = "Si lo apagas, los golpes y las flechas entre amigos no hacen nada."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.8", property = "pvp" },
+  { from = "1.21.9", command = "gamerule pvp {}" },
+]
+
+[[settings]]
+key = "conservar"
+group = "partida"
+label = "Conservar todo al morir"
+help = "Reapareces con tus objetos y tu experiencia."
+type = "toggle"
+default = false
+targets = [
+  { until = "1.21.10", command = "gamerule keepInventory {}" },
+  { from = "1.21.11", command = "gamerule keep_inventory {}" },
+]
+
+[[settings]]
+key = "vida"
+group = "partida"
+label = "Recuperar vida sin pociones"
+help = "La vida vuelve sola cuando tienes la barra de hambre llena."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.10", command = "gamerule naturalRegeneration {}" },
+  { from = "1.21.11", command = "gamerule natural_health_regeneration {}" },
+]
+
+[[settings]]
+key = "dormir"
+group = "partida"
+label = "Jugadores que deben dormir"
+help = "Para saltarse la noche. Con 1 % basta con que duerma uno."
+type = "number"
+min = 1
+max = 100
+unit = "%"
+default = 100
+targets = [
+  { from = "1.17", until = "1.21.10", command = "gamerule playersSleepingPercentage {}" },
+  { from = "1.21.11", command = "gamerule players_sleeping_percentage {}" },
+]
+
+[[settings]]
+key = "localizador"
+group = "partida"
+label = "Ver dónde están los demás"
+help = "Muestra la dirección de cada jugador sobre la barra de experiencia."
+type = "toggle"
+default = true
+targets = [
+  { from = "1.21.6", until = "1.21.10", command = "gamerule locatorBar {}" },
+  { from = "1.21.11", command = "gamerule locator_bar {}" },
+]
+
+[[settings]]
+key = "semilla"
+group = "mundo"
+label = "Semilla"
+help = "Dos mundos con la misma semilla salen iguales. Vacía, sale uno al azar."
+type = "text"
+max = 64
+default = ""
+creation = true
+targets = [{ property = "level-seed" }]
+
+[[settings]]
+key = "terreno"
+group = "mundo"
+label = "Terreno"
+help = "Solo se elige al crear el mundo."
+type = "choice"
+options = [["minecraft:normal", "Normal"], ["minecraft:flat", "Plano"], ["minecraft:large_biomes", "Biomas grandes"], ["minecraft:amplified", "Amplificado"]]
+default = "minecraft:normal"
+creation = true
+targets = [
+  { until = "1.18.2", property = "level-type", values = { "minecraft:normal" = "default", "minecraft:flat" = "flat", "minecraft:large_biomes" = "largeBiomes", "minecraft:amplified" = "amplified" } },
+  { from = "1.19", property = "level-type" },
+]
+
+[[settings]]
+key = "monstruos"
+group = "mundo"
+label = "Aparecen monstruos"
+help = "Zombis, esqueletos, creepers y compañía."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.8", property = "spawn-monsters" },
+  { from = "1.21.9", until = "1.21.10", command = "gamerule spawnMonsters {}" },
+  { from = "1.21.11", command = "gamerule spawn_monsters {}" },
+]
+
+[[settings]]
+key = "destrozos"
+group = "mundo"
+label = "Los monstruos rompen bloques"
+help = "Si lo apagas, los creepers no hacen agujeros y los endermans no se llevan nada. Tampoco funcionan las granjas de aldeanos."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.10", command = "gamerule mobGriefing {}" },
+  { from = "1.21.11", command = "gamerule mob_griefing {}" },
+]
+
+[[settings]]
+key = "fantasmas"
+group = "mundo"
+label = "Phantoms si nadie duerme"
+help = "Atacan desde el cielo a quien lleva tres noches sin dormir."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.10", command = "gamerule doInsomnia {}" },
+  { from = "1.21.11", command = "gamerule spawn_phantoms {}" },
+]
+
+[[settings]]
+key = "fuego"
+group = "mundo"
+label = "El fuego se propaga"
+help = "Si lo apagas, un rayo o una chimenea no queman la casa."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.10", command = "gamerule doFireTick {}" },
+  { from = "1.21.11", command = "gamerule fire_spread_radius_around_player {}", values = { true = "128", false = "0" } },
+]
+
+[[settings]]
+key = "tiempo"
+group = "mundo"
+label = "Pasan el día y la noche"
+help = "Si lo apagas, se queda en la hora que sea en ese momento."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.10", command = "gamerule doDaylightCycle {}" },
+  { from = "1.21.11", command = "gamerule advance_time {}" },
+]
+
+[[settings]]
+key = "clima"
+group = "mundo"
+label = "Cambia el clima"
+help = "Lluvia, nieve y tormentas."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.10", command = "gamerule doWeatherCycle {}" },
+  { from = "1.21.11", command = "gamerule advance_weather {}" },
+]
+
+[[settings]]
+key = "nether"
+group = "mundo"
+label = "Se puede entrar al Nether"
+help = "Si lo apagas, los portales no llevan a ninguna parte."
+type = "toggle"
+default = true
+targets = [
+  { until = "1.21.8", property = "allow-nether" },
+  { from = "1.21.9", until = "1.21.10", command = "gamerule allowEnteringNetherUsingPortals {}" },
+  { from = "1.21.11", command = "gamerule allow_entering_nether_using_portals {}" },
+]
+
+[[settings]]
+key = "cultivos"
+group = "mundo"
+label = "Velocidad de los cultivos"
+help = "Lo normal es 3. Con 9 crecen el triple de rápido, y también lo hace el resto de plantas."
+type = "number"
+min = 0
+max = 30
+default = 3
+targets = [
+  { until = "1.21.10", command = "gamerule randomTickSpeed {}" },
+  { from = "1.21.11", command = "gamerule random_tick_speed {}" },
+]
+
+[[settings]]
+key = "mensaje"
+group = "servidor"
+label = "Mensaje en la lista de servidores"
+help = "La línea que se ve en Multijugador, debajo del nombre."
+type = "text"
+max = 59
+default = "Una fogata entre amigos"
+targets = [{ property = "motd" }]
+
+[[settings]]
+key = "jugadores"
+group = "servidor"
+label = "Jugadores a la vez"
+help = "Cada uno gasta memoria e internet de tu PC."
+type = "number"
+min = 1
+max = 60
+default = 10
+targets = [{ property = "max-players" }]
+
+[[settings]]
+key = "vista"
+group = "servidor"
+label = "Distancia de visión"
+help = "Cuánto terreno envía a cada jugador. Bájala si va a tirones."
+type = "number"
+min = 3
+max = 32
+unit = "chunks"
+default = 10
+targets = [{ property = "view-distance" }]
+
+[[settings]]
+key = "simulacion"
+group = "servidor"
+label = "Distancia de simulación"
+help = "Hasta dónde se mueven los animales y funcionan las máquinas. Es lo que más carga el PC."
+type = "number"
+min = 3
+max = 32
+unit = "chunks"
+default = 8
+targets = [{ from = "1.18", property = "simulation-distance" }]
+
+[[settings]]
+key = "proteccion"
+group = "servidor"
+label = "Zona protegida al aparecer"
+help = "Bloques alrededor del punto de aparición que solo puede tocar un operador. Con 0 puede construir cualquiera."
+type = "number"
+min = 0
+max = 64
+unit = "bloques"
+default = 0
+targets = [{ property = "spawn-protection" }]
+
+[[settings]]
+key = "vuelo"
+group = "servidor"
+label = "No echar a quien parece volar"
+help = "Con retraso o con mods, Minecraft confunde un salto con volar y expulsa al jugador."
+type = "toggle"
+default = true
+targets = [{ property = "allow-flight" }]
+
+[[settings]]
+key = "bloques_comandos"
+group = "servidor"
+label = "Bloques de comandos"
+help = "Hacen falta en muchos mapas de aventura descargados."
+type = "toggle"
+default = false
+targets = [
+  { until = "1.21.8", property = "enable-command-block" },
+  { from = "1.21.9", until = "1.21.10", command = "gamerule commandBlocksEnabled {}" },
+  { from = "1.21.11", command = "gamerule command_blocks_work {}" },
+]
+
+[[settings]]
+key = "cuentas"
+group = "servidor"
+label = "Comprobar las cuentas con Mojang"
+help = "Si lo apagas, alguien con invitación podría entrar con el nombre de otro."
+type = "toggle"
+default = true
+targets = [{ property = "online-mode" }]
+
+# ── Plantillas ────────────────────────────────────────────────
+
+[[templates]]
+id = "amigos"
+name = "Survival con amigos"
+summary = "Dificultad normal, sin phantoms, y basta con que duerma uno."
+[templates.settings]
+dormir = 1
+fantasmas = false
+
+[[templates]]
+id = "tranquilo"
+name = "Sin agobios"
+summary = "Fácil, no pierdes nada al morir y los creepers no rompen la casa."
+[templates.settings]
+dificultad = "easy"
+conservar = true
+destrozos = false
+fuego = false
+fantasmas = false
+dormir = 1
+
+[[templates]]
+id = "creativo"
+name = "Creativo"
+summary = "Bloques infinitos en un mundo plano, siempre de día y sin monstruos."
+[templates.settings]
+modo = "creative"
+dificultad = "peaceful"
+terreno = "minecraft:flat"
+monstruos = false
+tiempo = false
+clima = false
+
+[[templates]]
+id = "extremo"
+name = "Una sola vida"
+summary = "Difícil y sin segundas oportunidades."
+[templates.settings]
+dificultad = "hard"
+una_vida = true
+
+[[templates]]
+id = "original"
+name = "Como viene"
+summary = "Las reglas normales de Minecraft, sin tocar nada."
+
+# ── Fallos conocidos ──────────────────────────────────────────
+
+[[problems]]
+pattern = 'FAILED TO BIND TO PORT|Address already in use'
+title = "Otro programa usa el puerto"
+help = "Cierra el otro servidor de Minecraft que tengas abierto y vuelve a encender este."
+
+[[problems]]
+pattern = 'already locked \(possibly by other Minecraft instance'
+title = "El mundo ya está abierto"
+help = "Otro servidor lo está usando. Ciérralo desde el Administrador de tareas (se llama java) y vuelve a encender este."
+
+[[problems]]
+pattern = 'Could not reserve enough space|insufficient memory for the Java Runtime|OutOfMemoryError'
+title = "Falta memoria"
+help = "Cierra otros programas o cambia la memoria del servidor en Ajustes."
+
+[[problems]]
+pattern = 'saved with newer version of minecraft|created by an incompatible version'
+title = "El mundo es de una versión más nueva"
+help = "Minecraft no puede abrirlo en una versión anterior. Actualiza el servidor o restaura una copia."
+
+[[problems]]
+pattern = 'Incompatible mods? (?:set|found)|Some of your mods are incompatible'
+title = "Hay mods que no encajan"
+help = "Mira en Consola cuál se queja. Suele faltar otro mod o ser de otra versión de Minecraft."
+
+[[problems]]
+pattern = 'UnsupportedClassVersionError'
+title = "Algo pide un Java más nuevo"
+help = "Suele ser un plugin o un mod hecho para otra versión de Minecraft. Quita el último que añadiste."
+
+[[problems]]
+pattern = 'A single server tick took|The server has stopped responding'
+title = "El servidor se quedó colgado"
+help = "Baja la distancia de simulación en Ajustes. Si acabas de añadir un plugin o un mod, prueba sin él."

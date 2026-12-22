@@ -1,0 +1,140 @@
+//! Un servidor de Minecraft de mentira para las pruebas: lee
+//! `server.properties`, escribe la misma consola y atiende su puerto.
+//!
+//! Quien se conecta manda su nombre en la primera línea y ya «está jugando».
+
+use chrono::Local;
+use std::io::Write;
+use std::path::Path;
+use std::process::exit;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::sleep;
+
+/// Como Java, sigue aunque ya nadie lea su consola.
+fn print(text: &str) {
+    let _ = writeln!(std::io::stdout(), "{text}");
+}
+
+fn say(level: &str, text: &str) {
+    print(&format!("[{} {level}]: {text}", Local::now().format("%H:%M:%S")));
+}
+
+fn info(text: &str) {
+    say("INFO", text);
+}
+
+fn read(file: &str) -> String {
+    std::fs::read_to_string(file).unwrap_or_default()
+}
+
+fn property(name: &str) -> String {
+    let text = read("server.properties");
+    text.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).unwrap_or_default().to_string()
+}
+
+#[tokio::main]
+async fn main() {
+    if motor::interrupt_if_asked() {
+        return;
+    }
+    if !read("eula.txt").contains("eula=true") {
+        info("You need to agree to the EULA in order to run the server. Go to eula.txt for more info.");
+        return;
+    }
+    print("Starting org.bukkit.craftbukkit.Main");
+    info("Starting minecraft server version 26.3");
+    if Path::new("falla.txt").exists() {
+        say("ERROR", read("falla.txt").trim());
+        exit(1);
+    }
+    let ip = Some(property("server-ip")).filter(|i| !i.is_empty()).unwrap_or("0.0.0.0".into());
+    let Ok(listener) = TcpListener::bind(format!("{ip}:{}", property("server-port"))).await else {
+        say("WARN", "**** FAILED TO BIND TO PORT!");
+        exit(1);
+    };
+    info("Preparing level \"world\"");
+    std::fs::create_dir_all("world/region").unwrap();
+    let lock = std::fs::File::create("world/session.lock").unwrap();
+    if lock.try_lock().is_err() {
+        say("ERROR", "session.lock: already locked (possibly by other Minecraft instance?)");
+        exit(1);
+    }
+    if !Path::new("world/level.dat").exists() {
+        std::fs::write("world/level.dat", "mundo nuevo").unwrap();
+        std::fs::write("world/region/r.0.0.mca", vec![7u8; 200_000]).unwrap();
+    }
+    let wait = std::env::var("FALSO_ESPERA").ok().and_then(|t| t.parse().ok()).unwrap_or(200);
+    sleep(Duration::from_millis(wait)).await;
+    info("Done (0.214s)! For help, type \"help\"");
+
+    let lock = Arc::new(lock);
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(play(stream));
+        }
+    });
+    tokio::spawn(async {
+        // Así se distingue un cierre ordenado de uno a la fuerza.
+        tokio::signal::ctrl_c().await.unwrap();
+        std::fs::write("apagado-limpio.txt", "").unwrap();
+        info("Stopping server");
+        exit(0);
+    });
+    let mut orders = BufReader::new(tokio::io::stdin()).lines();
+    while let Ok(Some(line)) = orders.next_line().await {
+        obey(&line);
+    }
+    // Minecraft sigue encendido aunque se cierre quien lo abrió. Este no para
+    // siempre, para no quedarse ahí si una prueba falla.
+    let life = std::env::var("FALSO_VIDA").ok().and_then(|t| t.parse().ok()).unwrap_or(40);
+    sleep(Duration::from_secs(life)).await;
+    drop(lock);
+}
+
+fn obey(line: &str) {
+    let mut log = std::fs::OpenOptions::new().create(true).append(true).open("ordenes.txt").unwrap();
+    writeln!(log, "{line}").unwrap();
+    let words: Vec<&str> = line.split(' ').collect();
+    match words[..] {
+        ["stop"] => {
+            info("Stopping the server");
+            exit(0);
+        }
+        ["crash"] => {
+            say("ERROR", "Encountered an unexpected exception");
+            print("java.lang.IllegalStateException: se rompió a propósito");
+            exit(3);
+        }
+        ["save-off"] => info("Automatic saving is now disabled"),
+        ["save-on"] => info("Automatic saving is now enabled"),
+        ["save-all", "flush"] => {
+            info("Saving the game (this may take a moment!)");
+            info("Saved the game");
+        }
+        ["gamerule", rule, value] => info(&format!("Gamerule {rule} is now set to: {value}")),
+        ["op", player] => info(&format!("Made {player} a server operator")),
+        ["deop", player] => info(&format!("Made {player} no longer a server operator")),
+        ["difficulty", level] => info(&format!("The difficulty has been set to {level}")),
+        ["say", ..] => info(&format!("[Not Secure] [Server] {}", &line[4..])),
+        _ => info("Unknown or incomplete command, see below for error"),
+    }
+}
+
+async fn play(stream: TcpStream) {
+    let from = stream.peer_addr().unwrap();
+    let (read, mut write) = stream.into_split();
+    let mut lines = BufReader::new(read).lines();
+    let Ok(Some(name)) = lines.next_line().await else { return };
+    info(&format!("UUID of player {name} is 00000000-0000-0000-0000-000000000000"));
+    info(&format!("{name} joined the game"));
+    info(&format!("{name}[/{from}] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)"));
+    let _ = write.write_all(b"hola\n").await;
+    while let Ok(Some(text)) = lines.next_line().await {
+        info(&format!("<{name}> {text}"));
+    }
+    info(&format!("{name} lost connection: Disconnected"));
+    info(&format!("{name} left the game"));
+}

@@ -1,0 +1,69 @@
+//! Lee y cambia archivos `.properties` de Java sin tocar lo que no conoce.
+
+use std::collections::BTreeMap;
+
+/// Cambia o añade las claves de `changes` y deja el resto igual, comentarios
+/// incluidos.
+pub fn edit(text: &str, changes: &BTreeMap<String, String>) -> String {
+    let mut pending = changes.clone();
+    let mut out = String::new();
+    for line in text.lines() {
+        match key_of(line).and_then(|k| pending.remove_entry(k)) {
+            Some((key, value)) => out.push_str(&format!("{key}={}", escape(&value))),
+            None => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    for (key, value) in pending {
+        out.push_str(&format!("{key}={}\n", escape(&value)));
+    }
+    out
+}
+
+fn key_of(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    if line.starts_with(['#', '!']) {
+        return None;
+    }
+    let end = line.find(['=', ':'])?;
+    Some(line[..end].trim_end())
+}
+
+/// Minecraft antiguo lee Latin-1 y el nuevo UTF-8; `\uXXXX` vale en los dos.
+fn escape(value: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in value.chars().enumerate() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => {}
+            ' ' if i == 0 => out.push_str("\\ "),
+            c if c.is_ascii() => out.push(c),
+            c => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    out.push_str(&format!("\\u{unit:04X}"));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cambia_lo_suyo_y_respeta_el_resto() {
+        let before = "#Minecraft server properties\npvp=true\nlevel-seed=\nmi-plugin:cosa = 3\n#pvp=viejo\n";
+        let changes = BTreeMap::from([("pvp".into(), "false".into()), ("motd".into(), "Año \\ nuevo ⛺".into())]);
+        assert_eq!(
+            edit(before, &changes),
+            "#Minecraft server properties\npvp=false\nlevel-seed=\nmi-plugin:cosa = 3\n#pvp=viejo\n\
+             motd=A\\u00F1o \\\\ nuevo \\u26FA\n"
+        );
+        // Repetirlo no cambia nada más.
+        let once = edit(before, &changes);
+        assert_eq!(edit(&once, &changes), once);
+    }
+}

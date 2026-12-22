@@ -1,0 +1,90 @@
+//! Guarda los dibujos en PNG para revisarlos y hace el icono del programa:
+//! `cargo run -p motor --example arte -- carpeta`
+
+use image::{Rgba, RgbaImage, imageops};
+use motor::art::{self, CAMPER, FLAME, Flame, HEARTH, SCENE, SPARK};
+
+fn camp(light: Option<Flame>, names: &[&str]) -> RgbaImage {
+    let mut img = art::scene(light);
+    if let Some(color) = light {
+        let one = imageops::crop_imm(&art::flame_sheet(color, 0.9, FLAME), FLAME.0 * 3, 0, FLAME.0, FLAME.1).to_image();
+        imageops::overlay(&mut img, &one, i64::from(HEARTH.0) - 13, i64::from(HEARTH.1) - 37);
+    }
+    for (i, name) in names.iter().enumerate() {
+        let (left, place) = (i % 2 == 0, i as i64 / 2);
+        let away = 26 + place * 24;
+        let one = art::camper(name, light);
+        let y = i64::from(HEARTH.1) - 10 - (place % 2) * 2;
+        if left {
+            imageops::overlay(&mut img, &one, i64::from(HEARTH.0) - away - i64::from(CAMPER.0), y);
+        } else {
+            imageops::overlay(&mut img, &imageops::flip_horizontal(&one), i64::from(HEARTH.0) + away, y);
+        }
+    }
+    img
+}
+
+/// El fuego solo, centrado en un cuadrado. Cada tamaño es un número entero de
+/// píxeles del dibujo, para que no salgan borrosos.
+fn icon(side: u32) -> RgbaImage {
+    if side == 32 || side >= 64 {
+        // Los grandes llevan el claro del bosque detrás.
+        return imageops::resize(&art::server_icon(Flame::Brasa), side, side, imageops::FilterType::Nearest);
+    }
+    let one = imageops::crop_imm(&art::flame_sheet(Flame::Brasa, 0.95, SPARK), SPARK.0 * 2, 0, SPARK.0, SPARK.1).to_image();
+    let times = side / SPARK.1;
+    let one = art::scale(&one, times);
+    let mut out = RgbaImage::new(side, side);
+    imageops::overlay(&mut out, &one, i64::from(side - one.width()) / 2, i64::from(side - one.height()));
+    out
+}
+
+/// Un .ico es una lista de PNG con sus tamaños delante.
+fn ico(images: &[RgbaImage]) -> Vec<u8> {
+    let pngs: Vec<Vec<u8>> = images.iter().map(|i| motor::png(i).unwrap()).collect();
+    let mut out = vec![0, 0, 1, 0];
+    out.extend((images.len() as u16).to_le_bytes());
+    let mut at = 6 + 16 * images.len() as u32;
+    for (image, png) in images.iter().zip(&pngs) {
+        // 256 se escribe como 0.
+        let side = image.width() as u8;
+        out.extend([side, side, 0, 0, 1, 0, 32, 0]);
+        out.extend((png.len() as u32).to_le_bytes());
+        out.extend(at.to_le_bytes());
+        at += png.len() as u32;
+    }
+    out.extend(pngs.concat());
+    out
+}
+
+fn main() {
+    let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("carpeta"));
+    let names = ["Ana", "Luis", "Marta", "Steve", "Nico", "Valentina"];
+    let mut board = RgbaImage::from_pixel(300, (SCENE.1 + 4) * 3 + 44, Rgba([12, 20, 23, 255]));
+    for (row, img) in
+        [camp(Some(Flame::Brasa), &names), camp(None, &names[..2]), camp(Some(Flame::Alma), &names[..3])].into_iter().enumerate()
+    {
+        let middle = imageops::crop_imm(&img, 90, 0, 300, SCENE.1).to_image();
+        imageops::overlay(&mut board, &middle, 0, row as i64 * i64::from(SCENE.1 + 4));
+    }
+    let foot = i64::from((SCENE.1 + 4) * 3) + 4;
+    for (i, color) in Flame::ALL.into_iter().enumerate() {
+        imageops::overlay(&mut board, &art::server_icon(color).clone(), i as i64 * 34 - 400, foot);
+        let icon = imageops::resize(&art::server_icon(color), 32, 32, imageops::FilterType::Nearest);
+        imageops::overlay(&mut board, &icon, i as i64 * 36, foot);
+        let spark = art::flame_sheet(color, 0.95, SPARK);
+        let one = imageops::crop_imm(&spark, SPARK.0 * 2, 0, SPARK.0, SPARK.1).to_image();
+        imageops::overlay(&mut board, &one, 222 + (i as i64 % 3) * 16, foot + (i as i64 / 3) * 17);
+    }
+    art::scale(&board, 4).save(dir.join("escena.png")).unwrap();
+    std::fs::write(dir.join("fogata.ico"), ico(&[16, 32, 48, 64, 128, 256].map(icon))).unwrap();
+    icon(64).save(dir.join("fogata.png")).unwrap();
+    // Todos juntos y agrandados, para mirarlos.
+    let mut sizes = RgbaImage::from_pixel(560, 260, Rgba([32, 32, 32, 255]));
+    let mut x = 2;
+    for side in [16, 32, 48, 64, 128, 256] {
+        imageops::overlay(&mut sizes, &icon(side), x, 2);
+        x += i64::from(side) + 2;
+    }
+    sizes.save(dir.join("iconos.png")).unwrap();
+}

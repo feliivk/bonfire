@@ -1,0 +1,366 @@
+//! Los servidores de los amigos: recuerda los códigos y mantiene la conexión.
+
+use crate::art::Flame;
+use crate::engine::{Engine, Phase, State, address};
+use crate::files;
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
+use tokio::time::sleep;
+use tunel::{EndpointAddr, InviteCode, JoinError, Joined, Link, LocalPort, SecretKey, Status, join};
+
+/// Lo que el anfitrión le cuenta a cada amigo.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct News {
+    pub name: String,
+    pub flame: String,
+    pub game: String,
+    pub kind: String,
+    pub version: String,
+    pub state: HostState,
+    pub players: Vec<String>,
+    /// Este amigo puede encenderlo.
+    pub can_start: bool,
+    /// Mods que también tiene que instalar.
+    pub mods: Vec<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HostState {
+    Off,
+    Starting,
+    On,
+    Stopping,
+}
+
+impl News {
+    pub(crate) fn of(state: &State, friend: &str) -> News {
+        let record = &state.record;
+        News {
+            name: record.name.clone(),
+            flame: record.flame.id().into(),
+            game: record.game.clone(),
+            kind: record.kind.clone(),
+            version: record.version.clone(),
+            state: match state.phase {
+                Phase::On => HostState::On,
+                Phase::Starting(_) => HostState::Starting,
+                Phase::Stopping | Phase::Orphan => HostState::Stopping,
+                _ => HostState::Off,
+            },
+            players: state.players.iter().map(|p| p.name.clone()).collect(),
+            can_start: record.friends.get(friend).is_some_and(|a| a.can_start),
+            mods: record.addons.iter().filter(|a| a.friends).map(|a| a.title.clone()).collect(),
+        }
+    }
+
+    /// Viene de otro PC: se recorta para que no pueda descolocar la ventana.
+    fn tidy(mut self) -> News {
+        let cut = |text: &mut String, n| *text = text.chars().filter(|c| !c.is_control()).take(n).collect();
+        cut(&mut self.name, 40);
+        for text in [&mut self.game, &mut self.kind, &mut self.version] {
+            cut(text, 24);
+        }
+        self.players.truncate(100);
+        self.players.iter_mut().for_each(|p| cut(p, 24));
+        self.mods.truncate(100);
+        self.mods.iter_mut().for_each(|m| cut(m, 60));
+        self
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GuestRecord {
+    pub id: u64,
+    code: String,
+    /// Una por servidor: dos conexiones con la misma identidad se pisarían.
+    key: SecretKey,
+    pub name: String,
+    pub flame: Flame,
+    pub game: String,
+    pub version: String,
+    /// Los puertos de la última vez, para que la dirección no cambie.
+    ports: Vec<LocalPort>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum GuestPhase {
+    Connecting,
+    Online,
+    Reconnecting,
+    /// No se llega al PC del amigo; se reintenta de vez en cuando.
+    Away(String),
+    /// No se va a reintentar.
+    Ended(String),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct GuestView {
+    pub id: u64,
+    pub name: String,
+    pub flame: Flame,
+    pub game: String,
+    pub version: String,
+    pub phase: GuestPhase,
+    /// Vacío si el anfitrión usa una versión que no lo cuenta.
+    pub news: Option<News>,
+    pub link: Option<Link>,
+    pub address: Option<String>,
+}
+
+pub(crate) struct Guest {
+    state: Mutex<GuestState>,
+    joined: tokio::sync::Mutex<Option<Joined>>,
+    wake: Notify,
+    task: Mutex<Option<JoinHandle<()>>>,
+    /// Solo en las pruebas, que no usan internet.
+    addr: Option<EndpointAddr>,
+}
+
+struct GuestState {
+    record: GuestRecord,
+    phase: GuestPhase,
+    news: Option<News>,
+    link: Option<Link>,
+}
+
+impl Guest {
+    fn new(record: GuestRecord, addr: Option<EndpointAddr>) -> Arc<Guest> {
+        let state = GuestState { record, phase: GuestPhase::Connecting, news: None, link: None };
+        Arc::new(Guest {
+            state: Mutex::new(state),
+            joined: Default::default(),
+            wake: Notify::new(),
+            task: Default::default(),
+            addr,
+        })
+    }
+
+    pub fn view(&self) -> GuestView {
+        let state = self.state.lock().unwrap();
+        let record = &state.record;
+        GuestView {
+            id: record.id,
+            name: record.name.clone(),
+            flame: record.flame,
+            game: record.game.clone(),
+            version: record.version.clone(),
+            phase: state.phase.clone(),
+            news: state.news.clone(),
+            link: state.link,
+            address: record.ports.first().map(|p| address(p.local)),
+        }
+    }
+
+    fn id(&self) -> u64 {
+        self.state.lock().unwrap().record.id
+    }
+}
+
+impl Engine {
+    pub(crate) fn load_guests(&self) -> Result<()> {
+        let records: Vec<GuestRecord> = files::read_json(&self.0.dirs.root.join("conexiones.json"))?.unwrap_or_default();
+        for record in records {
+            self.follow(Guest::new(record, None));
+        }
+        Ok(())
+    }
+
+    fn save_guests(&self) -> Result<()> {
+        let guests = self.0.guests.lock().unwrap();
+        let records: Vec<GuestRecord> = guests.iter().map(|g| g.state.lock().unwrap().record.clone()).collect();
+        files::save_json(&self.0.dirs.root.join("conexiones.json"), &records)
+    }
+
+    fn guest(&self, id: u64) -> Result<Arc<Guest>> {
+        let guests = self.0.guests.lock().unwrap();
+        guests.iter().find(|g| g.id() == id).cloned().context("Ese servidor ya no está en tu lista.")
+    }
+
+    /// Guarda el código y se conecta por detrás. Devuelve su identificador.
+    pub fn join(&self, code: &str) -> Result<u64> {
+        self.join_at(code, None)
+    }
+
+    #[doc(hidden)]
+    pub fn join_at(&self, code: &str, addr: Option<EndpointAddr>) -> Result<u64> {
+        let code = code.parse::<InviteCode>()?.to_string();
+        for server in self.servers() {
+            if let Some(host) = &*server.host.lock().unwrap() {
+                let mut own = host.friends().into_iter().filter_map(|f| host.invite(&f.name).ok());
+                ensure!(
+                    !own.any(|c| c.to_string() == code),
+                    "Ese código es de tu propio servidor «{}». Es para tu amigo: tú entras con la dirección que ves en su página.",
+                    server.record().name
+                );
+            }
+        }
+        let id = {
+            let guests = self.0.guests.lock().unwrap();
+            if let Some(known) = guests.iter().find(|g| g.state.lock().unwrap().record.code == code) {
+                return Ok(known.id());
+            }
+            guests.iter().map(|g| g.id()).max().unwrap_or(0) + 1
+        };
+        let record = GuestRecord {
+            id,
+            code,
+            key: SecretKey::generate(),
+            name: "Servidor de un amigo".into(),
+            flame: Flame::default(),
+            game: String::new(),
+            version: String::new(),
+            ports: vec![],
+        };
+        self.follow(Guest::new(record, addr));
+        self.save_guests()?;
+        Ok(id)
+    }
+
+    fn follow(&self, guest: Arc<Guest>) {
+        self.0.guests.lock().unwrap().push(guest.clone());
+        let task = tokio::spawn(self.clone().keep(guest.clone()));
+        *guest.task.lock().unwrap() = Some(task);
+        self.touch();
+    }
+
+    /// Mantiene la conexión mientras la ventana esté abierta.
+    async fn keep(self, guest: Arc<Guest>) {
+        let show = |phase: GuestPhase| {
+            let mut state = guest.state.lock().unwrap();
+            state.phase = phase;
+            state.link = None;
+            state.news = None;
+            drop(state);
+            self.touch();
+        };
+        let mut wait = Duration::from_secs(5);
+        loop {
+            let record = guest.state.lock().unwrap().record.clone();
+            let Ok(code) = record.code.parse::<InviteCode>() else {
+                return show(GuestPhase::Ended("El código guardado está dañado. Pídele otro a tu amigo.".into()));
+            };
+            // Un servidor propio apagado no debe perder su puerto por esto.
+            let own: Vec<u16> = self.servers().iter().map(|s| s.record().port).collect();
+            match join(&code, record.key, self.0.network, guest.addr.clone(), &record.ports, &own).await {
+                Ok(joined) => {
+                    wait = Duration::from_secs(5);
+                    {
+                        let mut state = guest.state.lock().unwrap();
+                        state.phase = GuestPhase::Online;
+                        state.record.ports = joined.ports.clone();
+                        state.record.name = joined.game.chars().filter(|c| !c.is_control()).take(40).collect();
+                    }
+                    let _ = self.save_guests();
+                    self.touch();
+                    let ended = self.stay(&guest, joined).await;
+                    let joined = guest.joined.lock().await.take();
+                    if let Some(joined) = joined {
+                        joined.leave().await;
+                    }
+                    if let Some(reason) = ended {
+                        return show(GuestPhase::Ended(reason));
+                    }
+                    show(GuestPhase::Connecting);
+                    continue;
+                }
+                Err(JoinError::Denied(reason)) => return show(GuestPhase::Ended(reason)),
+                Err(e) => show(GuestPhase::Away(e.to_string())),
+            }
+            tokio::select! {
+                _ = sleep(wait) => {}
+                _ = guest.wake.notified() => show(GuestPhase::Connecting),
+            }
+            wait = (wait * 2).min(Duration::from_secs(60));
+        }
+    }
+
+    /// Devuelve por qué terminó, o nada si solo hay que volver a entrar.
+    async fn stay(&self, guest: &Guest, joined: Joined) -> Option<String> {
+        let (mut status, mut news) = (joined.status.clone(), joined.news.clone());
+        *guest.joined.lock().await = Some(joined);
+        loop {
+            let told = news.borrow_and_update().as_deref().and_then(|t| serde_json::from_str::<News>(t).ok());
+            let told = told.map(News::tidy);
+            let link = guest.joined.lock().await.as_ref().and_then(|j| j.link());
+            let now = status.borrow_and_update().clone();
+            let mut save = false;
+            {
+                let mut state = guest.state.lock().unwrap();
+                match now {
+                    Status::Online => state.phase = GuestPhase::Online,
+                    Status::Reconnecting => state.phase = GuestPhase::Reconnecting,
+                    Status::PortsChanged => return None,
+                    Status::Ended(reason) => return Some(reason),
+                }
+                state.link = link;
+                if let Some(news) = &told {
+                    let flame = Flame::from_id(&news.flame).unwrap_or_default();
+                    let record = &mut state.record;
+                    let fresh = (&news.name, flame, &news.game, &news.version);
+                    save = (&record.name, record.flame, &record.game, &record.version) != fresh;
+                    (record.name, record.flame) = (news.name.clone(), flame);
+                    (record.game, record.version) = (news.game.clone(), news.version.clone());
+                }
+                state.news = told;
+            }
+            if save {
+                let _ = self.save_guests();
+            }
+            self.touch();
+            tokio::select! {
+                changed = status.changed() => if changed.is_err() { return None },
+                changed = news.changed() => if changed.is_err() { return None },
+                // Para que los milisegundos que se ven sean los de ahora.
+                _ = sleep(Duration::from_secs(3)) => {}
+            }
+        }
+    }
+
+    pub fn retry_guest(&self, id: u64) -> Result<()> {
+        self.guest(id)?.wake.notify_waiters();
+        Ok(())
+    }
+
+    /// Pide al anfitrión que lo encienda.
+    pub async fn ask_to_start(&self, id: u64) -> Result<()> {
+        let guest = self.guest(id)?;
+        let asking = guest.joined.lock().await.as_ref().map(|j| j.ask("encender".into()));
+        let answer = asking.context("Ahora mismo no hay conexión con tu amigo.")?.await?;
+        if answer != "ok" {
+            bail!("{}", answer.chars().filter(|c| !c.is_control()).take(200).collect::<String>());
+        }
+        Ok(())
+    }
+
+    /// Lo quita de la lista. Para volver hará falta otra invitación.
+    pub async fn forget(&self, id: u64) -> Result<()> {
+        let guest = self.guest(id)?;
+        self.0.guests.lock().unwrap().retain(|g| g.id() != id);
+        self.save_guests()?;
+        self.touch();
+        leave(&guest).await;
+        Ok(())
+    }
+
+    pub(crate) async fn leave_all(&self) {
+        let guests = self.0.guests.lock().unwrap().clone();
+        for guest in guests {
+            leave(&guest).await;
+        }
+    }
+}
+
+async fn leave(guest: &Guest) {
+    if let Some(task) = guest.task.lock().unwrap().take() {
+        task.abort();
+    }
+    let joined = guest.joined.lock().await.take();
+    if let Some(joined) = joined {
+        joined.leave().await;
+    }
+}

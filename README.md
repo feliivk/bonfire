@@ -70,5 +70,5 @@ La primera vez tarda unos minutos.
 ## Licencias
 
 Las letras y los iconos son de otras personas y llevan sus licencias en
-[app/assets/licencias.txt](app/assets/licencias.txt). bonfire no tiene relación
-con Mojang, Microsoft, CurseForge ni Modrinth.
+[app/assets/licencias.txt](app/assets/licencias.txt). Este proyecto no tiene
+relación con Mojang, Microsoft, CurseForge ni Modrinth.

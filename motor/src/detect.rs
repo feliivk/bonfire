@@ -242,7 +242,7 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
         "No encontré cómo se enciende ese servidor. Falta su archivo .bat o el .jar que abre."
     );
     let of_source = game.kinds.iter().find(|k| k.source == source && (source != Source::Own || (k.id == "mixto") == modded));
-    let kind = of_source.with_context(|| format!("bonfire no sabe manejar ese tipo de servidor de {}.", game.name))?;
+    let kind = of_source.with_context(|| format!("Ese tipo de servidor de {} no se puede manejar con bonfire.", game.name))?;
     let build = program.start.map(|start| BuildInfo {
         label: program.loader.clone().unwrap_or_default(),
         java: java::needed(&version),

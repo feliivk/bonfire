@@ -159,7 +159,7 @@ impl Manifest {
 pub(crate) fn loader(id: &str, version: &str) -> Result<(Source, Option<String>)> {
     no_quilt([id].into_iter())?;
     let found = LOADERS.iter().find_map(|(name, source)| Some((*source, id.strip_prefix(name)?.strip_prefix('-')?)));
-    let (source, loader) = found.with_context(|| format!("bonfire no conoce el cargador de mods «{id}»."))?;
+    let (source, loader) = found.with_context(|| format!("Usa un cargador de mods que bonfire no conoce: «{id}»."))?;
     let loader = loader.strip_prefix(&format!("{version}-")).unwrap_or(loader);
     Ok((source, Some(loader.strip_suffix(&format!("-{version}")).unwrap_or(loader).into())))
 }
@@ -167,7 +167,7 @@ pub(crate) fn loader(id: &str, version: &str) -> Result<(Source, Option<String>)
 /// El tipo de servidor que monta eso, si bonfire llega a esa versión.
 pub(crate) fn kind_for<'a>(game: &'a Profile, source: Source, version: &str) -> Result<&'a Kind> {
     let kind = game.kinds.iter().find(|k| k.source == source && !k.hidden);
-    let kind = kind.with_context(|| format!("bonfire no sabe montar ese tipo de servidor de {}.", game.name))?;
+    let kind = kind.with_context(|| format!("Ese tipo de servidor de {} no se puede montar con bonfire.", game.name))?;
     ensure!(
         Version::parse(version).is_some_and(|v| v.within(Some(&kind.oldest), None)),
         "Es para Minecraft {version}, y con {} bonfire empieza en la {}.",

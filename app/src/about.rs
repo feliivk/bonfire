@@ -120,7 +120,7 @@ pub fn About() -> Element {
                         }
                     },
                     Look::Installing => rsx! {
-                        p { class: "muted", "Poniendo la versión nueva. bonfire se cierra y se vuelve a abrir solo." }
+                        p { class: "muted", "Poniendo la versión nueva. La ventana se cierra y se vuelve a abrir sola." }
                         Wait {}
                     },
                 }

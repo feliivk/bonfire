@@ -1,6 +1,6 @@
 //! Los amigos: a quién se invitó, qué puede hacer y cómo le va la conexión.
 
-use crate::ui::{Confirm, CopyButton, Icon, Person, Switch, Wait, attempt, check, go, icon, reveal};
+use crate::ui::{Confirm, CopyButton, Icon, Notice, Person, Retry, Switch, Wait, again, attempt, check, go, icon, reveal};
 use crate::{engine, pics, words};
 use chrono::Local;
 use dioxus::prelude::*;
@@ -135,6 +135,11 @@ fn Friend(server: ServerView, friend: FriendView, open: bool, ontoggle: EventHan
     }
 }
 
+/// Quien es operador entró con otra cuenta, y puede que sea otra persona.
+fn doubt(access: &Access) -> Option<(String, String)> {
+    access.player.clone().zip(access.pending.clone()).filter(|_| access.operator)
+}
+
 fn message(server: &ServerView, code: &str) -> String {
     let record = &server.record;
     let game = engine().game(&record.game).map_or("", |g| &g.name);
@@ -184,8 +189,17 @@ fn More(server: ServerView, friend: FriendView) -> Element {
                         "Mostrar el programa"
                     }
                 }
+            } else if code().is_some() {
+                Retry { text: "No se pudo preparar su código.", onretry: move |()| again(code) }
             } else {
                 p { class: "small muted", "Preparando su código " Wait {} }
+            }
+            if let Some((old, new)) = doubt(&friend.access) {
+                Notice { text: "Ahora entra como «{new}», pero quien es operador sigue siendo «{old}».",
+                    button { r#type: "button", class: "btn btn-s", onclick: { let id = id.clone(); let name = name.clone(); move |_| _ = check(engine().accept_account(&id, Some(&name))) },
+                        "Pasar el permiso a «{new}»"
+                    }
+                }
             }
             div {
                 Switch {
@@ -232,7 +246,7 @@ fn More(server: ServerView, friend: FriendView) -> Element {
 fn Mine(view: ServerView) -> Element {
     let steps = engine().game(&view.record.game).map(|g| g.join_steps.clone()).unwrap_or_default();
     let address = view.address.clone();
-    let id = view.id.clone();
+    let (id, same) = (view.id.clone(), view.id.clone());
     rsx! {
         section {
             h2 { "Para entrar tú" }
@@ -243,6 +257,11 @@ fn Mine(view: ServerView) -> Element {
             ol { class: "steps",
                 for step in steps {
                     li { key: "{step}", span { {step.replace("{version}", &view.record.version)} } }
+                }
+            }
+            if let Some((old, new)) = doubt(&view.record.owner) {
+                Notice { text: "Desde este PC entró «{new}», y quien es operador es «{old}».",
+                    button { r#type: "button", class: "btn btn-s", onclick: move |_| _ = check(engine().accept_account(&same, None)), "«{new}» también soy yo" }
                 }
             }
             Switch {

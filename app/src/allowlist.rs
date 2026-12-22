@@ -75,7 +75,7 @@ pub fn Allowed(id: String, on: bool) -> Element {
         });
     });
     let help = if on {
-        "Con su nombre de Minecraft. Quien se quede fuera también aparece arriba, para dejarlo entrar."
+        "Con su nombre de Minecraft. Quien se quede fuera también aparece arriba, para darle permiso."
     } else {
         "Para cambiarla, enciende el servidor: es Minecraft quien busca cada cuenta."
     };

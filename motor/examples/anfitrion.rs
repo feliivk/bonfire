@@ -38,11 +38,16 @@ async fn main() -> Result<()> {
     let network = if far { Network::Internet } else { Network::Local };
     let (end, told, orders) = (dir.join("fin"), dir.join("direccion.txt"), dir.join("orden.txt"));
     let _ = (std::fs::remove_file(&end), std::fs::remove_file(&told));
+    // Sin internet no podría volver a encontrar el servidor de la última vez.
+    let _ = std::fs::remove_dir_all(dir.join("amigo"));
 
     let (host, guest) = (open(&dir.join("bonfire"), network).await?, open(&dir.join("amigo"), network).await?);
     let id = host.snapshot().servers.first().context("No hay ningún servidor en esa carpeta")?.id.clone();
     let view = || host.snapshot().servers.into_iter().find(|s| s.id == id).context("ya no está");
     host.edit(&id, |r| r.lan = false)?;
+    // La invitación de la última vez se quedó unida a la identidad del amigo,
+    // que se borra cada vez.
+    let _ = host.revoke(&id, "Prueba").await;
     let code = host.invite(&id, "Prueba").await?;
 
     let clock = Instant::now();

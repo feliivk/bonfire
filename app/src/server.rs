@@ -13,7 +13,7 @@ use crate::play::PlayButton;
 use crate::players::Players;
 use crate::power::{Do, act, ask};
 use crate::settings::Settings;
-use crate::ui::{Icon, Notice, Progress, Wait, go, icon};
+use crate::ui::{Confirm, Icon, Notice, Progress, Wait, go, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
 use motor::art::Icon as Look;
@@ -156,8 +156,10 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
 #[component]
 fn Broken(view: ServerView, trouble: Trouble, tab: Signal<Tab>) -> Element {
     let busy = use_signal(|| false);
-    let id = use_hook(|| view.id.clone());
+    let mut risking = use_signal(|| false);
+    let id = use_hook(|| Signal::new(view.id.clone()));
     let (title, text) = words::broken(&trouble);
+    let unsaved = trouble.unsaved;
     let fix = trouble.fix.filter(|_| matches!(view.phase, Phase::Crashed(_)));
     let one = |all: &[String]| all.len() == 1;
     let absent = fix.as_ref().filter(|f| f.why == Why::Missing).map(|f| if one(&f.names) { "Buscarlo" } else { "Buscarlos" });
@@ -191,13 +193,29 @@ fn Broken(view: ServerView, trouble: Trouble, tab: Signal<Tab>) -> Element {
                             aria_busy: busy(),
                             disabled: view.job.is_some(),
                             onclick: move |_| {
-                                let id = id.clone();
+                                let id = id();
                                 go(busy, async move { engine().mend(&id).await }, |()| ());
                             },
                             if busy() { "Un momento" Wait {} } else { "{mend}" }
                         }
                     }
+                    if unsaved {
+                        button { r#type: "button", class: "btn btn-s", disabled: view.job.is_some(), onclick: move |_| risking.set(true), "Encender sin copia" }
+                    }
                 }
+            }
+        }
+        if risking() {
+            Confirm {
+                title: "¿Encender sin copia?",
+                text: "Lo que esos mods pusieron en el mundo se pierde, y no quedará una copia para volver atrás. Si primero los vuelves a poner, no se pierde nada.",
+                action: "Encender sin copia",
+                danger: true,
+                onaccept: move |()| {
+                    risking.set(false);
+                    act(Do::StartUnsaved, &id());
+                },
+                onclose: move |()| risking.set(false),
             }
         }
     }

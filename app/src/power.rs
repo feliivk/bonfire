@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 pub enum Do {
     Install,
     Start,
+    /// Sin guardar antes el mundo, aunque lo pueda perder.
+    StartUnsaved,
     Stop,
     Restart,
 }
@@ -23,8 +25,8 @@ static PRESSED: GlobalSignal<Option<(String, Instant)>> = Signal::global(|| None
 static ASKING: GlobalSignal<Option<(Do, String)>> = Signal::global(|| None);
 
 /// Lo enciende. Si falla al arrancar, ya lo cuenta su página.
-async fn start(id: &str) -> Result<()> {
-    let result = engine().start(id).await;
+async fn start(id: &str, unsaved: bool) -> Result<()> {
+    let result = if unsaved { engine().start_unsaved(id).await } else { engine().start(id).await };
     let told = |s: &motor::ServerView| s.id == id && matches!(s.phase, Phase::Crashed(_));
     if engine().snapshot().servers.iter().any(told) { Ok(()) } else { result }
 }
@@ -32,11 +34,12 @@ async fn start(id: &str) -> Result<()> {
 async fn run(what: Do, id: String) -> Result<()> {
     match what {
         Do::Install => engine().retry(&id).await,
-        Do::Start => start(&id).await,
+        Do::Start => start(&id, false).await,
+        Do::StartUnsaved => start(&id, true).await,
         Do::Stop => engine().stop(&id).await,
         Do::Restart => {
             engine().stop(&id).await?;
-            start(&id).await
+            start(&id, false).await
         }
     }
 }

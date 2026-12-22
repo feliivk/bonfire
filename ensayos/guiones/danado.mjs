@@ -1,6 +1,6 @@
 // Archivos dañados, y un cierre de golpe con el servidor encendido.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { out, run } from '../mando.mjs';
 import { apagado, crear, encender } from '../pasos.mjs';
@@ -39,4 +39,23 @@ await run({ fresh: false }, async (p, ok) => {
   await p.wait(550);
   await encender(p);
   ok(true, 'se vuelve a encender');
+  // La ventana falla por dentro. El programa tiene que terminar: si se quedara
+  // esperando al servidor, no se podría abrir otro.
+  p.js(`(e => { e.src = '/%FF'; })(new Image())`).catch(() => {});
+  for (let i = 0; i < 200 && !p.ended(); i++) await p.wait(50);
+  ok(p.ended() && p.log().includes('aviso: Algo falló en bonfire.'), 'lo cuenta y termina');
+});
+
+// Un dibujo que no existe, como el que puede traer un servidor de otra persona.
+const saved = join(dir, 'bonfire/servidores/de-golpe/bonfire.json');
+writeFileSync(saved, JSON.stringify({ ...JSON.parse(readFileSync(saved, 'utf8')), icon: { drawing: '../../%FF' } }));
+
+await run({ fresh: false }, async (p, ok) => {
+  await p.resize(1180, 740);
+  await p.click('De golpe');
+  await p.text('Sigue encendido desde la última vez');
+  ok(await p.js(`document.querySelector('.camp-title img')?.getAttribute('src').includes('/fuego-')`), 'en su lugar va el fuego');
+  await p.until(`document.querySelector('.camp-title img').naturalWidth > 0`, 'y se ve');
+  await p.click('css:.camp-head .btn-main');
+  await apagado(p);
 });

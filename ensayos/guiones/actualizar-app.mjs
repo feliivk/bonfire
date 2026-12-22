@@ -42,6 +42,10 @@ try {
     await p.resize(1180, 740);
     await p.wait(300);
     ok(await p.js(`document.querySelector('.dialog').getBoundingClientRect().bottom - document.querySelector('.dialog .btn-main').getBoundingClientRect().bottom`) >= 16, 'el botón se ve entero y sin tocar el borde');
+    await p.key('Escape', 'Escape', 27);
+    await p.until(`!document.querySelector('.dialog')`, 'cerrado');
+    await p.click('Actualizar a la 9.9.9');
+    await p.until(`document.activeElement.innerText === 'Actualizar'`, 'al abrirlo, el foco está en Actualizar');
     await p.click('css:.dialog .btn-main');
     await p.text('está dañado');
     ok(!isNew(), 'dañada, no se cambia');

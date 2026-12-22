@@ -115,7 +115,8 @@ pub fn About() -> Element {
                                 p { class: "small muted", "{off}" }
                             }
                         }
-                        button { r#type: "button", class: "btn btn-main", onclick: move |_| install(fresh.clone()),
+                        // Sin esto, el foco se queda en la lista de novedades.
+                        button { r#type: "button", class: "btn btn-main", autofocus: true, onclick: move |_| install(fresh.clone()),
                             if any_on(&SNAP.read()) { "Apagar y actualizar" } else { "Actualizar" }
                         }
                     },

@@ -60,6 +60,7 @@ h3 { font-size: var(--text-base); line-height: 1.4; overflow-wrap: anywhere; min
 :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 .selectable { user-select: text; cursor: text; }
+::selection { background: var(--color-accent); color: var(--color-on-accent); }
 .muted { color: var(--color-ink-2); }
 summary::marker { color: var(--color-muted); }
 .nums { font-variant-numeric: tabular-nums; }

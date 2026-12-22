@@ -1,0 +1,50 @@
+// Compila y corre los guiones a la vez, cada uno con su ventana, su carpeta y
+// sus servidores inventados. Ninguno toca los servidores del usuario ni abre
+// puertos a la red.
+//
+//   node ensayos/corre.mjs                  todos, salvo los que usan internet
+//   node ensayos/corre.mjs mods ajustes     solo esos
+import { execFileSync, spawn } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { out, root } from './mando.mjs';
+
+const guiones = join(import.meta.dirname, 'guiones');
+/** Estos salen a internet: solo se corren si se piden por su nombre. */
+const INTERNET = ['codigo', 'compatible'];
+const AT_ONCE = 8;
+
+const all = readdirSync(guiones).map(f => f.replace('.mjs', ''));
+const asked = process.argv.slice(2);
+const names = asked.length ? asked : all.filter(n => !INTERNET.includes(n));
+const unknown = names.filter(n => !all.includes(n));
+if (unknown.length) {
+  console.log(`No hay guion ${unknown.join(' ni ')}. Hay: ${all.join(', ')}`);
+  process.exit(1);
+}
+
+try {
+  for (const [pack, example] of [['motor', 'falso'], ['bonfire', 'ensayo']])
+    execFileSync('cargo', ['build', '-q', '-p', pack, '--example', example], { cwd: root, stdio: 'inherit' });
+} catch {
+  process.exit(1);
+}
+
+const play = (name, i) => new Promise(done => {
+  const env = { ...process.env, PUERTO: String(9341 + i) };
+  const it = spawn(process.execPath, [join(guiones, name + '.mjs')], { cwd: root, env });
+  let text = '';
+  for (const pipe of [it.stdout, it.stderr]) pipe.on('data', d => text += d);
+  it.on('exit', code => {
+    console.log(`── ${name}\n${text.trim()}`);
+    done(code === 0);
+  });
+});
+
+const left = names.map((name, i) => [name, i]), bad = [];
+await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+  for (let next; (next = left.shift());) if (!(await play(...next))) bad.push(next[0]);
+}));
+console.log(bad.length ? `\nFallan: ${bad.join(', ')}` : `\nTodo bien: ${names.length} guiones`);
+console.log(`Capturas en ${join(out, 'capturas')}`);
+process.exitCode = bad.length ? 1 : 0;

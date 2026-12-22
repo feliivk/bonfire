@@ -1,0 +1,80 @@
+// Montar modpacks: de Modrinth sin clave, y de CurseForge con la de cada uno.
+import { run } from '../mando.mjs';
+import { CLAVE, apagado, apagar, encender } from '../pasos.mjs';
+
+await run({}, async (p, ok) => {
+  await p.resize(1180, 740);
+  await p.click('Crear servidor');
+  await p.click('Modpack');
+  await p.until(`document.querySelectorAll('.hit').length > 0`, 'modpacks');
+  await p.wait(300);
+  await p.shot('50-modpacks');
+  await p.click('css:.hit');
+  await p.text('Qué trae');
+  await p.until(`document.querySelector('#version')?.value`, 'versiones');
+  await p.wait(300);
+  await p.shot('51-modpack', { full: true });
+  await p.click('css:.summary input[type=checkbox]');
+  await p.click('css:.summary .btn-main');
+  await apagado(p, 'montado');
+  await p.click('Mods');
+  await p.until(`document.querySelectorAll('.mods tbody tr').length > 0`, 'sus mods');
+  await p.wait(300);
+  await p.shot('52-mods-del-modpack');
+  ok(!(await p.js(`document.body.innerText.includes('Buscar versiones nuevas')`)), 'las versiones las manda el modpack');
+  await p.click('css:.mod-open');
+  await p.wait(500);
+  await p.shot('53-ficha-de-modpack');
+  await p.click('Cerrar');
+  await encender(p);
+  await apagar(p);
+  await p.click('Ajustes');
+  await p.click('General');
+  await p.text('Las versiones las elige su autor');
+  await p.wait(300);
+  await p.shot('54-ajustes-de-modpack');
+
+  // CurseForge pide la clave; una que no vale no se guarda.
+  await p.click('Crear servidor');
+  await p.click('Modpack');
+  await p.click('CurseForge');
+  await p.text('Tu clave de CurseForge');
+  await p.shot('55-clave');
+  await p.type('css:#clave', 'no-vale');
+  await p.click('Guardar');
+  await p.until(`document.querySelector('#clave').getAttribute('aria-invalid') === 'true'`, 'clave mala');
+  await p.wait(200);
+  await p.shot('56-clave-mala');
+  console.log('clave mala:', await p.js(`document.querySelector('.key [data-error]').innerText`));
+  await p.type('css:#clave', CLAVE);
+  await p.click('Guardar');
+  await p.until(`document.querySelectorAll('.hit').length >= 2`, 'modpacks de CurseForge');
+  await p.wait(300);
+  await p.shot('57-curseforge');
+  await p.type('css:#buscar', 'cursed');
+  await p.until(`document.querySelectorAll('.hit').length === 1`, 'uno solo');
+  await p.click('css:.hit');
+  await p.text('El oficial para servidores');
+  await p.wait(300);
+  await p.shot('58-paquete-oficial', { full: true });
+  await p.click('css:.summary input[type=checkbox]');
+  await p.click('css:.summary .btn-main');
+  await apagado(p, 'montado con el paquete oficial');
+
+  // Uno sin paquete de servidor, con un mod que hay que bajar a mano.
+  await p.click('Crear servidor');
+  await p.click('Modpack');
+  await p.click('CurseForge');
+  await p.type('css:#buscar', 'mezcla');
+  await p.until(`document.querySelectorAll('.hit').length === 1`, 'uno solo');
+  await p.click('css:.hit');
+  await p.text('Se monta con sus mods');
+  await p.click('css:.summary input[type=checkbox]');
+  await p.click('css:.summary .btn-main');
+  await apagado(p, 'montado sin paquete');
+  await p.click('Mods');
+  await p.text('del modpack');
+  await p.wait(300);
+  await p.shot('59-falta-uno', { full: true });
+  ok(await p.js(`!!document.querySelector('.notice .missing a')`), 'dice cuál falta y dónde está');
+});

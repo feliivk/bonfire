@@ -1,0 +1,75 @@
+// Lo que repiten varios guiones.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+export const state = `document.querySelector('.camp-name .status span')?.textContent`;
+
+/** Espera a que el servidor abierto esté apagado y listo. */
+export const apagado = (p, what = 'apagado') => p.until(`${state} === 'Apagado'`, what, 20000);
+
+/** La clave de CurseForge que aceptan los sitios inventados. */
+export const CLAVE = '$2a$10$clave-de-mentira';
+
+export async function crear(p, name, { flame = 'brasa', kind, template, version } = {}) {
+  await p.click('Crear servidor');
+  await p.text('Descarga de');
+  await p.type('css:#nombre', name);
+  await p.click(`css:.create [data-flame=${flame}] input`);
+  if (template) await p.click(template);
+  if (kind) await p.click(kind);
+  await p.wait(150);
+  if (version) await p.choose('#version', version);
+  await p.text('Descarga de');
+  await p.click('css:.summary input[type=checkbox]');
+  await p.click('css:.summary .btn-main');
+  await apagado(p, 'instalado');
+}
+
+// El botón grande tarda medio segundo en volver a hacer caso, para que un doble
+// clic no encienda y apague.
+export async function encender(p) {
+  await p.click('css:.camp-head .btn-main');
+  await p.until(`document.querySelector('.camp').dataset.light === 'high'`, 'encendido', 20000);
+  await p.wait(550);
+}
+
+export async function apagar(p) {
+  await p.click('css:.camp-head .btn');
+  await apagado(p);
+  await p.wait(550);
+}
+
+/** Entra como Minecraft: el primer renglón es el nombre. */
+export function jugar(address, name) {
+  const [host, port] = address.split(':');
+  return new Promise((r, j) => {
+    const s = net.connect(+port, host, () => s.write(name + '\n'));
+    s.once('data', () => r(s));
+    s.on('error', j);
+  });
+}
+
+export const puerto = p => p.js(`document.querySelector('.address').innerText`);
+
+/** Lo que se «elige» la próxima vez que se abra la ventana de Windows. */
+export const elegir = (p, path) => writeFileSync(join(p.dir, 'elegir.txt'), path);
+
+const str = t => { const b = Buffer.from(t), n = Buffer.alloc(2); n.writeUInt16BE(b.length); return Buffer.concat([n, b]); };
+const tag = (id, name, body) => Buffer.concat([Buffer.from([id]), str(name), body]);
+const end = Buffer.from([0]);
+
+/** Un mundo de Minecraft con el `level.dat` justo. */
+export function mundo(saves, folder, { name, version, played }) {
+  const long = Buffer.alloc(8);
+  long.writeBigInt64BE(BigInt(played));
+  const data = Buffer.concat([
+    tag(8, 'LevelName', str(name)), tag(4, 'LastPlayed', long),
+    tag(10, 'Version', Buffer.concat([tag(8, 'Name', str(version)), end])), end,
+  ]);
+  const dir = join(saves, folder);
+  mkdirSync(join(dir, 'region'), { recursive: true });
+  writeFileSync(join(dir, 'level.dat'), gzipSync(Buffer.concat([tag(10, '', Buffer.concat([tag(10, 'Data', data), end]))])));
+  writeFileSync(join(dir, 'region', 'r.0.0.mca'), Buffer.alloc(50000, 1));
+}

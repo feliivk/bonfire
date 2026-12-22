@@ -1,0 +1,67 @@
+// Que el programa se cambie a sí mismo por uno más nuevo y vuelva a abrirse.
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { out, program, run, target } from '../mando.mjs';
+import { crear, encender, state } from '../pasos.mjs';
+
+// Una carpeta como la que tendría alguien: el programa y, al lado, la novedad.
+const home = join(out, 'actualizar-app-programa'), exe = join(home, 'bonfire.exe');
+rmSync(home, { recursive: true, force: true });
+mkdirSync(join(home, 'examples'), { recursive: true });
+copyFileSync(program, exe);
+copyFileSync(join(target, 'debug', 'examples', 'falso.exe'), join(home, 'examples', 'falso.exe'));
+const mark = Buffer.from('la nueva'), fresh = Buffer.concat([readFileSync(program), mark]);
+const notice = (extra = {}) => writeFileSync(join(home, 'novedades.json'), JSON.stringify({
+  version: '9.9.9', notes: ['El fuego calienta más.', 'Los amigos llegan antes.'], file: 'bonfire-9.9.9.exe', size: fresh.length,
+  sha256: createHash('sha256').update(fresh).digest('hex'), ...extra,
+}));
+const isNew = () => readFileSync(exe).subarray(-mark.length).equals(mark);
+
+try {
+  await run({ exe }, async (p, ok) => {
+    await p.resize(1180, 740);
+    await p.click('css:.brand');
+    await p.text('No hay una versión más nueva');
+    await p.wait(350);
+    await p.shot('140-al-dia');
+
+    // Una novedad dañada no toca nada.
+    writeFileSync(join(home, 'bonfire-9.9.9.exe'), fresh);
+    notice({ sha256: '0'.repeat(64) });
+    await p.click('Buscar otra vez');
+    await p.text('Ya está la versión 9.9.9');
+    await p.wait(200);
+    await p.shot('141-hay-novedad');
+    await p.click('css:.dialog .btn-main');
+    await p.text('está dañado');
+    ok(!isNew(), 'dañada, no se cambia');
+    await p.wait(200);
+    await p.shot('142-danada');
+    notice();
+    await p.key('Escape', 'Escape', 27);
+
+    // Con un servidor encendido, primero se guarda y se apaga.
+    await crear(p, 'Sigue aquí', { flame: 'alma' });
+    await encender(p);
+    await p.click('css:.brand');
+    await p.text('Ya está la versión 9.9.9');
+    await p.wait(1200); // vuelve a leer el aviso
+    await p.shot('143-con-uno-encendido');
+    await p.js(`document.querySelector('.dialog .btn-main').click()`);
+    await p.follow();
+    await p.text('Servidores');
+    await p.resize(1180, 740);
+    ok(isNew(), 'ahora es el nuevo');
+    await p.wait(1500);
+    ok(!existsSync(exe + '.viejo'), 'no queda el viejo');
+    await p.click('Sigue aquí');
+    ok(await p.js(state) === 'Apagado', 'sus servidores siguen: ' + await p.js(state));
+    ok(readFileSync(join(p.dir, 'bonfire', 'servidores', 'sigue-aqui', 'servidor', 'ordenes.txt'), 'utf8').includes('stop'), 'se apagó por las buenas');
+  });
+} finally {
+  // El que se abrió solo no es hijo de este guion: se cierra por su ruta.
+  const mine = `Get-CimInstance Win32_Process -Filter "Name='bonfire.exe'" | Where-Object { $_.ExecutablePath -eq '${exe}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
+  execFileSync('powershell', ['-NoProfile', '-Command', mine], { stdio: 'ignore' });
+}

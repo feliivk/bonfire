@@ -73,6 +73,7 @@ impl Engine {
                 }
                 self.follow_schedule(&server, now);
                 self.backup_if_due(&server, now);
+                self.forget_old_pack(&server, now);
             }
         }
     }
@@ -147,12 +148,12 @@ impl Engine {
     pub async fn backup(&self, id: &str) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        self.make_backup(&server, Reason::Manual, None).await
+        self.make_backup(&server, Reason::Manual, None).await.map(drop)
     }
 
     /// Hace la copia y borra las que sobren, menos `spare`. Quien llama ya
-    /// tiene reservado el servidor.
-    pub(crate) async fn make_backup(&self, server: &Arc<Server>, reason: Reason, spare: Option<&str>) -> Result<()> {
+    /// tiene reservado el servidor. Devuelve el nombre del archivo.
+    pub(crate) async fn make_backup(&self, server: &Arc<Server>, reason: Reason, spare: Option<&str>) -> Result<String> {
         let record = server.record();
         let rules = self.game(&record.game)?.backup.clone();
         let _working = self.work(server, "Haciendo una copia");
@@ -181,10 +182,12 @@ impl Engine {
         if on {
             say(&self.game(&server.record().game)?.backup.after);
         }
-        result??;
+        let made = result??;
 
         let all = backup::list(&dir);
-        for old in backup::surplus(&all, record.backups.keep).into_iter().filter(|b| Some(b.file.as_str()) != spare) {
+        // La del modpack de antes hace falta mientras se pueda volver a él.
+        let needed = [spare, record.before.as_ref().and_then(|b| b.copy.as_deref())];
+        for old in backup::surplus(&all, record.backups.keep).into_iter().filter(|b| !needed.contains(&Some(b.file.as_str()))) {
             let _ = std::fs::remove_file(dir.join(&old.file));
         }
         {
@@ -193,7 +196,7 @@ impl Engine {
             state.played = !state.players.is_empty();
         }
         server.event(What::Backup);
-        Ok(())
+        Ok(made)
     }
 
     /// Vuelve a una copia. Antes guarda el estado actual, por si acaso.
@@ -201,8 +204,13 @@ impl Engine {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
         ensure!(server.state().phase.idle(), "Apaga el servidor antes de restaurar una copia.");
+        self.bring_back(&server, file).await
+    }
+
+    /// Quien llama ya tiene reservado el servidor, y está apagado.
+    pub(crate) async fn bring_back(&self, server: &Arc<Server>, file: &str) -> Result<()> {
         let record = server.record();
-        let archive = backup::path(&self.0.dirs.backups(id), file)?;
+        let archive = backup::path(&self.0.dirs.backups(&server.id), file)?;
         let chosen = server.state().backups.iter().find(|b| b.file == file).cloned().context("Esa copia ya no existe.")?;
         ensure!(
             Version::parse(&chosen.version) <= Version::parse(&record.version),
@@ -210,14 +218,14 @@ impl Engine {
             chosen.version,
             record.version
         );
-        self.make_backup(&server, Reason::Safety, Some(file)).await?;
-        let _working = self.work(&server, "Restaurando la copia");
+        self.make_backup(server, Reason::Safety, Some(file)).await?;
+        let _working = self.work(server, "Restaurando la copia");
         let (root, exclude) = (server.files(), self.game(&record.game)?.backup.exclude.clone());
         tokio::task::spawn_blocking(move || backup::restore(&archive, &root, &exclude)).await??;
         // El mundo trae sus propias reglas: hay que mandarlas todas otra vez.
         server.edit(|r| r.applied.clear())?;
         server.event(What::Restored);
-        self.refresh_addons(&server);
+        self.refresh_addons(server);
         Ok(())
     }
 

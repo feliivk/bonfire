@@ -7,7 +7,8 @@ use crate::engine::Engine;
 use crate::files::inside;
 use crate::http::{Download, Hash, site};
 use crate::profile::{Kind, Profile, Source};
-use crate::server::{Advanced, Server, usual_world};
+use crate::server::{Advanced, PackInfo, Server, usual_world};
+use crate::setup::Place;
 use crate::tree::Tree;
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
@@ -244,6 +245,7 @@ impl Pack {
             lan: false,
             icon: tree.bytes("icon.png", 4 << 20),
             mods: self.files.len(),
+            files: vec![],
             size: inside + outside,
             running: false,
             accepted: false,
@@ -257,9 +259,10 @@ impl Pack {
 
 impl Engine {
     /// Descarga los mods de un modpack y copia encima su configuración.
-    pub(crate) async fn unpack(&self, server: &Arc<Server>, tree: Tree, pack: Pack) -> Result<()> {
-        let folder = self.addon_folder(server)?;
-        let (root, mut items) = (server.files(), vec![]);
+    pub(crate) async fn unpack(&self, server: &Arc<Server>, tree: Tree, pack: Pack, place: Place) -> Result<()> {
+        let Place { root, mods, loaders } = place;
+        let folder = mods.context("Ese modpack necesita un servidor con mods.")?;
+        let mut items = vec![];
         // Las pruebas ponen los archivos en su propio sitio.
         let own = site(&self.0.sources.at.modrinth);
         for (path, download) in &pack.files {
@@ -274,7 +277,7 @@ impl Engine {
         let progress = self.progress(server, &format!("Descargando {} mods", items.len()));
         self.0.sources.http.download_all(items, &progress).await?;
 
-        let (loaders, engine, one) = (self.loaders_of(&server.record())?, self.clone(), server.clone());
+        let (engine, one) = (self.clone(), server.clone());
         tokio::task::spawn_blocking(move || -> Result<()> {
             let _working = engine.work(&one, "Copiando la configuración del modpack");
             tree.copy(&root, &|name| pack.place(name), &|_| {})?;
@@ -285,9 +288,8 @@ impl Engine {
         .await?
     }
 
-    /// Descarga el modpack que eligió el usuario y devuelve el archivo.
-    pub(crate) async fn fetch_pack(&self, server: &Arc<Server>) -> Result<PathBuf> {
-        let info = server.record().pack.clone().context("No se sabe qué modpack era.")?;
+    /// Descarga una versión de un modpack y devuelve el archivo.
+    pub(crate) async fn fetch_pack(&self, server: &Arc<Server>, info: &PackInfo) -> Result<PathBuf> {
         let _working = self.work(server, "Buscando el modpack");
         let upload = self.shop().upload(info.provider, &info.project, &info.upload).await?;
         let file = upload.file.with_context(|| format!("Esa versión de {} no trae ningún archivo.", info.title))?;

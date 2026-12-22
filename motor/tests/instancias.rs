@@ -207,7 +207,7 @@ async fn monta_un_modpack_de_modrinth_y_el_que_llega_a_descargas() {
     let whats: Vec<&Arrived> = now.list.iter().map(|a| &a.what).collect();
     assert_eq!((whats, now.busy), (vec![&Arrived::OnlyList("Cursed Walking".into())], true));
     std::fs::rename(down.0.join("server-pack.zip.crdownload"), down.0.join("server-pack.zip")).unwrap();
-    put(&down.0, "server-pack.zip", pc::server_pack());
+    put(&down.0, "server-pack.zip", pc::server_pack("1.0"));
     let now = engine.arrivals("minecraft").await;
     assert_eq!((now.list.len(), now.busy), (2, false));
     let found = now.list.into_iter().find_map(|a| match a.what {
@@ -290,6 +290,98 @@ async fn hace_un_servidor_con_la_instancia_de_otro_launcher() {
     assert!(engine.update_addons(&id).await.is_err(), "los elige el modpack");
     assert_eq!(photo(&disk.0), before, "la instancia no se toca");
     engine.shutdown().await;
+}
+
+/// Un servidor de hace tiempo con el modpack con el que se juega en este PC.
+#[tokio::test(flavor = "multi_thread")]
+async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("al-dia"), Folder::new("al-dia-pc"));
+    let files = origen::handmade(&disk.0.join("servidores"));
+    std::fs::remove_dir_all(files.join("mods")).unwrap();
+    let mine = ("registro.jar".to_string(), pc::plain("forge", "registro", "Registro de bloques"));
+    for (file, body) in pc::dozen("1").iter().chain([&mine]) {
+        put(&files, &format!("mods/{file}"), body);
+    }
+    std::fs::rename(files.join("mods/hornos-1.jar"), files.join("mods/hornos-1.jar.disabled")).unwrap();
+    let instance = pc::instance(&disk.0, "v3.3", "47.4.0", &pc::dozen("1"));
+    let places = Places { launchers: vec![disk.0.join("instances")], ..Places::default() };
+    let engine = open_at(&home.0, &origin, places).await.unwrap();
+
+    // Se sabe qué modpack es porque se juega con él en este PC. Si allí ya es
+    // otra versión, se sabe el modpack y no cuál tiene el servidor.
+    pc::instance(&disk.0, "v3.4", "47.4.0", &pc::dozen("2"));
+    let pack = engine.look("minecraft", &files).await.unwrap().pack.unwrap();
+    assert_eq!((pack.title.as_str(), pack.version.as_str()), ("Zombis", ""));
+    pc::instance(&disk.0, "v3.3", "47.4.0", &pc::dozen("1"));
+    let found = engine.look("minecraft", &files).await.unwrap();
+    let pack = found.pack.clone().unwrap();
+    assert_eq!((pack.title.as_str(), pack.version.as_str(), found.mods), ("Zombis", "v3.3", 11));
+    let id = installed(&engine, new("Zombis", NewWay::Import(found.into()))).await;
+    let old = view(&engine, &id);
+    assert_eq!(old.record.pack.as_ref().unwrap().version, "v3.3");
+    assert_eq!((old.record.from_pack.len(), old.record.from_pack.contains("registro.jar")), (11, false));
+    assert!(engine.update_addons(&id).await.unwrap_err().to_string().contains("modpack"));
+    let root = engine.server_folder(&id).unwrap();
+    let before = photo(&root);
+    let mods = |view: &ServerView| view.addons.iter().map(|a| (a.file.clone(), a.enabled)).collect::<BTreeMap<_, _>>();
+
+    // Lo que no es ese modpack no entra, y no se toca nada.
+    let other = disk.0.join("otro.zip");
+    std::fs::write(&other, pc::server_pack("1.0")).unwrap();
+    let refused = engine.change_pack(&id, PackFrom::File(other)).await.unwrap_err().to_string();
+    assert!(refused.contains("otro modpack") && refused.contains("0 de los 10"), "{refused}");
+    // Y si falla a la mitad, todo vuelve a su sitio.
+    let mut next: Vec<_> = pc::dozen("2").into_iter().filter(|(file, _)| file != "jaulas-1.jar").collect();
+    next.push(("lunas.jar".into(), pc::plain("forge", "lunas", "Lunas")));
+    pc::instance(&disk.0, "v3.4", "47.4.99", &next);
+    let broken = engine.change_pack(&id, PackFrom::File(instance.clone())).await.unwrap_err();
+    assert!(format!("{broken:#}").contains("Todo quedó como estaba"), "{broken:#}");
+    assert_eq!(photo(&root), before);
+    assert_eq!(view(&engine, &id).record.pack, old.record.pack);
+
+    // Ahora sí: la instancia ya está al día y pide otra compilación de Forge.
+    pc::instance(&disk.0, "v3.4", "47.4.10", &next);
+    let change = engine.change_pack(&id, PackFrom::File(instance.clone())).await.unwrap();
+    assert_eq!((change.version.as_str(), change.updated), ("v3.4", vec!["Armas".to_string()]));
+    assert_eq!((change.added, change.removed), (vec!["Lunas".to_string()], vec!["Jaulas".to_string()]));
+    assert_eq!((change.kept, change.waiting), (vec!["Registro de bloques".to_string()], false));
+    let now = view(&engine, &id);
+    assert_eq!((now.record.loader.as_deref(), now.record.pack.as_ref().unwrap().version.as_str()), (Some("47.4.10"), "v3.4"));
+    let here = mods(&now);
+    assert_eq!((here.get("armas-2.jar"), here.get("armas-1.jar"), here.get("jaulas-1.jar")), (Some(&true), None, None));
+    assert_eq!((here.get("registro.jar"), here.get("hornos-1.jar")), (Some(&true), Some(&false)), "lo del usuario sigue igual");
+    assert_eq!(text(root.join("config/zombis.toml")), "version = v3.4\n");
+    assert_eq!(text(root.join("mundo/level.dat")), "mundo de siempre");
+    assert!(now.record.before.as_ref().is_some_and(|b| b.version == "v3.3" && b.copy.is_some()));
+    assert!(matches!(&now.events[0].what, What::PackChanged { version, .. } if version == "v3.4"));
+    on(&engine, &id).await;
+    assert!(engine.undo_pack(&id).await.is_err(), "encendido no");
+    off(&engine, &id).await;
+
+    // Volver trae los mods y el mundo de entonces, y lo de ahora queda en una copia.
+    put(&root, "mundo/level.dat", "mundo con lunas");
+    let copies = view(&engine, &id).backups.len();
+    engine.undo_pack(&id).await.unwrap();
+    let again = view(&engine, &id);
+    assert_eq!((mods(&again), &again.record.pack, &again.record.loader), (mods(&old), &old.record.pack, &old.record.loader));
+    assert_eq!(text(root.join("mundo/level.dat")), "mundo de siempre");
+    assert_eq!((again.record.before.as_ref(), again.backups.len()), (None, copies + 1));
+    assert_eq!(photo(&root.join("mods")), photo(&files.join("mods")));
+    assert!(engine.undo_pack(&id).await.is_err(), "solo una vez");
+    on(&engine, &id).await;
+    off(&engine, &id).await;
+
+    // Quien prefiera cuidar los mods uno a uno, puede.
+    engine.leave_pack(&id).unwrap();
+    assert_eq!(view(&engine, &id).record.pack, None);
+    engine.shutdown().await;
+    let later = Folder::new("al-dia-luego");
+    photo(&home.0.join("servidores")).iter().for_each(|(file, body)| put(&later.0.join("servidores"), file, body));
+    let places = Places { launchers: vec![disk.0.join("instances")], ..Places::default() };
+    let engine = open_at(&later.0, &origin, places).await.unwrap();
+    until(&engine, "los mods", |s| !s.servers[0].addons.is_empty()).await;
+    engine.shutdown().await;
+    assert_eq!(view(&engine, &id).record.pack, None, "y no se le vuelve a poner");
 }
 
 #[tokio::test(flavor = "multi_thread")]

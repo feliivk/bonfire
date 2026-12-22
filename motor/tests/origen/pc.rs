@@ -84,11 +84,42 @@ pub fn prism(root: &Path) -> PathBuf {
     root.join("instances")
 }
 
+/// Los mods de un modpack de tamaño normal. Con cada versión cambia el primero.
+pub fn dozen(version: &str) -> Vec<(String, Vec<u8>)> {
+    let names =
+        ["Armas", "Brújula", "Cuevas", "Dragones", "Escaleras", "Faroles", "Grúas", "Hornos", "Islas", "Jaulas", "Kayaks"];
+    let id = |name: &str| name.chars().filter(char::is_ascii).collect::<String>().to_lowercase();
+    let mut all: Vec<_> = names.iter().skip(1).map(|n| (format!("{}-1.jar", id(n)), plain("forge", &id(n), n))).collect();
+    let first = format!("[[mods]]\nmodId=\"armas\"\nversion=\"{version}\"\ndisplayName=\"Armas\"\n");
+    all.push((format!("armas-{version}.jar"), packed(&[("META-INF/mods.toml", first.as_bytes())])));
+    all
+}
+
+/// Una instancia de Prism Launcher con `mods`, que sigue a un modpack.
+pub fn instance(root: &Path, version: &str, forge: &str, mods: &[(String, Vec<u8>)]) -> PathBuf {
+    let dir = root.join("instances/Zombis");
+    let _ = std::fs::remove_dir_all(&dir);
+    let pieces = json!({ "formatVersion": 1, "components": [
+        { "uid": "net.minecraft", "version": "1.20.1" }, { "uid": "net.minecraftforge", "version": forge },
+    ]});
+    put(&dir, "mmc-pack.json", pieces.to_string());
+    let settings = format!(
+        "[General]\nname=Zombis\nManagedPack=true\nManagedPackType=flame\nManagedPackID=7\nManagedPackName=Zombis\n\
+         ManagedPackVersionID=1\nManagedPackVersionName={version}\n"
+    );
+    put(&dir, "instance.cfg", settings);
+    for (file, body) in mods {
+        put(&dir, &format!("minecraft/mods/{file}"), body);
+    }
+    put(&dir, "minecraft/config/zombis.toml", format!("version = {version}\n"));
+    dir
+}
+
 /// El paquete para servidores de un modpack: todo menos Forge, y dentro de una
-/// carpeta de más, como el de verdad.
-pub fn server_pack() -> Vec<u8> {
+/// carpeta de más, como el de verdad. Con `create` cambia la versión de un mod.
+pub fn server_pack(create: &str) -> Vec<u8> {
     let root = "Cursed Walking - 1.20.1 - v3.3 Server Pack";
-    let (create, jei) = (addon("create", "1.0"), addon("jei", "1.0"));
+    let (name, create, jei) = (format!("mods/create-{create}.jar"), addon("create", create), addon("jei", "1.0"));
     let files: [(&str, &[u8]); 8] = [
         ("eula.txt", b"#EULA\neula=false\n"),
         ("forge-auto-install.txt", b"minecraftVersion=1.20.1\nloaderType=Forge\nloaderVersion=47.4.0\n"),
@@ -96,7 +127,7 @@ pub fn server_pack() -> Vec<u8> {
         ("start_server.bat", b"java @user_jvm_args.txt -jar server.jar nogui\r\npause\r\n"),
         ("user_jvm_args.txt", b"# Memoria\r\n-Xms6G\r\n-Xmx6G\r\n-XX:+UseG1GC\r\n"),
         ("config/zombis.toml", b"cuantos = 9\n"),
-        ("mods/create-1.0.jar", &create),
+        (&name, &create),
         ("mods/jei-1.0.jar", &jei),
     ];
     let files: Vec<(String, &[u8])> = files.iter().map(|(n, b)| (format!("{root}/{n}"), *b)).collect();

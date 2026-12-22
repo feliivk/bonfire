@@ -10,13 +10,14 @@ use crate::packs::{self, Target};
 use crate::profile::{Profile, Source};
 use crate::providers::Provider;
 use crate::server::{Advanced, PackInfo, Server, usual_world};
+use crate::setup::{Place, adding};
 use crate::tree::Tree;
 use crate::worlds;
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value as Json;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -24,6 +25,9 @@ use std::sync::Arc;
 const PRISM: &str = "mmc-pack.json";
 /// La de la aplicación de CurseForge.
 const CURSE: &str = "minecraftinstance.json";
+
+/// Cómo llama Prism Launcher a la carpeta del juego.
+const GAMES: [&str; 2] = ["minecraft", ".minecraft"];
 
 /// Lo que cada pieza de Prism Launcher significa aquí.
 const PIECES: [(&str, Source); 3] =
@@ -161,21 +165,7 @@ fn prism(tree: &Tree) -> Result<Instance> {
 
     let told = ini(&tree.text("instance.cfg").unwrap_or_default());
     let get = |key: &str| told.get(key).filter(|v| !v.trim().is_empty()).cloned();
-    let game = ["minecraft", ".minecraft"].into_iter().find(|g| tree.under(g).next().is_some()).unwrap_or("minecraft");
-    let provider = match get("ManagedPackType").as_deref() {
-        Some("flame") => Some(Provider::CurseForge),
-        Some("modrinth") => Some(Provider::Modrinth),
-        _ => None,
-    };
-    let pack = provider.filter(|_| get("ManagedPack").as_deref() == Some("true")).zip(get("ManagedPackID"));
-    let pack = pack.map(|(provider, project)| PackInfo {
-        provider,
-        slug: project.clone(),
-        project,
-        title: get("ManagedPackName").or(get("name")).unwrap_or_default(),
-        upload: get("ManagedPackVersionID").unwrap_or_default(),
-        version: get("ManagedPackVersionName").unwrap_or_default(),
-    });
+    let game = GAMES.into_iter().find(|g| tree.under(g).next().is_some()).unwrap_or(GAMES[0]);
     // Al instalar un modpack, apunta lo que copió fuera de la lista de mods.
     let lists = ["flame/overrides.txt", "mrpack/overrides.txt", "mrpack/server-overrides.txt"];
     let brought: Vec<String> = lists.iter().filter_map(|f| tree.text(f)).flat_map(|t| folders(t.lines())).collect();
@@ -185,10 +175,30 @@ fn prism(tree: &Tree) -> Result<Instance> {
         name: get("name").unwrap_or_default(),
         target: (source, version, loader),
         icon: get("iconKey").and_then(|key| picture(tree, &key)),
-        pack,
+        pack: prism_pack(&told),
         more: more(tree, game, brought),
         game: format!("{game}/"),
         cards,
+    })
+}
+
+/// El modpack que sigue una instancia, según su configuración.
+fn prism_pack(told: &HashMap<String, String>) -> Option<PackInfo> {
+    let get = |key: &str| told.get(key).filter(|v| !v.trim().is_empty()).cloned();
+    let provider = match get("ManagedPackType")?.as_str() {
+        "flame" => Provider::CurseForge,
+        "modrinth" => Provider::Modrinth,
+        _ => return None,
+    };
+    let project = get("ManagedPackID").filter(|_| get("ManagedPack").as_deref() == Some("true"))?;
+    Some(PackInfo {
+        provider,
+        slug: project.clone(),
+        project,
+        title: get("ManagedPackName").or(get("name")).unwrap_or_default(),
+        upload: get("ManagedPackVersionID").unwrap_or_default(),
+        version: get("ManagedPackVersionName").unwrap_or_default(),
+        icon: None,
     })
 }
 
@@ -252,24 +262,29 @@ fn curse(tree: &Tree) -> Result<Instance> {
         Some(name) => packs::loader(&name, &version)?,
         None => (Source::Mojang, None),
     };
+    let brought = told["modpackOverrides"].as_array().into_iter().flatten().filter_map(|o| o.as_str());
+    Ok(Instance {
+        name: word(&told["name"]).unwrap_or_default(),
+        target: (source, version, loader),
+        icon: word(&told["profileImagePath"]).filter(|_| tree.folder().is_some()).and_then(|p| std::fs::read(p).ok()),
+        pack: curse_pack(&told),
+        more: more(tree, "", folders(brought)),
+        game: String::new(),
+        cards: curse_cards(&told),
+    })
+}
+
+fn curse_pack(told: &Json) -> Option<PackInfo> {
     let (pack, list) = (&told["installedModpack"], &told["manifest"]);
-    let pack = word(&pack["addonID"]).or_else(|| word(&told["projectID"])).map(|project| PackInfo {
+    let project = word(&pack["addonID"]).or_else(|| word(&told["projectID"]))?;
+    Some(PackInfo {
         provider: Provider::CurseForge,
         slug: project.clone(),
         project,
         title: word(&pack["name"]).or_else(|| word(&list["name"])).or_else(|| word(&told["name"])).unwrap_or_default(),
         upload: word(&pack["installedFile"]["id"]).or_else(|| word(&told["fileID"])).unwrap_or_default(),
         version: word(&list["version"]).unwrap_or_default(),
-    });
-    let brought = told["modpackOverrides"].as_array().into_iter().flatten().filter_map(|o| o.as_str());
-    Ok(Instance {
-        name: word(&told["name"]).unwrap_or_default(),
-        target: (source, version, loader),
-        icon: word(&told["profileImagePath"]).filter(|_| tree.folder().is_some()).and_then(|p| std::fs::read(p).ok()),
-        pack,
-        more: more(tree, "", folders(brought)),
-        game: String::new(),
-        cards: curse_cards(&told),
+        icon: None,
     })
 }
 
@@ -373,7 +388,8 @@ impl Instance {
             port: None,
             lan: false,
             icon: self.icon.clone(),
-            mods: detect::jars(tree, &format!("{}mods", self.game)),
+            mods: detect::jars(tree, &format!("{}mods", self.game)).len(),
+            files: vec![],
             size: tree.files.iter().filter(|(name, _)| self.place(name).is_some()).map(|(_, size)| size).sum(),
             running: false,
             accepted: false,
@@ -387,18 +403,23 @@ impl Instance {
 
 impl Engine {
     /// Copia de una instancia lo que le sirve a un servidor, y apaga lo que es
-    /// solo para quien juega.
-    pub(crate) async fn take_from(&self, server: &Arc<Server>, tree: Tree, instance: Instance) -> Result<()> {
-        let loaders = self.loaders_of(&server.record())?;
-        let (to, folder) = (server.files(), self.addon_folder(server));
+    /// solo para quien juega. Devuelve lo que se sabe de cada mod.
+    pub(crate) async fn take_from(
+        &self,
+        server: &Arc<Server>,
+        tree: Tree,
+        instance: Instance,
+        place: Place,
+    ) -> Result<Vec<Installed>> {
+        let Place { root: to, mods: folder, loaders } = place;
         let progress = self.progress(server, "Copiando los mods y su configuración");
         let copy = move || -> Result<Vec<Installed>> {
             let place = |name: &str| instance.place(name);
             let total = tree.files.iter().filter(|(name, _)| place(name).is_some()).map(|(_, size)| size).sum();
             files::check_room(&to, total)?;
-            tree.copy(&to, &place, &crate::setup::adding(|done| progress(done, Some(total))))?;
+            tree.copy(&to, &place, &adding(|done| progress(done, Some(total))))?;
             // El Minecraft original no lleva mods, y entonces ya está.
-            let Ok(folder) = folder else { return Ok(vec![]) };
+            let Some(folder) = folder else { return Ok(vec![]) };
             let mut records: Vec<Installed> = instance.cards.into_values().map(|c| c.record).collect();
             let known: HashSet<String> = records.iter().filter(|r| r.for_players).map(|r| r.file.clone()).collect();
             let all = addons::list(&folder, &[], &[]);
@@ -411,8 +432,7 @@ impl Engine {
             }
             Ok(records)
         };
-        let records = tokio::task::spawn_blocking(copy).await?.context("No se pudieron copiar los mods")?;
-        server.edit(|r| r.addons = records)
+        tokio::task::spawn_blocking(copy).await?.context("No se pudieron copiar los mods")
     }
 
     /// Las instancias con mods que ya hay en los launchers de este PC.
@@ -443,13 +463,61 @@ pub(crate) fn known(homes: &[PathBuf]) -> HashMap<String, Installed> {
     for dir in homes.iter().flat_map(|home| each(home)) {
         let raw = std::fs::read(dir.join(CURSE)).ok();
         let cards = raw.and_then(|raw| Some(curse_cards(&serde_json::from_slice(&raw).ok()?))).unwrap_or_default();
-        let index = ["minecraft", ".minecraft"].map(|game| dir.join(game).join("mods").join(".index"));
+        let index = GAMES.map(|game| dir.join(game).join("mods").join(".index"));
         let files = index.iter().filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten();
         let more = files.filter_map(|e| prism_card(&std::fs::read_to_string(e.path()).ok()?));
         let all = cards.into_iter().chain(more).map(|(_, card)| card);
         out.extend(all.filter(|c| !c.sha1.is_empty()).map(|c| (c.sha1.to_lowercase(), c.record)));
     }
     out
+}
+
+/// El modpack de una instancia y dónde tiene los mods, sin mirar nada más.
+fn pack_in(dir: &Path) -> Option<(PackInfo, PathBuf)> {
+    if let Ok(text) = std::fs::read_to_string(dir.join("instance.cfg")) {
+        let game = GAMES.map(|game| dir.join(game)).into_iter().find(|game| game.is_dir())?;
+        return Some((prism_pack(&ini(&text))?, game.join("mods")));
+    }
+    let raw = std::fs::read(dir.join(CURSE)).ok()?;
+    Some((curse_pack(&serde_json::from_slice(&raw).ok()?)?, dir.join("mods")))
+}
+
+/// Con menos mods, dos servidores distintos se parecen por casualidad.
+const ENOUGH: usize = 10;
+
+/// Cómo empieza el nombre de un mod, que no cambia de una versión a otra:
+/// `create-1.20.1-0.5.1.jar` → `create`.
+fn stem(file: &str) -> String {
+    let start = file.split(|c: char| c.is_ascii_digit()).next().unwrap_or(file);
+    start.trim_end_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
+}
+
+/// El modpack con el que se juega en este PC y que lleva esos mismos mods, y
+/// cuáles de ellos son suyos: un servidor suele tener alguno más.
+pub(crate) fn pack_of(homes: &[PathBuf], files: &[String]) -> Option<(PackInfo, BTreeSet<String>)> {
+    if files.len() < ENOUGH {
+        return None;
+    }
+    let look = |dir: PathBuf| {
+        let (pack, mods) = pack_in(&dir)?;
+        let names = std::fs::read_dir(mods).ok()?.flatten().filter_map(|e| e.file_name().into_string().ok());
+        let theirs: HashSet<String> = names.map(|name| addons::bare(&name).to_string()).collect();
+        let shared = files.iter().filter(|f| theirs.contains(*f)).count();
+        Some((shared, pack, theirs))
+    };
+    let all = homes.iter().flat_map(|home| each(home)).filter_map(look);
+    let (shared, mut pack, theirs) = all.max_by_key(|(shared, ..)| *shared)?;
+    if shared * 100 < files.len() * 60 {
+        return None;
+    }
+    // Si un mod está allí en otra versión, el modpack tampoco es la misma, y no
+    // hay forma de saber cuál. Uno que no está lo añadió el usuario.
+    let stems: HashSet<String> = theirs.iter().map(|f| stem(f)).collect();
+    let moved = files.iter().filter(|f| !theirs.contains(*f) && stems.contains(&stem(f))).count();
+    if moved * 50 > files.len() {
+        (pack.version, pack.upload) = Default::default();
+    }
+    Some((pack, files.iter().filter(|f| theirs.contains(*f) || stems.contains(&stem(f))).cloned().collect()))
 }
 
 /// Las carpetas donde guardan sus instancias los launchers de este PC.

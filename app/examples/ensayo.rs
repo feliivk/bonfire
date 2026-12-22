@@ -8,6 +8,8 @@
 //! - `ENSAYO_AMIGO=puerto`: abre también el bonfire de un amigo que nos invitó.
 //! - `ENSAYO_RED=internet`: usa la red de verdad en vez de quedarse en este PC.
 //! - `ENSAYO_LENTO=ms`: lo que tarda cada trozo de una descarga.
+//! - `ENSAYO_PUERTOS=n`: los servidores usan los puertos que siguen a ese, para
+//!   que dos ensayos a la vez no se peleen por el mismo.
 //! - `ENSAYO_PC=1`: deja en `pc` un servidor como los que se montan a mano y la
 //!   instancia de otro launcher.
 //!
@@ -16,7 +18,7 @@
 //! - `codigo.txt`: el código del amigo, cuando se usa la red de verdad.
 //! - `elegir.txt`: la ruta que se «elige» la próxima vez que se pida una.
 //! - `rotos`: mientras exista, las descargas llegan dañadas.
-//! - `bluemap`: ese plugin ya salió para la 26.4.
+//! - `bluemap`: ese plugin ya salió para la 26.4, y el modpack sacó otra versión.
 //! - `navegador.txt`: la última página que se abriría en el navegador.
 //! - `pc`: donde se buscan servidores e instancias que ya se tuvieran.
 //! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack o un mod.
@@ -68,7 +70,8 @@ fn places() -> Places {
 /// Lo que el navegador del usuario bajaría de una página.
 fn arrive(name: &str) {
     let body = match name {
-        "server-pack.zip" => origen::pc::server_pack(),
+        "server-pack.zip" => origen::pc::server_pack("1.0"),
+        "Cursed Walking v3.4 Server Pack.zip" => origen::pc::server_pack("2.0"),
         "modpack.zip" => origen::pc::client_pack(),
         mod_ => {
             let (slug, version) = mod_.trim_end_matches(".jar").rsplit_once('-').unwrap();
@@ -127,6 +130,9 @@ fn main() {
         Some(bonfire::Rehearsal {
             browser_args: std::env::var("ENSAYO_NAVEGADOR").unwrap_or_default(),
             started: |me| {
+                if let Some(first) = number("ENSAYO_PUERTOS") {
+                    tokio::spawn(own_ports(me.clone(), first as u16));
+                }
                 if number("ENSAYO_AMIGO").is_some() {
                     tokio::spawn(friend(me));
                 }
@@ -136,6 +142,18 @@ fn main() {
             again: vec![std::env::args().nth(1).unwrap()],
         }),
     )
+}
+
+/// Cambia el puerto de cada servidor nada más crearse.
+async fn own_ports(me: Engine, first: u16) {
+    loop {
+        for (at, server) in me.snapshot().servers.iter().enumerate() {
+            if server.record.port < first {
+                let _ = me.edit(&server.id, |r| r.port = first + at as u16);
+            }
+        }
+        sleep(Duration::from_millis(20)).await;
+    }
 }
 
 async fn friend(me: Engine) {

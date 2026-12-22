@@ -1,12 +1,17 @@
-// Montar modpacks: los de Modrinth aquí mismo, y los de CurseForge con lo que
-// baja el navegador o con la instancia de otro launcher.
+// Montar modpacks y pasarlos a otra versión: los de Modrinth aquí mismo, y los
+// de CurseForge con lo que baja el navegador o con la instancia de otro launcher.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { apagado, apagar, bajar, encender, navegador } from '../pasos.mjs';
+import { anchos } from '../revisa.mjs';
 
 const hits = `[...document.querySelectorAll('button.hit strong')].map(e => e.innerText).join()`;
+const dialog = `document.querySelector('.dialog')?.innerText`;
 const names = `[...document.querySelectorAll('.mods tbody tr')].map(r => r.querySelector('strong').innerText + (r.dataset.off === undefined ? '' : ' (no)')).join()`;
 
 await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
+  const look = anchos(p, ok);
   await p.resize(1180, 740);
   await p.click('Crear servidor');
   await p.click('Modpack');
@@ -35,9 +40,47 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await apagar(p);
   await p.click('Ajustes');
   await p.click('General');
-  await p.text('Las versiones las elige su autor');
+  await p.text('Para pasar a otra versión');
   await p.wait(300);
   await p.shot('54-ajustes-de-modpack');
+
+  // Cuando su autor saca otra versión, se pasa a ella y se puede volver.
+  await p.click('Mods');
+  await p.click('Cambiar de versión');
+  await p.until(`document.querySelector('#version-modpack')?.value`, 'las publicadas');
+  ok(await p.js(`document.querySelector('.dialog .btn-main').disabled`), 'la que ya tiene no se elige');
+  await p.key('Escape', 'Escape', 27);
+  writeFileSync(join(p.dir, 'bluemap'), '');
+  await p.wait(200);
+  await p.click('Cambiar de versión');
+  await p.until(`document.querySelectorAll('#version-modpack option').length === 2`, 'dos versiones');
+  await p.wait(300);
+  await p.shot('52a-otra-version');
+  await look('otra-version', [320]);
+  await p.click('Elegir');
+  await p.text('¿Pasar a la 3.2?');
+  await p.wait(300);
+  await p.shot('52b-pasar-a-otra');
+  await p.click('css:.dialog .row-end .btn-main');
+  await p.text('Ya tiene la 3.2');
+  await p.js(`document.querySelectorAll('.dialog details').forEach(d => d.open = true)`);
+  await p.wait(300);
+  await p.shot('52c-que-cambio');
+  ok((await p.js(dialog)).includes('1 actualizado, 1 nuevo y 1 menos'), 'cuenta qué cambió: ' + await p.js(dialog));
+  await p.click('Entendido');
+  await p.text('Antes tenía la 3.1');
+  await p.wait(300);
+  await p.shot('52d-se-puede-volver');
+  ok(await p.js(names) === 'Just Enough Items (JEI),Lithium', 'los mods de la nueva: ' + await p.js(names));
+  await encender(p);
+  await apagar(p);
+  await p.click('Volver');
+  await p.text('¿Volver a la 3.1?');
+  await p.wait(300);
+  await p.shot('52e-volver');
+  await p.click('css:.dialog .btn-main');
+  await p.until(`${names} === 'Create,Lithium'`, 'los de antes');
+  ok(!(await p.js(`document.body.innerText.includes('Antes tenía')`)), 'solo se vuelve una vez');
 
   // En CurseForge se busca con el navegador.
   await p.click('Crear servidor');
@@ -101,4 +144,39 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.click('Cerrar');
   await encender(p);
   await apagar(p);
+
+  // Sale otra versión: se baja su paquete y el servidor pasa a ella. Entonces la
+  // instancia con la que se juega se queda atrás, y se dice.
+  await p.click('Cambiar de versión');
+  await p.text('La de ahora');
+  bajar(p, 'Cursed Walking v3.4 Server Pack.zip');
+  await p.until(`[...document.querySelectorAll('.dialog .hit strong')].some(e => e.innerText === 'v3.4')`, 'la nueva');
+  await p.wait(300);
+  await p.shot('59c-de-descargas');
+  await look('de-descargas', [320]);
+  await p.click('v3.4');
+  await p.text('¿Pasar a la v3.4?');
+  await look('pasar-a-otra', [320]);
+  await p.click('css:.dialog .row-end .btn-main');
+  await p.text('Ya tiene la v3.4');
+  await p.wait(300);
+  await p.shot('59d-que-cambio');
+  await p.click('Entendido');
+  await p.text('Juegas con otra versión');
+  await p.wait(300);
+  await p.shot('59e-otra-version', { full: true });
+  await look('con-modpack', [320, 768]);
+
+  // Quien prefiera cuidar los mods uno a uno, deja el modpack.
+  await p.click('Ajustes');
+  await p.click('General');
+  await p.click('Dejar de seguirlo');
+  await p.text('¿Dejar de seguir el modpack?');
+  await p.wait(300);
+  await p.shot('59f-dejar-el-modpack');
+  await p.click('css:.dialog .btn-main');
+  await p.text('Usa Forge 1.20.1');
+  await p.click('Mods');
+  await p.text('Buscar versiones nuevas');
+  ok(!(await p.js(`document.body.innerText.includes('Cambiar de versión')`)), 'ya no sigue a ninguno');
 });

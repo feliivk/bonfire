@@ -12,7 +12,7 @@ use crate::prefs::Prefs;
 use crate::profile::{Facts, Kind, Profile, Source, builtin};
 use crate::server::{Access, Event, Job, Launched, Phase, Player, Record, Server, State, Usage, Who};
 use crate::sources::{Endpoints, Release, Sources};
-use crate::{detect, launchers, shortcut};
+use crate::{detect, launchers, renew, shortcut};
 use anyhow::{Context, Result, anyhow, ensure};
 use chrono::NaiveDateTime;
 use std::collections::{BTreeMap, HashMap};
@@ -190,6 +190,9 @@ impl Engine {
             let id = entry.file_name().to_string_lossy().into_owned();
             match Server::load(id.clone(), entry.path(), &dirs) {
                 Ok(s) if games.iter().any(|g| g.id == s.record().game) => {
+                    if let Err(e) = renew::recover(&s) {
+                        warnings.push(format!("El modpack de «{}» quedó a medio cambiar: {e:#}", s.record().name));
+                    }
                     servers.insert(id, Arc::new(s));
                 }
                 Ok(s) => warnings.push(format!("Falta el perfil del juego de «{}».", s.record().name)),
@@ -228,6 +231,7 @@ impl Engine {
             let (one, same) = (engine.clone(), server.clone());
             tokio::task::spawn_blocking(move || {
                 one.refresh_addons(&same);
+                one.follow_pack(&same);
                 one.changed(&same);
             });
             if !server.record().friends.is_empty() {

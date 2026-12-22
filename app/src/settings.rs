@@ -3,14 +3,16 @@
 
 use crate::advanced::{Launch, Properties};
 use crate::instance::{Ask, ask};
-use crate::ui::{Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, attempt, check, go, icon, reveal, tell};
+use crate::ui::{
+    Confirm, Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, attempt, check, go, icon, reveal, tell,
+};
 use crate::{engine, words};
 use chrono::{Local, Timelike};
 use dioxus::prelude::*;
 use motor::profile::{Input, Setting as Rule, Value};
 use motor::schedule::Schedule;
 use motor::version::Version;
-use motor::{Phase, ServerView};
+use motor::{PackInfo, Phase, ServerView};
 use std::net::UdpSocket;
 
 const GENERAL: &str = "general";
@@ -243,15 +245,7 @@ fn General(view: ServerView) -> Element {
 fn Update(view: ServerView) -> Element {
     let record = &view.record;
     if let Some(pack) = &record.pack {
-        return rsx! {
-            Setting {
-                label: "Modpack",
-                help: "{words::pack(&pack.title, &pack.version)}, en {words::flavour(record)}. Las versiones las elige su autor: para pasar a otra, crea un servidor nuevo con ella.",
-                if let Some(page) = pack.provider.pack_page(&pack.slug) {
-                    a { class: "btn", href: "{page}", Icon { svg: icon::LINK } "Ver su página" }
-                }
-            }
-        };
+        return rsx! { Pack { id: view.id.clone(), about: words::flavour(record), pack: pack.clone(), locked: view.phase.alive() } };
     }
     if engine().game(&record.game).and_then(|g| g.kind(&record.kind)).is_ok_and(|k| k.hidden) {
         return rsx! {
@@ -261,6 +255,35 @@ fn Update(view: ServerView) -> Element {
         };
     }
     rsx! { Releases { view } }
+}
+
+/// Qué modpack sigue, y dejar de seguirlo.
+#[component]
+fn Pack(id: String, pack: PackInfo, about: String, locked: bool) -> Element {
+    let mut asking = use_signal(|| false);
+    rsx! {
+        Setting { label: "Modpack", help: "{words::pack(&pack.title, &pack.version)}, en {about}. Para pasar a otra versión, entra en Mods.",
+            div { class: "row row-end",
+                if let Some(page) = pack.provider.pack_page(&pack.slug) {
+                    a { class: "btn", href: "{page}", Icon { svg: icon::LINK } "Ver su página" }
+                }
+                button { r#type: "button", class: "btn", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(true), "Dejar de seguirlo" }
+            }
+        }
+        if asking() {
+            Confirm {
+                title: "¿Dejar de seguir el modpack?",
+                text: "Los mods se quedan como están y pasas a cuidarlos tú, uno a uno. Ya no podrás cambiarlos todos a la vez por los de otra versión.",
+                action: "Dejar de seguirlo",
+                onaccept: move |()| {
+                    if check(engine().leave_pack(&id)).is_some() {
+                        asking.set(false);
+                    }
+                },
+                onclose: move |()| asking.set(false),
+            }
+        }
+    }
 }
 
 #[component]

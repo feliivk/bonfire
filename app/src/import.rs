@@ -194,10 +194,10 @@ fn Finds(draft: Draft, list: Vec<Found>, onpick: EventHandler<Found>) -> Element
 #[component]
 fn Find(draft: Draft, found: Found, place: String, onpick: EventHandler<Found>) -> Element {
     let (src, what, size, running) = (picture(&found), about(draft.game, &found), found.size, found.running);
-    let name = found.name.clone();
+    let (name, pixels) = (found.name.clone(), found.icon.as_deref().is_some_and(pics::tiny));
     rsx! {
         button { r#type: "button", class: "hit", onclick: move |_| onpick.call(found.clone()),
-            Pic { src, pixels: true, svg: icon::FOLDER }
+            Pic { src, pixels, svg: icon::FOLDER }
             span { class: "hit-text",
                 strong { "{name}" }
                 span { class: "hit-about", "{what}" }
@@ -256,7 +256,7 @@ pub fn Review(draft: Draft, found: Found, onchange: EventHandler<Found>, onback:
             },
             div { class: "form",
                 div { class: "stack",
-                    Picked { src: picture(&found), pixels: true, title: found.name.clone(), about: "{found.path.display()}",
+                    Picked { src: picture(&found), pixels: found.icon.as_deref().is_some_and(pics::tiny), title: found.name.clone(), about: "{found.path.display()}",
                         button { r#type: "button", class: "btn btn-s", onclick: move |_| onback.call(()), "Elegir otro" }
                     }
                     p { class: "small muted",

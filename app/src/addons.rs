@@ -2,6 +2,7 @@
 //! otros nuevos y los que llegan a Descargas.
 
 use crate::import::EVERY;
+use crate::renew::{Follow, Next, Versions};
 use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, use_finding};
 use crate::ui::{Dialog, Icon, Notice, Pic, Segments, Wait, attempt, browse, check, go, icon, say};
 use crate::{engine, pick, pics, words};
@@ -157,6 +158,7 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
     let renewing = use_signal(|| false);
     let naming = use_signal(|| false);
     let mut renewed = use_signal(|| None::<Vec<String>>);
+    let mut whole = use_signal(|| None::<Next>);
     if view.addons.is_empty() {
         return rsx! {
             div { class: "stack narrow",
@@ -176,13 +178,24 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
     let shared: Vec<&str> = record.addons.iter().filter(|a| a.friends).map(|a| a.title.as_str()).collect();
     let list = sorted(view.addons.to_vec(), order(), &text.read());
     let shown = open().and_then(|file| view.addons.iter().find(|a| a.file == file).cloned());
+    // Un modpack los cambia todos a la vez; un mod solo se añade.
+    let packs = rules.project_type == "mod";
     let from_file = {
-        let id = id.clone();
+        let (id, game) = (id.clone(), record.game.clone());
         move |_| {
-            let id = id.clone();
+            let (id, game) = (id.clone(), game.clone());
             async move {
-                let Some(path) = pick::file("Elige el archivo", "Archivos .jar", &["jar"]).await else { return };
-                attempt(async move { engine().add_addon_file(&id, &path).await }).await;
+                let (label, ends): (_, &[&str]) =
+                    if packs { ("Mods y modpacks", &["jar", "zip", "mrpack"]) } else { ("Archivos .jar", &["jar"]) };
+                let Some(path) = pick::file("Elige el archivo", label, ends).await else { return };
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jar")) {
+                    attempt(async move { engine().add_addon_file(&id, &path).await }).await;
+                    return;
+                }
+                let name = words::file(&path);
+                if let Some(found) = attempt(async move { engine().look(&game, &path).await }).await {
+                    whole.set(Some(Next::file(&found, name)));
+                }
             }
         }
     };
@@ -239,23 +252,24 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
         if pack.is_none() && !shared.is_empty() {
             Notice { text: "Tus amigos también tienen que instalar {words::names(&shared, 4)}. Lo verán en su bonfire." }
         }
+        if let Some(pack) = pack.cloned() {
+            Follow { view: view.clone(), pack }
+        }
         div { class: "stack",
             div { class: "toolbar",
                 SearchField { id: "filtrar", label: "Filtrar los instalados", placeholder: "Filtrar por nombre o autor", value: text }
                 div { class: "row",
-                    if pack.is_none() {
+                    if view.addons.iter().any(|a| !record.of_pack(&a.file)) {
                         button { class: "btn", aria_busy: renewing(), disabled: locked, onclick: renew,
                             if renewing() { "Buscando" Wait {} } else { Icon { svg: icon::RELOAD } "Buscar versiones nuevas" }
                         }
                     }
-                    button { class: "btn", onclick: from_file, Icon { svg: icon::FOLDER } "Desde un archivo" }
+                    button { class: "btn", title: if packs { "Un mod, o un modpack entero" }, onclick: from_file, Icon { svg: icon::FOLDER } "Desde un archivo" }
                 }
             }
             p { class: "small muted", role: "status",
                 if locked {
                     "Para cambiarlos, apaga antes el servidor."
-                } else if let Some(pack) = pack {
-                    "Son los de {words::pack(&pack.title, &pack.version)}. Las versiones las elige el autor del modpack."
                 } else {
                     match renewed().as_deref() {
                         Some([]) => "No hay nada nuevo por ahora.".to_string(),
@@ -293,10 +307,13 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
                 addon: Some(addon.clone()),
                 project: addon.record.as_ref().map(|r| r.project()),
                 locked,
-                fixed: pack.is_some(),
+                fixed: record.of_pack(&addon.file),
                 rules: rules.clone(),
                 onclose: move |_| open.set(None),
             }
+        }
+        if let Some(first) = whole() {
+            Versions { view: view.clone(), first, onclose: move |()| whole.set(None) }
         }
     }
 }

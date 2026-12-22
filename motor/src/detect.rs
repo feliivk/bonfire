@@ -57,6 +57,8 @@ pub struct Found {
     pub lan: bool,
     pub icon: Option<Vec<u8>>,
     pub mods: usize,
+    /// Los nombres de los de un servidor, que dicen de qué modpack salió.
+    pub(crate) files: Vec<String>,
     pub size: u64,
     /// Alguien lo tiene encendido ahora mismo.
     pub running: bool,
@@ -140,7 +142,8 @@ fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
         port: Some(record.port),
         lan: record.lan,
         icon: tree.bytes("icono.png", 4 << 20),
-        mods: jars(tree, &folder),
+        mods: jars(tree, &folder).len(),
+        files: vec![],
         size: weigh(tree, Shape::Export),
         running: record.process.is_some() && in_use(tree, &format!("servidor/{}", record.world)),
         accepted: false,
@@ -155,8 +158,16 @@ fn weigh(tree: &Tree, shape: Shape) -> u64 {
     tree.files.iter().filter(|(name, _)| shape.place(name).is_some()).map(|(_, size)| size).sum()
 }
 
-pub(crate) fn jars(tree: &Tree, folder: &str) -> usize {
-    tree.under(folder).filter(|f| !f.contains('/') && f.ends_with(".jar")).count()
+pub(crate) fn jars(tree: &Tree, folder: &str) -> Vec<String> {
+    tree.under(folder).filter(|f| !f.contains('/') && f.ends_with(".jar")).map(String::from).collect()
+}
+
+impl Found {
+    /// Si en este PC se juega con un modpack que lleva esos mismos mods, es ese.
+    pub(crate) fn recognize(mut self, launchers: &[PathBuf]) -> Found {
+        self.pack = self.pack.or_else(|| Some(launchers::pack_of(launchers, &self.files)?.0));
+        self
+    }
 }
 
 /// Mientras un servidor corre, Minecraft tiene bloqueado ese archivo.
@@ -207,7 +218,8 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
     let version = program.version.clone().or_else(|| level.as_ref()?.version.clone());
     let version = version.filter(|v| Version::parse(v).is_some()).unwrap_or_default();
 
-    let modded = jars(tree, "mods") > 0;
+    let files = jars(tree, "mods");
+    let modded = !files.is_empty();
     let source = program.source.unwrap_or(Source::Own);
     if source == Source::Own && program.start.is_none() {
         program.start = Some(used).filter(|s| mounted(tree, "", s));
@@ -254,7 +266,8 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
         port: line_of("server-port").and_then(|p| p.parse().ok()),
         lan: tree.has("server.properties") && line_of("server-ip").is_none_or(|ip| ip.is_empty() || ip == "0.0.0.0"),
         icon: tree.bytes("server-icon.png", 1 << 20),
-        mods: if modded { jars(tree, "mods") } else { jars(tree, "plugins") },
+        mods: if modded { files.len() } else { jars(tree, "plugins").len() },
+        files,
         size: weigh(tree, shape),
         running: in_use(tree, &world),
         accepted: tree.folder().is_some() && tree.text("eula.txt").is_some_and(|t| accepted(&t)),

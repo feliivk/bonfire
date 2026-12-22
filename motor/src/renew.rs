@@ -1,0 +1,580 @@
+//! Cambiar un modpack de versión sin perder el mundo. Lo nuevo se prepara en
+//! una carpeta aparte y lo que había espera unos días en otra, por si algo sale
+//! mal y hay que volver.
+
+use crate::addons::{self, Addon, Installed};
+use crate::backup::{self, Reason};
+use crate::detect::Found;
+use crate::engine::Engine;
+use crate::files::{self, discard, relocate};
+use crate::launchers;
+use crate::profile::Source;
+use crate::providers::Upload;
+use crate::server::{Before, PackInfo, Record, Server, What};
+use crate::setup::is_world;
+use crate::version::Version;
+use anyhow::{Context, Result, ensure};
+use chrono::{Local, NaiveDateTime};
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Los días que se guarda la versión de antes.
+pub const UNDO_DAYS: i64 = 7;
+/// La carpeta de los mods de un servidor con modpack.
+const MODS: &str = "mods";
+/// Las carpetas que solo escribe el autor del modpack. Se cambian enteras: si se
+/// mezclaran dos versiones, quedarían órdenes para mods que ya no están.
+const WHOLE: [&str; 4] = [MODS, "kubejs", "scripts", "defaultconfigs"];
+/// Algunos servidores se abren con este archivo, y el nuevo se llama igual.
+const PROGRAM: &str = "server.jar";
+const TRAIL: &str = "volver.json";
+
+/// Lo que hace falta para volver atrás, junto a los archivos de entonces.
+#[derive(Serialize, Deserialize)]
+struct Trail {
+    record: Record,
+    /// Los archivos que no había, y que al volver sobran.
+    added: Vec<String>,
+}
+
+/// De dónde sale la otra versión.
+#[derive(Clone, PartialEq, Debug)]
+pub enum PackFrom {
+    /// Una de las publicadas.
+    Upload(Upload),
+    /// Un paquete para servidores, un modpack descargado o la instancia de otro
+    /// launcher.
+    File(PathBuf),
+}
+
+/// Los mods que cambiaron, por su nombre.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct PackChange {
+    /// Vacía si el archivo no lo decía.
+    pub version: String,
+    pub updated: Vec<String>,
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    /// Los añadió el usuario, y siguen ahí.
+    pub kept: Vec<String>,
+    /// Cambió Minecraft, así que los del usuario quedaron apagados.
+    pub waiting: bool,
+}
+
+/// Qué hacer con los mods de antes.
+#[derive(PartialEq, Debug, Default)]
+struct Plan {
+    change: PackChange,
+    /// Los archivos que se llevan a la versión nueva.
+    keep: Vec<String>,
+    /// Los que el usuario tenía apagados.
+    off: Vec<String>,
+    /// Cuántos de los de antes siguen estando.
+    shared: usize,
+}
+
+fn compare(old: &[Addon], new: &[Addon], from_pack: &BTreeSet<String>) -> Plan {
+    let twin = |one: &Addon, all: &[Addon]| all.iter().position(|a| a.file == one.file || a.info.same(&one.info));
+    let mut plan = Plan::default();
+    for one in old {
+        let title = one.title().to_string();
+        let Some(next) = twin(one, new).map(|at| &new[at]) else {
+            if !from_pack.is_empty() && !from_pack.contains(&one.file) {
+                plan.change.kept.push(title);
+                plan.keep.push(one.file.clone());
+            } else if one.enabled {
+                // Si estaba apagado, para el servidor no cambia nada.
+                plan.change.removed.push(title);
+            }
+            continue;
+        };
+        plan.shared += 1;
+        if (&next.file, next.size) != (&one.file, one.size) {
+            plan.change.updated.push(title);
+        }
+        // Los que apagó bonfire los decide otra vez la versión nueva.
+        let ours = one.info.client_only || one.record.as_ref().is_some_and(|r| r.for_players || r.waiting);
+        if next.enabled && !one.enabled && !ours {
+            plan.off.push(next.file.clone());
+        }
+    }
+    let added = new.iter().filter(|a| a.enabled && twin(a, old).is_none());
+    plan.change.added = added.map(|a| a.title().to_string()).collect();
+    plan
+}
+
+/// Las palabras de un texto que parecen una versión: `3.4` o `v3.4b`.
+fn versions(text: &str) -> impl Iterator<Item = &str> {
+    let looks = |word: &&str| {
+        let number = word.trim_start_matches(['v', 'V']);
+        number.starts_with(|c: char| c.is_ascii_digit())
+            && number.contains('.')
+            && number.chars().all(|c| c.is_ascii_alphanumeric() || c == '.')
+    };
+    text.split(|c: char| c.is_whitespace() || "-_+()[]".contains(c)).filter(looks)
+}
+
+/// La versión que dice el nombre de un archivo, que no es la de Minecraft:
+/// `Cursed Walking - 1.20.1 - v3.4 Server Pack.zip`.
+fn version_in(path: &Path, game: &str) -> Option<String> {
+    let name = path.file_stem()?.to_string_lossy().into_owned();
+    versions(&name).find(|v| v.trim_start_matches(['v', 'V']) != game).map(String::from)
+}
+
+/// Cuál de dos versiones de un modpack es más nueva, si sus números lo dicen.
+/// «v3.3» y «3.3 (patch)» cuentan como la misma.
+pub fn pack_order(one: &str, other: &str) -> Option<Ordering> {
+    let numbers = |text: &str| -> Option<Vec<u32>> {
+        let word = versions(text).next()?.trim_start_matches(['v', 'V']);
+        let mut all: Vec<u32> = word.split('.').map(|n| n.parse().ok()).collect::<Option<_>>()?;
+        while all.last() == Some(&0) {
+            all.pop();
+        }
+        Some(all)
+    };
+    if one == other {
+        return Some(Ordering::Equal);
+    }
+    Some(numbers(one)?.cmp(&numbers(other)?))
+}
+
+/// Lo que ya está preparado y este servidor va a usar. No pasan los mundos, ni
+/// los archivos sueltos que ya están: son sus ajustes y sus listas.
+fn useful(fresh: &Path, root: &Path, left: &[String], worlds: &[String]) -> Result<Vec<String>> {
+    let mut files = backup::contents(fresh, left)?;
+    files.retain(|file| {
+        let whole = file.split_once('/').is_some_and(|(folder, _)| WHOLE.contains(&folder));
+        !whole && !worlds.iter().any(|w| is_world(file, w)) && (file.contains('/') || !root.join(file).exists())
+    });
+    Ok(files)
+}
+
+/// Pone lo de `fresh` en `root` y deja en `old` lo que ocupaba su lugar.
+fn exchange(fresh: &Path, root: &Path, old: &Path, files: &[String]) -> Result<()> {
+    for folder in WHOLE.iter().filter(|f| fresh.join(f).is_dir()) {
+        let (here, aside) = (root.join(folder), old.join(folder));
+        match here.exists() {
+            true => relocate(&here, &aside)?,
+            // Vacía dice que no había: al volver, la de ahora se va.
+            false => std::fs::create_dir_all(&aside)?,
+        }
+        relocate(&fresh.join(folder), &here)?;
+    }
+    for file in files {
+        let to = root.join(file);
+        if to.exists() {
+            relocate(&to, &old.join(file))?;
+        }
+        relocate(&fresh.join(file), &to)?;
+    }
+    Ok(())
+}
+
+/// Lo contrario. Si se corta a la mitad, se puede repetir.
+fn put_back(server: &Server, trail: Trail) -> Result<()> {
+    let (old, root) = (server.old(), server.files());
+    for folder in WHOLE.iter().filter(|f| old.join(f).is_dir()) {
+        discard(&root.join(folder))?;
+        relocate(&old.join(folder), &root.join(folder))?;
+    }
+    for file in &trail.added {
+        let _ = std::fs::remove_file(root.join(file));
+    }
+    for file in backup::contents(&old, &[TRAIL.into()])? {
+        relocate(&old.join(&file), &root.join(&file))?;
+    }
+    let was = trail.record;
+    // El nombre, los amigos y los ajustes son los de ahora.
+    server.edit(|r| {
+        (r.kind, r.version, r.loader, r.build) = (was.kind, was.version, was.loader, was.build);
+        (r.pack, r.from_pack, r.loose) = (was.pack, was.from_pack, was.loose);
+        (r.addons, r.strangers) = (was.addons, was.strangers);
+        (r.advanced.start, r.before) = (was.advanced.start, None);
+    })?;
+    // Si no se deja borrar, solo ocupa sitio.
+    let _ = discard(&old);
+    Ok(())
+}
+
+/// Un cambio que no llegó al final se deshace, aunque fuera por un corte de luz.
+pub(crate) fn recover(server: &Server) -> Result<()> {
+    let _ = discard(&server.stage());
+    if server.record().before.is_some() {
+        return Ok(());
+    }
+    match files::read_json(&server.old().join(TRAIL))? {
+        Some(trail) => put_back(server, trail),
+        None => discard(&server.old()),
+    }
+}
+
+impl Found {
+    /// La versión de su modpack, según él mismo o según el nombre del archivo.
+    /// Vacía si no hay forma de saberla.
+    pub fn pack_version(&self) -> String {
+        let told = self.pack.as_ref().map(|p| p.version.clone()).filter(|v| !v.is_empty());
+        told.or_else(|| version_in(&self.path, &self.version)).unwrap_or_default()
+    }
+}
+
+impl Engine {
+    /// Las versiones publicadas de un modpack que ya tiene un servidor.
+    pub async fn pack_versions(&self, pack: &PackInfo) -> Result<Vec<Upload>> {
+        let all = self.shop().pack_uploads(pack.provider, &pack.project).await?;
+        ensure!(!all.is_empty(), "{} ya no tiene ninguna versión publicada.", pack.title);
+        Ok(all)
+    }
+
+    /// Apunta de qué modpack son los mods de un servidor y cuáles trajo él, si
+    /// se puede saber.
+    pub(crate) fn follow_pack(&self, server: &Server) {
+        let record = server.record();
+        let known = record.pack.clone().filter(|pack| !pack.version.is_empty());
+        if record.loose || record.build.is_none() || (known.is_some() && !record.from_pack.is_empty()) {
+            return;
+        }
+        let files: Vec<String> = server.state().addons.iter().map(|a| a.file.clone()).collect();
+        let same = |pack: &PackInfo| record.pack.as_ref().is_none_or(|known| known.is(pack));
+        let found = launchers::pack_of(&self.0.places.launchers, &files).filter(|(pack, _)| same(pack));
+        let (pack, own) = match (found, known) {
+            (Some((_, own)), Some(known)) => (known, own),
+            (Some((pack, own)), None) => (pack, own),
+            (None, Some(known)) => (known, files.into_iter().collect()),
+            (None, None) => return,
+        };
+        let _ = server.edit(|r| (r.pack, r.from_pack) = (Some(pack), own));
+    }
+
+    /// Sus mods se cuidan uno a uno, como si no fueran de un modpack.
+    pub fn leave_pack(&self, id: &str) -> Result<()> {
+        let server = self.server(id)?;
+        let _busy = self.reserve(&server)?;
+        server.edit(|r| {
+            (r.pack, r.before, r.loose) = (None, None, true);
+            r.from_pack.clear();
+        })?;
+        let _ = discard(&server.old());
+        self.changed(&server);
+        Ok(())
+    }
+
+    /// Pone los mods y la configuración de otra versión del modpack. Se quedan
+    /// el mundo, los ajustes y los mods que añadió el usuario.
+    pub async fn change_pack(&self, id: &str, from: PackFrom) -> Result<PackChange> {
+        let server = self.server(id)?;
+        let _busy = self.reserve(&server)?;
+        ensure!(server.state().phase.idle(), "Apaga el servidor antes de cambiar el modpack.");
+        discard(&server.stage())?;
+        let result = match from {
+            PackFrom::File(path) => self.change_to(&server, &path, None).await,
+            PackFrom::Upload(upload) => {
+                let known = server.record().pack.clone().context("Este servidor no sigue a ningún modpack.")?;
+                let next = PackInfo { upload: upload.id, version: upload.name, ..known };
+                let archive = self.fetch_pack(&server, &next).await?;
+                let result = self.change_to(&server, &archive, Some(next)).await;
+                let _ = std::fs::remove_file(archive);
+                result
+            }
+        };
+        let _ = discard(&server.stage());
+        self.refresh_addons(&server);
+        self.changed(&server);
+        result
+    }
+
+    /// Con qué se abrirá, que puede no ser lo de ahora.
+    fn next_program(&self, record: &Record, found: &Found) -> Result<Record> {
+        let mut next = Record { before: None, ..record.clone() };
+        let own = |kind: &str| Ok::<_, anyhow::Error>(self.game(&record.game)?.kind(kind)?.source == Source::Own);
+        // Un paquete para servidores no siempre lo dice, y entonces es el mismo.
+        if own(&found.kind)? || found.version.is_empty() {
+            return Ok(next);
+        }
+        if own(&record.kind)? {
+            ensure!(
+                found.version == record.version,
+                "Esa versión es para Minecraft {}, y este servidor se abre con su propio programa, que es para la {}.",
+                found.version,
+                record.version
+            );
+            return Ok(next);
+        }
+        ensure!(
+            Version::parse(&found.version) >= Version::parse(&record.version),
+            "Esa versión es para Minecraft {}, y volver atrás desde la {} dañaría el mundo.",
+            found.version,
+            record.version
+        );
+        (next.kind, next.version) = (found.kind.clone(), found.version.clone());
+        next.loader = found.loader.clone().or(record.loader.clone().filter(|_| next.kind == record.kind));
+        Ok(next)
+    }
+
+    async fn change_to(&self, server: &Arc<Server>, path: &Path, told: Option<PackInfo>) -> Result<PackChange> {
+        let record = server.record();
+        let opened = self.open_file(server, path).await?;
+        let found = &opened.found;
+        if let (Some(now), Some(other)) = (&record.pack, &found.pack) {
+            ensure!(now.is(other), "Eso es {}, y este servidor lleva {}.", other.title, now.title);
+        }
+        let next = self.next_program(&record, found)?;
+        let pack = match told.or(found.pack.clone()) {
+            Some(pack) if !pack.version.is_empty() => Some(pack),
+            other => {
+                let version = found.pack_version();
+                other.or(record.pack.clone()).map(|pack| PackInfo { upload: String::new(), version, ..pack })
+            }
+        };
+        let icon = record.pack.as_ref().and_then(|p| p.icon.clone());
+        let pack = pack.map(|pack| PackInfo { icon: pack.icon.or(icon), ..pack });
+        let worlds = [record.world.clone(), found.world.clone()];
+
+        // Todo llega antes a su propia carpeta: si falla, aquí no pasó nada.
+        let place = self.place(&next, server.stage())?;
+        let mods = place.mods.clone().filter(|m| m.ends_with(MODS)).context("Ese archivo no es de un servidor con mods.")?;
+        std::fs::create_dir_all(&mods)?;
+        let known = self.unload(server, opened, place, false).await?;
+        let (old, own, records) = (server.state().addons.clone(), record.from_pack.clone(), known.clone());
+        let look = move || {
+            let new = addons::list(&mods, &records, &[]);
+            let plan = compare(&old, &new, &own);
+            (plan, new.into_iter().map(|a| a.file).collect::<BTreeSet<_>>())
+        };
+        let (mut plan, files) = tokio::task::spawn_blocking(look).await?;
+        ensure!(!files.is_empty(), "Ese archivo no lleva mods.");
+        let (shared, lost) = (plan.shared, plan.change.removed.len());
+        ensure!(
+            lost <= shared * 2,
+            "Parece otro modpack: solo trae {shared} de los {} mods que usa este servidor.",
+            shared + lost
+        );
+        let moved = next.version != record.version;
+        plan.change.version = pack.as_ref().map(|p| p.version.clone()).unwrap_or_default();
+        plan.change.waiting = moved && !plan.keep.is_empty();
+
+        let copy = match server.files().join(&record.world).exists() {
+            true => Some(self.make_backup(server, Reason::Safety, None).await?),
+            false => None,
+        };
+        // La versión de antes de la de ahora ya no hace falta.
+        discard(&server.old())?;
+        server.edit(|r| r.before = None)?;
+        if let Err(e) = self.put_in(server, &next, &plan, &worlds).await {
+            recover(server).context("No se pudo cambiar el modpack ni volver atrás. Cierra bonfire y ábrelo otra vez.")?;
+            return Err(e.context("No se pudo cambiar el modpack. Todo quedó como estaba."));
+        }
+
+        server.edit(|r| {
+            let mut mine: Vec<Installed> = r.addons.iter().filter(|a| plan.keep.contains(&a.file)).cloned().collect();
+            mine.iter_mut().filter(|_| moved).for_each(|a| a.waiting = true);
+            r.addons = known.into_iter().chain(mine).collect();
+            r.strangers.retain(|file| plan.keep.contains(file));
+            (r.pack, r.from_pack, r.loose) = (pack.clone(), files, false);
+            let version = record.pack.as_ref().map(|p| p.version.clone()).unwrap_or_default();
+            r.before = Some(Before { at: Local::now().naive_local(), version, copy });
+        })?;
+        if let Some(PackInfo { title, version, .. }) = pack {
+            server.event(What::PackChanged { title, version });
+        }
+        self.name_addons(server).await;
+        Ok(plan.change)
+    }
+
+    /// Lo que ya está preparado pasa a ser lo que usa el servidor.
+    async fn put_in(&self, server: &Arc<Server>, next: &Record, plan: &Plan, worlds: &[String]) -> Result<()> {
+        let record = server.record();
+        let (root, old, fresh) = (server.files(), server.old(), server.stage());
+        let files = useful(&fresh, &root, &self.game(&record.game)?.backup.exclude, worlds)?;
+        let added = files.iter().filter(|file| !root.join(file).exists()).cloned().collect();
+        files::save_json(&old.join(TRAIL), &Trail { record: Record::clone(&record), added })?;
+
+        let label = record.build.as_ref().map(|b| b.label.clone());
+        let same_loader = next.loader.is_none() || next.loader == record.loader || next.loader == label;
+        let moved = next.version != record.version;
+        if moved || next.kind != record.kind || !same_loader {
+            if root.join(PROGRAM).exists() {
+                std::fs::copy(root.join(PROGRAM), old.join(PROGRAM))?;
+            }
+            server.edit(|r| {
+                (r.kind, r.loader) = (next.kind.clone(), next.loader.clone());
+                // Lo que abría la versión anterior puede no existir ya.
+                r.advanced.start = None;
+            })?;
+            self.install(server, &next.version, next.loader.as_deref()).await?;
+        }
+        let _working = self.work(server, "Cambiando los mods");
+        let (keep, off) = (plan.keep.clone(), plan.off.clone());
+        let swap = move || {
+            exchange(&fresh, &root, &old, &files)?;
+            let (here, before) = (root.join(MODS), old.join(MODS));
+            for file in keep {
+                let from = addons::find(&before, &file)?;
+                std::fs::copy(&from, here.join(from.file_name().unwrap_or_default()))?;
+                // Están hechos para el Minecraft de antes.
+                if moved {
+                    addons::enable(&here, &file, false)?;
+                }
+            }
+            off.iter().try_for_each(|file| addons::enable(&here, file, false))
+        };
+        tokio::task::spawn_blocking(swap).await?
+    }
+
+    /// Vuelve a la versión del modpack que había antes, con el mundo de entonces.
+    /// Lo de ahora queda en una copia.
+    pub async fn undo_pack(&self, id: &str) -> Result<()> {
+        const GONE: &str = "La versión de antes ya no se guarda.";
+        let server = self.server(id)?;
+        let _busy = self.reserve(&server)?;
+        ensure!(server.state().phase.idle(), "Apaga el servidor antes de cambiar el modpack.");
+        let before = server.record().before.clone().context(GONE)?;
+        let trail: Trail = files::read_json(&server.old().join(TRAIL))?.context(GONE)?;
+        if let Some(copy) = &before.copy {
+            let kept = self.0.dirs.backups(id).join(copy).exists();
+            ensure!(kept, "Falta la copia del mundo de entonces, y con el de ahora esa versión podría dañarlo.");
+            self.bring_back(&server, copy).await?;
+        }
+        let pack = trail.record.pack.clone();
+        {
+            let _working = self.work(&server, "Volviendo a la versión de antes");
+            let one = server.clone();
+            tokio::task::spawn_blocking(move || put_back(&one, trail)).await??;
+        }
+        if let Some(PackInfo { title, version, .. }) = pack {
+            server.event(What::PackChanged { title, version });
+        }
+        self.refresh_addons(&server);
+        self.changed(&server);
+        Ok(())
+    }
+
+    pub(crate) fn forget_old_pack(&self, server: &Server, now: NaiveDateTime) {
+        let due = server.record().before.as_ref().is_some_and(|b| (now - b.at).num_days() >= UNDO_DAYS);
+        if due && let Ok(_busy) = server.busy.try_lock() {
+            let _ = server.edit(|r| r.before = None);
+            let _ = discard(&server.old());
+            self.touch();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jar::JarInfo;
+    use crate::tree::tests::{put, temp};
+
+    fn addon(file: &str, id: &str, enabled: bool) -> Addon {
+        let info = JarInfo { ids: vec![id.into()], name: Some(id.to_uppercase()), ..JarInfo::default() };
+        Addon { file: file.into(), enabled, size: 1, changed: None, record: None, info: info.into() }
+    }
+
+    #[test]
+    fn compara_dos_versiones_del_modpack() {
+        let old = [
+            addon("a-1.jar", "a", true),
+            addon("b-1.jar", "b", false),
+            addon("c-1.jar", "c", true),
+            addon("mio.jar", "mio", true),
+            addon("e.jar", "e", true),
+        ];
+        let new = [
+            addon("a-2.jar", "a", true),
+            addon("b-1.jar", "b", true),
+            addon("d-1.jar", "d", true),
+            addon("e.jar", "e", true),
+            addon("solo-pc.jar", "f", false),
+        ];
+        // Uno que ya estaba apagado y no vuelve no le importa a nadie.
+        let old = [&old[..], &[addon("g.jar", "g", false)]].concat();
+        let from_pack = old.iter().map(|a| a.file.clone()).filter(|f| f != "mio.jar").collect();
+        let plan = compare(&old, &new, &from_pack);
+        let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(plan.change.updated, names(&["A"]));
+        assert_eq!(plan.change.added, names(&["D"]), "lo que queda apagado no se cuenta");
+        assert_eq!(plan.change.removed, names(&["C"]));
+        assert_eq!((plan.change.kept, plan.keep), (names(&["MIO"]), names(&["mio.jar"])));
+        assert_eq!((plan.off, plan.shared), (names(&["b-1.jar"]), 3), "lo que apagó el usuario sigue apagado");
+        // Si no se sabe cuáles trajo el modpack, ninguno se queda a medias.
+        assert_eq!(compare(&old, &new, &BTreeSet::new()).change.removed, names(&["C", "MIO"]));
+    }
+
+    #[test]
+    fn sabe_cual_de_dos_versiones_es_mas_nueva() {
+        assert_eq!(pack_order("v3.3 (patch)", "3.3"), Some(Ordering::Equal));
+        assert_eq!(pack_order("v3.10", "v3.4"), Some(Ordering::Greater));
+        assert_eq!(pack_order("Cursed Walking 3.3", "3.3.1"), Some(Ordering::Less));
+        assert_eq!(pack_order("Navidad", "Navidad"), Some(Ordering::Equal));
+        assert_eq!((pack_order("Navidad", "3.1"), pack_order("", "3.1")), (None, None));
+    }
+
+    #[test]
+    fn saca_la_version_del_nombre_del_archivo() {
+        let read = |name: &str| version_in(Path::new(name), "1.20.1");
+        assert_eq!(read("Cursed Walking - 1.20.1 - v3.4 Server Pack.zip").as_deref(), Some("v3.4"));
+        assert_eq!(read("cursed-walking-server-pack.zip"), None);
+        assert_eq!(read("ServerFiles-2.10.zip").as_deref(), Some("2.10"));
+        assert_eq!(read("Mi pack 1.20.1.mrpack"), None);
+        assert_eq!(read("Better_MC_[FORGE]_v33.5b.zip").as_deref(), Some("v33.5b"));
+    }
+
+    #[test]
+    fn cambia_los_archivos_y_sabe_volver() {
+        let dir = temp("cambio");
+        let (fresh, root, old) = (dir.join("nuevo"), dir.join("servidor"), dir.join("anterior"));
+        for (file, text) in [
+            ("mods/a-1.jar", "a1"),
+            ("mods/viejo.jar", "v"),
+            ("config/a.toml", "de antes"),
+            ("config/mio.toml", "mío"),
+            ("kubejs/viejo.js", "x"),
+            ("server.properties", "motd=Hola"),
+            ("mundo/level.dat", "mundo"),
+        ] {
+            put(&root, file, text);
+        }
+        for (file, text) in [
+            ("mods/a-2.jar", "a2"),
+            ("config/a.toml", "de ahora"),
+            ("config/nuevo.toml", "n"),
+            ("kubejs/nuevo.js", "y"),
+            ("scripts/s.zs", "z"),
+            ("server.properties", "motd=Del autor"),
+            ("leeme.txt", "hola"),
+            ("world/datapacks/a.zip", "otro mundo"),
+            ("mundo/level.dat", "no"),
+        ] {
+            put(&fresh, file, text);
+        }
+        let photo = |dir: &Path| {
+            let files = backup::contents(dir, &[]).unwrap();
+            files.into_iter().map(|f| (f.clone(), std::fs::read_to_string(dir.join(f)).unwrap())).collect::<Vec<_>>()
+        };
+        let before = photo(&root);
+        let files = useful(&fresh, &root, &["mods/*.jar".into()], &["mundo".into(), "world".into()]).unwrap();
+        assert_eq!(files, ["config/a.toml", "config/nuevo.toml", "leeme.txt"]);
+        let added: Vec<String> = files.iter().filter(|f| !root.join(f).exists()).cloned().collect();
+        exchange(&fresh, &root, &old, &files).unwrap();
+        let now = photo(&root);
+        let has = |file: &str, text: &str| now.contains(&(file.to_string(), text.to_string()));
+        assert!(has("mods/a-2.jar", "a2") && !root.join("mods/viejo.jar").exists());
+        assert!(has("config/a.toml", "de ahora") && has("config/mio.toml", "mío") && has("kubejs/nuevo.js", "y"));
+        assert!(!root.join("kubejs/viejo.js").exists(), "los scripts de dos versiones no se mezclan");
+        assert!(has("server.properties", "motd=Hola") && has("mundo/level.dat", "mundo") && !root.join("world").exists());
+
+        let record = Record::new("Zombis".into(), "minecraft", "forge", "1.20.1");
+        Server::save_new(&dir, &record).unwrap();
+        let dirs = files::Dirs { root: dir.clone() };
+        let server = Server::load("zombis".into(), dir.clone(), &dirs).unwrap();
+        files::save_json(&old.join(TRAIL), &Trail { record, added }).unwrap();
+        recover(&server).unwrap();
+        let mut after = photo(&root);
+        after.retain(|(file, _)| !file.starts_with("scripts/"));
+        assert_eq!(after, before, "volver deja todo como estaba");
+        assert!(!old.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

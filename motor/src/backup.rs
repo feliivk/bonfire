@@ -1,7 +1,7 @@
 //! Copias de seguridad: un zip por copia, con la fecha en el nombre.
 
 use anyhow::{Context, Result, bail, ensure};
-use chrono::NaiveDateTime;
+use chrono::{NaiveDateTime, TimeDelta};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
@@ -165,6 +165,7 @@ pub(crate) fn weigh(root: &Path, files: &[String]) -> u64 {
     files.iter().filter_map(|f| root.join(f).metadata().ok()).map(|m| m.len()).sum()
 }
 
+/// Devuelve el nombre del archivo.
 pub fn create(
     root: &Path,
     dest: &Path,
@@ -173,12 +174,14 @@ pub fn create(
     reason: Reason,
     version: &str,
     progress: &dyn Fn(u64, u64),
-) -> Result<()> {
+) -> Result<String> {
     let files = contents(root, exclude)?;
     ensure!(!files.is_empty(), "Todavía no hay nada que copiar. Enciende el servidor al menos una vez.");
     let total = weigh(root, &files);
     std::fs::create_dir_all(dest)?;
-    let name = format!("{}_{}_{version}.zip", now.format(DATE), reason.word());
+    // Dos copias en el mismo segundo no se pisan.
+    let named = |late| format!("{}_{}_{version}.zip", (now + TimeDelta::seconds(late)).format(DATE), reason.word());
+    let name = (0..).map(named).find(|name| !dest.join(name).exists()).unwrap_or_default();
     let fill = |zip: &mut Zip| {
         let mut done = 0;
         for file in &files {
@@ -187,7 +190,8 @@ pub fn create(
         }
         Ok(())
     };
-    Zip::write(&dest.join(name), fill).context("No se pudo hacer la copia. ¿Queda espacio en el disco?")
+    Zip::write(&dest.join(&name), fill).context("No se pudo hacer la copia. ¿Queda espacio en el disco?")?;
+    Ok(name)
 }
 
 /// Cambia el contenido del servidor por el de la copia. Lo que las copias no

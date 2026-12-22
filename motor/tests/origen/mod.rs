@@ -148,8 +148,9 @@ const PAPER: [(&str, &str); 6] =
 /// Los Minecraft que ofrece Mojang y el Java que pide cada uno.
 const MOJANG: [(&str, u32); 5] = [("26.4.1", 25), ("26.4", 25), ("26.3", 25), ("1.21.1", 21), ("1.20.1", 17)];
 
-const INSTALLERS: [&str; 3] = [
+const INSTALLERS: [&str; 4] = [
     "/net/minecraftforge/forge/1.20.1-47.4.0/forge-1.20.1-47.4.0-installer.jar",
+    "/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar",
     "/net/minecraftforge/forge/26.3-65.0.1/forge-26.3-65.0.1-installer.jar",
     "/releases/net/neoforged/neoforge/21.1.200/neoforge-21.1.200-installer.jar",
 ];

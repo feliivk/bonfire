@@ -146,7 +146,7 @@ fn message(server: &ServerView, code: &str) -> String {
     let record = &server.record;
     let game = engine().game(&record.game).map_or("", |g| &g.name);
     let what = match &record.pack {
-        Some(pack) => format!("{} {}, para {game} {}", pack.title, pack.version, record.version),
+        Some(pack) => format!("{}, para {game} {}", words::pack(&pack.title, &pack.version), record.version),
         None => format!("{game} {}", record.version),
     };
     format!(

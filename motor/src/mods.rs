@@ -218,15 +218,18 @@ impl Engine {
         Ok(())
     }
 
-    /// Busca versiones nuevas de todo lo añadido. Devuelve lo que cambió.
+    /// Busca versiones nuevas de todo lo que no trajo el modpack. Devuelve lo que
+    /// cambió.
     pub async fn update_addons(&self, id: &str) -> Result<Vec<String>> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
         ensure!(!server.state().phase.alive(), IN_USE);
-        ensure!(server.record().pack.is_none(), "Los mods de un modpack los elige su autor: cambian con el modpack.");
+        let record = server.record();
+        let own: Vec<&Installed> = record.addons.iter().filter(|a| !record.of_pack(&a.file)).collect();
+        ensure!(record.pack.is_none() || !own.is_empty(), "Los mods de un modpack los elige su autor: cambian con el modpack.");
         let mut fresh = vec![];
         let mut result = Ok(());
-        for old in &server.record().addons {
+        for old in own {
             match self.renew(&server, old).await {
                 Ok(Some(true)) => fresh.push(old.title.clone()),
                 Ok(_) => {}

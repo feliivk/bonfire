@@ -91,12 +91,12 @@ fn Outside() -> Element {
 }
 
 /// Para qué Minecraft es. Si vale para varios, se usa el más nuevo.
-fn plays_on(upload: &Upload) -> Option<&String> {
+pub fn plays_on(upload: &Upload) -> Option<&String> {
     upload.games.iter().max_by_key(|v| Version::parse(v))
 }
 
 /// Lo que se ve en la lista de versiones: «4.2.0, para la 1.20.1».
-fn upload_label(upload: &Upload) -> String {
+pub fn upload_label(upload: &Upload) -> String {
     let game = plays_on(upload).map(|g| format!(", para la {g}")).unwrap_or_default();
     let testing = if upload.testing { " (de prueba)" } else { "" };
     format!("{}{game}{testing}", upload.name)

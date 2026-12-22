@@ -40,6 +40,16 @@ pub struct Record {
     pub loader: Option<String>,
     #[serde(default)]
     pub pack: Option<PackInfo>,
+    /// Los mods que trajo el modpack. Los demás los añadió el usuario, y se
+    /// quedan aunque el modpack cambie de versión.
+    #[serde(default)]
+    pub from_pack: BTreeSet<String>,
+    /// El usuario prefiere cuidar los mods uno a uno, sean del modpack que sean.
+    #[serde(default)]
+    pub loose: bool,
+    /// Cómo estaba antes de cambiar el modpack de versión.
+    #[serde(default)]
+    pub before: Option<Before>,
     /// Vacío hasta que termina la instalación.
     pub build: Option<BuildInfo>,
     /// Lo que falta para terminar de montarlo.
@@ -92,6 +102,11 @@ pub(crate) fn usual_world() -> String {
 }
 
 impl Record {
+    /// Si ese mod lo trajo su modpack, y no el usuario.
+    pub fn of_pack(&self, file: &str) -> bool {
+        self.pack.is_some() && (self.from_pack.is_empty() || self.from_pack.contains(file))
+    }
+
     /// Uno nuevo con lo de siempre, al que solo le falta lo propio.
     pub(crate) fn new(name: String, game: &str, kind: &str, version: &str) -> Record {
         Record {
@@ -104,6 +119,9 @@ impl Record {
             version: version.into(),
             loader: None,
             pack: None,
+            from_pack: BTreeSet::new(),
+            loose: false,
+            before: None,
             build: None,
             todo: vec![],
             world: usual_world(),
@@ -134,6 +152,7 @@ impl Record {
             owner,
             friends: BTreeMap::new(),
             demote: vec![],
+            before: None,
             schedule: None,
             schedule_done: None,
             process: None,
@@ -167,6 +186,28 @@ pub struct PackInfo {
     /// La versión del modpack, que no es la de Minecraft.
     pub upload: String,
     pub version: String,
+    /// El dibujo de su página.
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+impl PackInfo {
+    /// El mismo modpack, aunque sea otra versión. En cada sitio tiene un número
+    /// distinto, y se llama igual.
+    pub fn is(&self, other: &PackInfo) -> bool {
+        (self.provider, &self.project) == (other.provider, &other.project) || self.title.eq_ignore_ascii_case(&other.title)
+    }
+}
+
+/// Un servidor justo antes de cambiar su modpack de versión. Los archivos de
+/// entonces esperan en [`Server::old`].
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Before {
+    pub at: NaiveDateTime,
+    /// La versión del modpack que tenía. Vacía si no se sabía.
+    pub version: String,
+    /// La copia del mundo que se hizo en ese momento.
+    pub copy: Option<String>,
 }
 
 /// Un paso para montar el servidor. Se apuntan antes de empezar y se borran al
@@ -306,6 +347,7 @@ pub enum What {
     BackupFailed(String),
     Restored,
     Updated(String),
+    PackChanged { title: String, version: String },
 }
 
 /// Cómo estaba todo al arrancar, para saber si hace falta reiniciar.
@@ -442,6 +484,16 @@ impl Server {
 
     pub fn files(&self) -> PathBuf {
         self.dir.join("servidor")
+    }
+
+    /// Donde se prepara otra versión del modpack antes de ponerla.
+    pub fn stage(&self) -> PathBuf {
+        self.dir.join("nuevo")
+    }
+
+    /// Lo que había antes de cambiar el modpack de versión.
+    pub fn old(&self) -> PathBuf {
+        self.dir.join("anterior")
     }
 
     /// La imagen que eligió el usuario para reconocerlo.

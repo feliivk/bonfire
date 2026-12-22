@@ -5,6 +5,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 #[derive(Clone, Debug)]
 pub struct Dirs {
@@ -84,6 +85,29 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
         std::fs::rename(&tmp, path)
     };
     write().with_context(|| format!("No se pudo guardar {}", path.display()))
+}
+
+/// Cambia algo de sitio. El antivirus puede tener abierto un momento lo que se
+/// acaba de copiar, así que se insiste antes de darlo por perdido.
+pub fn relocate(from: &Path, to: &Path) -> Result<()> {
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    for _ in 0..12 {
+        match std::fs::rename(from, to) {
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => std::thread::sleep(Duration::from_millis(250)),
+            other => return other.with_context(|| format!("No se pudo mover {}", from.display())),
+        }
+    }
+    bail!("Otro programa está usando {}. Ciérralo y prueba otra vez.", from.display())
+}
+
+/// Borra una carpeta entera, si está.
+pub fn discard(dir: &Path) -> Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e).with_context(|| format!("No se pudo borrar {}", dir.display())),
+        _ => Ok(()),
+    }
 }
 
 pub fn save_json(path: &Path, value: &impl Serialize) -> Result<()> {

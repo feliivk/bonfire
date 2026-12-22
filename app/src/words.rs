@@ -103,6 +103,9 @@ pub fn shorten(name: &str, most: usize) -> String {
 /// Un modpack con su versión, que a veces ya lleva el nombre dentro.
 pub fn pack(title: &str, version: &str) -> String {
     let version = version.trim_end_matches(".zip");
+    if version.is_empty() {
+        return title.into();
+    }
     if version.to_lowercase().contains(&title.to_lowercase()) { version.into() } else { format!("{title} {version}") }
 }
 
@@ -174,6 +177,8 @@ pub fn event(what: &What) -> String {
         What::BackupFailed(_) => "No se pudo hacer la copia".into(),
         What::Restored => "Copia restaurada".into(),
         What::Updated(version) => format!("Actualizado a la {version}"),
+        What::PackChanged { title, version } if version.is_empty() => format!("Otra versión de {title}"),
+        What::PackChanged { title, version } => format!("Modpack cambiado: {}", pack(title, version)),
     }
 }
 

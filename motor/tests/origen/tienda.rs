@@ -119,6 +119,11 @@ impl Item {
     }
 }
 
+/// El modpack numera a su manera.
+fn pack_number(version: &str) -> &'static str {
+    if version == "1.0" { "3.1" } else { "3.2" }
+}
+
 /// Lo que pide `clave=valor` en una dirección.
 fn asked<'a>(query: &'a str, name: &str) -> &'a str {
     query.split('&').find_map(|p| p.strip_prefix(name)?.strip_prefix('=')).unwrap_or("")
@@ -145,26 +150,28 @@ impl Shelf {
             return Some(format!("# {}\n\n{}", item.title, item.about).into_bytes());
         }
         let name = path.strip_prefix("/mods/")?;
-        if name == "aventura.mrpack" {
-            return Some(self.modrinth_pack());
+        if let Some(version) = name.strip_prefix("aventura-").and_then(|n| n.strip_suffix(".mrpack")) {
+            return Some(self.modrinth_pack(version));
         }
         let (slug, version) = name.strip_suffix(".jar")?.rsplit_once('-')?;
         ITEMS.iter().any(|i| i.slug == slug).then(|| addon(slug, version))
     }
 
-    /// Un modpack pequeño para Fabric, con un mod que en un servidor sobra.
-    fn modrinth_pack(&self) -> Vec<u8> {
-        let file = |slug: &str, server: &str| {
-            let raw = addon(slug, "1.0");
+    /// Un modpack pequeño para Fabric, con un mod que en un servidor sobra. En la
+    /// segunda versión cambia uno, se va otro y llega otro.
+    fn modrinth_pack(&self, version: &str) -> Vec<u8> {
+        let file = |slug: &str, version: &str, server: &str| {
+            let raw = addon(slug, version);
             json!({
-                "path": format!("mods/{slug}-1.0.jar"), "env": { "client": "required", "server": server },
+                "path": format!("mods/{slug}-{version}.jar"), "env": { "client": "required", "server": server },
                 "hashes": { "sha1": hex(&Sha1::digest(&raw)), "sha512": hex(&Sha512::digest(&raw)) },
-                "downloads": [format!("{}/mods/{slug}-1.0.jar", self.url)], "fileSize": raw.len(),
+                "downloads": [format!("{}/mods/{slug}-{version}.jar", self.url)], "fileSize": raw.len(),
             })
         };
+        let other = if version == "1.0" { "create" } else { "jei" };
         let index = json!({
-            "formatVersion": 1, "game": "minecraft", "versionId": "3.1", "name": "Aventura ligera",
-            "files": [file("lithium", "required"), file("create", "required"), file("sodium", "unsupported")],
+            "formatVersion": 1, "game": "minecraft", "versionId": pack_number(version), "name": "Aventura ligera",
+            "files": [file("lithium", version, "required"), file(other, "1.0", "required"), file("sodium", "1.0", "unsupported")],
             "dependencies": { "minecraft": "26.3", "fabric-loader": "0.20.1" },
         });
         packed(&[
@@ -193,7 +200,7 @@ impl Shelf {
 
     fn release(&self, item: &Item, version: &str) -> Value {
         let (name, raw) = match item.kind {
-            "modpack" => ("aventura.mrpack".to_string(), self.modrinth_pack()),
+            "modpack" => (format!("aventura-{version}.mrpack"), self.modrinth_pack(version)),
             _ => (format!("{}-{version}.jar", item.slug), addon(item.slug, version)),
         };
         let needs = match item.slug {
@@ -207,7 +214,7 @@ impl Shelf {
         };
         json!({
             "id": format!("{}-{version}", item.slug), "project_id": format!("id-{}", item.slug),
-            "version_number": if item.kind == "modpack" { "3.1" } else { version }, "version_type": "release",
+            "version_number": if item.kind == "modpack" { pack_number(version) } else { version }, "version_type": "release",
             "date_published": date(version), "game_versions": ["26.3"], "dependencies": needs,
             "loaders": [if item.kind == "plugin" { "paper" } else { "fabric" }],
             "files": [{
@@ -259,6 +266,7 @@ impl Shelf {
                 // Create tiene dos para el mismo Minecraft.
                 match item.slug {
                     "create" => json!(["2.0", "1.0"].map(|v| self.release(item, v))),
+                    "aventura" if late => json!(["2.0", "1.0"].map(|v| self.release(item, v))),
                     _ => json!([self.release(item, if newer { "2.0" } else { "1.0" })]),
                 }
             }

@@ -17,6 +17,7 @@ mod packs;
 mod pick;
 mod pics;
 mod power;
+mod renew;
 mod scratch;
 mod server;
 mod settings;

@@ -238,6 +238,11 @@ impl Addon {
     }
 }
 
+/// El nombre de un archivo sin la marca de apagado.
+pub fn bare(name: &str) -> &str {
+    name.strip_suffix(OFF).or(name.strip_suffix(OFF_TOO)).unwrap_or(name)
+}
+
 /// Lo que hay en la carpeta. `before` es la lista anterior: lo que no cambió no
 /// se vuelve a abrir, que con doscientos mods se nota.
 pub fn list(dir: &Path, records: &[Installed], before: &[Addon]) -> Vec<Addon> {
@@ -247,7 +252,7 @@ pub fn list(dir: &Path, records: &[Installed], before: &[Addon]) -> Vec<Addon> {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            let file = name.strip_suffix(OFF).or(name.strip_suffix(OFF_TOO)).unwrap_or(&name).to_string();
+            let file = bare(&name).to_string();
             let info = e.metadata().ok()?;
             if !file.ends_with(".jar") || !info.is_file() {
                 return None;

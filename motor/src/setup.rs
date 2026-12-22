@@ -1,6 +1,6 @@
 //! Montar un servidor: desde cero, con un modpack o trayendo uno que ya existía.
 
-use crate::addons;
+use crate::addons::{self, Installed};
 use crate::art::{self, Flame, Icon};
 use crate::backup::Reason;
 use crate::detect::{self, Found, Shape};
@@ -78,6 +78,21 @@ enum Contents {
     Instance(launchers::Instance),
 }
 
+/// Un archivo o una carpeta, ya abierto y sin tocar nada todavía.
+pub(crate) struct Opened {
+    tree: Tree,
+    contents: Contents,
+    pub found: Found,
+}
+
+/// Dónde se monta algo y qué mods sabrá abrir.
+pub(crate) struct Place {
+    pub root: PathBuf,
+    /// La carpeta de los mods. El Minecraft original no tiene.
+    pub mods: Option<PathBuf>,
+    pub loaders: Vec<String>,
+}
+
 /// Las carpetas de un mundo. Paper guarda aparte el Nether y el End.
 pub(crate) fn is_world(name: &str, world: &str) -> bool {
     let first = name.split('/').next().unwrap_or_default();
@@ -124,17 +139,18 @@ impl Engine {
 
     /// Averigua qué es una carpeta o un archivo, sin tocarlo.
     pub async fn look(&self, game: &str, path: &Path) -> Result<Found> {
-        let (game, path) = (self.game(game)?.clone(), path.to_path_buf());
-        tokio::task::spawn_blocking(move || detect::inspect(&path, &game)).await?
+        let (game, path, homes) = (self.game(game)?.clone(), path.to_path_buf(), self.0.places.launchers.clone());
+        tokio::task::spawn_blocking(move || Ok(detect::inspect(&path, &game)?.recognize(&homes))).await?
     }
 
     /// Los servidores que ya hay en este PC y todavía no son de bonfire.
     pub async fn nearby(&self, game: &str) -> Vec<Found> {
         let Ok(game) = self.game(game).cloned() else { return vec![] };
-        let (own, places) = (self.0.dirs.root.clone(), self.0.places.servers.clone());
+        let (own, places) = (self.0.dirs.root.clone(), self.0.places.clone());
         let search = move || {
-            let found = detect::nearby(&places);
-            found.iter().filter(|p| !p.starts_with(&own)).filter_map(|p| detect::inspect(p, &game).ok()).collect()
+            let found = detect::nearby(&places.servers);
+            let found = found.iter().filter(|p| !p.starts_with(&own)).filter_map(|p| detect::inspect(p, &game).ok());
+            found.map(|f| f.recognize(&places.launchers)).collect()
         };
         tokio::task::spawn_blocking(search).await.unwrap_or_default()
     }
@@ -220,7 +236,8 @@ impl Engine {
                 Task::Folder { from, world } => self.copy_folder(server, from, *world).await?,
                 Task::Archive(path) => self.mount(server, path, false).await?,
                 Task::Pack => {
-                    let archive = self.fetch_pack(server).await?;
+                    let info = server.record().pack.clone().context("No se sabe qué modpack era.")?;
+                    let archive = self.fetch_pack(server, &info).await?;
                     self.mount(server, &archive, true).await?;
                     let _ = std::fs::remove_file(archive);
                 }
@@ -248,6 +265,7 @@ impl Engine {
             let _working = self.work(server, "Buscando cómo se llaman sus mods");
             let _ = tokio::time::timeout(NAMING, self.identify(&server.id)).await;
         }
+        self.follow_pack(server);
     }
 
     async fn copy_world(&self, server: &Arc<Server>, from: &Path) -> Result<()> {
@@ -275,11 +293,11 @@ impl Engine {
         };
         let from = from.to_path_buf();
         let tree = tokio::task::spawn_blocking(move || Tree::open(&from)).await??;
-        self.copy_tree(server, tree, Shape::Server, world).await
+        self.copy_tree(server, tree, Shape::Server, server.files(), world).await
     }
 
-    async fn copy_tree(&self, server: &Arc<Server>, tree: Tree, shape: Shape, world: bool) -> Result<()> {
-        let (to, name) = (server.files(), server.record().world.clone());
+    async fn copy_tree(&self, server: &Arc<Server>, tree: Tree, shape: Shape, to: PathBuf, world: bool) -> Result<()> {
+        let name = server.record().world.clone();
         let progress = self.progress(server, "Copiando los archivos");
         let copy = move || {
             let place = |file: &str| shape.place(file).filter(|to| world || !is_world(to, &name));
@@ -293,34 +311,55 @@ impl Engine {
     /// Monta lo que trae un archivo. Con `adopt`, lo que diga manda sobre lo que
     /// se suponía antes de abrirlo.
     async fn mount(&self, server: &Arc<Server>, path: &Path, adopt: bool) -> Result<()> {
-        let (tree, contents, found) = {
-            let _working = self.work(server, "Abriendo el archivo");
-            let (path, game) = (path.to_path_buf(), self.game(&server.record().game)?.clone());
-            let open = move || -> Result<_> {
-                let found = detect::inspect(&path, &game)?;
-                let tree = Tree::open(&found.path)?;
-                let contents = match found.shape {
-                    Shape::Pack => packs::read(&tree)?.map(Contents::Pack),
-                    Shape::Instance => launchers::read(&tree)?.map(Contents::Instance),
-                    shape => Some(Contents::Files(shape)),
-                };
-                Ok((tree, contents.context("Ese archivo cambió mientras se abría.")?, found))
-            };
-            tokio::task::spawn_blocking(open).await??
-        };
+        let opened = self.open_file(server, path).await?;
         if adopt {
-            server.edit(|r| found.fill(r))?;
+            server.edit(|r| opened.found.fill(r))?;
         }
+        let place = self.place(&server.record(), server.files())?;
+        let known = self.unload(server, opened, place, true).await?;
+        if !known.is_empty() {
+            server.edit(|r| r.addons = known)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn open_file(&self, server: &Arc<Server>, path: &Path) -> Result<Opened> {
+        let _working = self.work(server, "Abriendo el archivo");
+        let (path, homes) = (path.to_path_buf(), self.0.places.launchers.clone());
+        let game = self.game(&server.record().game)?.clone();
+        let open = move || {
+            let found = detect::inspect(&path, &game)?.recognize(&homes);
+            let tree = Tree::open(&found.path)?;
+            let contents = match found.shape {
+                Shape::Pack => packs::read(&tree)?.map(Contents::Pack),
+                Shape::Instance => launchers::read(&tree)?.map(Contents::Instance),
+                shape => Some(Contents::Files(shape)),
+            };
+            Ok(Opened { tree, contents: contents.context("Ese archivo cambió mientras se abría.")?, found })
+        };
+        tokio::task::spawn_blocking(open).await?
+    }
+
+    /// Un sitio donde montar los mods que pueda abrir `record`.
+    pub(crate) fn place(&self, record: &Record, root: PathBuf) -> Result<Place> {
+        let mods = self.kind(record)?.addons.as_ref().map(|a| root.join(&a.folder));
+        Ok(Place { mods, loaders: self.loaders_of(record)?, root })
+    }
+
+    /// Deja en `place` lo que traía el archivo. Devuelve lo que otro launcher
+    /// supiera de sus mods.
+    pub(crate) async fn unload(&self, server: &Arc<Server>, opened: Opened, place: Place, world: bool) -> Result<Vec<Installed>> {
+        let Opened { tree, contents, .. } = opened;
         match contents {
-            Contents::Files(shape) => self.copy_tree(server, tree, shape, true).await,
-            Contents::Pack(pack) => self.unpack(server, tree, pack).await,
-            Contents::Instance(instance) => self.take_from(server, tree, instance).await,
+            Contents::Files(shape) => self.copy_tree(server, tree, shape, place.root, world).await.map(|()| vec![]),
+            Contents::Pack(pack) => self.unpack(server, tree, pack, place).await.map(|()| vec![]),
+            Contents::Instance(instance) => self.take_from(server, tree, instance, place).await,
         }
     }
 
     /// Descarga lo que falte de esa versión y la deja lista. Hasta el final no
     /// se toca lo que hubiera.
-    async fn install(&self, server: &Arc<Server>, version: &str, loader: Option<&str>) -> Result<()> {
+    pub(crate) async fn install(&self, server: &Arc<Server>, version: &str, loader: Option<&str>) -> Result<()> {
         let source = self.kind(&server.record())?.source;
         ensure!(source != Source::Own, "Este servidor se importó con su propio programa, y bonfire no sabe descargarlo.");
         let Build { label, java, jvm, file, installer } = {
@@ -375,8 +414,7 @@ impl Engine {
     pub(crate) fn pick_port(&self, server: Option<&str>, game: &Profile, wanted: u16) -> Result<u16> {
         let first = game.ports[0];
         let others: Vec<u16> = self.servers().iter().filter(|s| server != Some(s.id.as_str())).map(|s| s.record().port).collect();
-        [wanted]
-            .into_iter()
+        (wanted..=wanted.saturating_add(3))
             .chain(first.number..=first.number.saturating_add(100))
             .find(|n| !others.contains(n) && tunel::port_is_free(Port { proto: first.proto, number: *n }))
             .context("No queda ningún puerto libre para el servidor.")
@@ -493,6 +531,7 @@ fn with_pack(game: &Profile, project: &Project, upload: &Upload) -> Record {
         title: project.title.clone(),
         upload: upload.id.clone(),
         version: upload.name.clone(),
+        icon: project.icon.clone(),
     });
     record.todo.push(Task::Pack);
     record

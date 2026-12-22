@@ -12,6 +12,11 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 
+/// Un PNG tan pequeño se amplía a píxeles; una foto se vería dentada.
+pub fn tiny(png: &[u8]) -> bool {
+    png.get(16..20).is_some_and(|width| width[..3] == [0; 3] && width[3] <= 64)
+}
+
 /// Una imagen metida en su propia dirección.
 pub fn link(kind: &str, bytes: &[u8]) -> String {
     format!("data:{kind};base64,{}", BASE64.encode(bytes))

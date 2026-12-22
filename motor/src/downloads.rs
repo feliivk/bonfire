@@ -93,8 +93,9 @@ impl Engine {
     /// Los servidores y modpacks que hay en Descargas.
     pub async fn arrivals(&self, game: &str) -> Arrivals {
         let Ok(game) = self.game(game).cloned() else { return Arrivals::default() };
+        let homes = self.0.places.launchers.clone();
         let read = move |path: &Path| match detect::inspect(path, &game) {
-            Ok(found) => Some(Arrived::Server(found.into())),
+            Ok(found) => Some(Arrived::Server(found.recognize(&homes).into())),
             Err(e) => e.downcast_ref::<OnlyList>().map(|list| Arrived::OnlyList(list.0.clone())),
         };
         let mut out = self.arrived(&["zip", "mrpack"], Duration::MAX, read).await;

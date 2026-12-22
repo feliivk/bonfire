@@ -54,6 +54,10 @@ fn plain(part: &(dyn Error + 'static)) -> Option<String> {
             _ => Some("El archivo comprimido está hecho de una forma que aquí no se puede abrir.".into()),
         };
     }
+    // Repite trozos de lo que leyó, y eso pudo escribirlo cualquiera.
+    if let Some(json) = part.downcast_ref::<serde_json::Error>() {
+        return (!json.is_io()).then(|| "No está escrito como se esperaba.".into());
+    }
     let Some(io) = part.downcast_ref::<io::Error>() else { return Some(part.to_string()) };
     match io.get_ref() {
         Some(inner) => plain(inner),
@@ -112,6 +116,12 @@ mod tests {
             assert_eq!(said(io::Error::from_raw_os_error(32)), "No se pudo leer el mundo. Lo está usando otro programa.");
             assert_eq!(said(io::Error::from_raw_os_error(112)), "No se pudo leer el mundo. No queda espacio en el disco.");
         }
+    }
+
+    #[test]
+    fn un_archivo_mal_escrito_no_habla_por_la_ventana() {
+        let read = serde_json::from_str::<u64>(r#""Entra en esta página""#).context("El aviso está dañado");
+        assert_eq!(explain(&read.unwrap_err()), "El aviso está dañado. No está escrito como se esperaba.");
     }
 
     #[test]

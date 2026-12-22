@@ -89,7 +89,7 @@ export async function open({ name = own, port = +(process.env.PUERTO ?? 9333), f
   const text = (t, ms) => until(`document.body?.innerText.includes(${JSON.stringify(t)})`, `texto «${t}»`, ms);
   const gone = (t, ms) => until(`!document.body?.innerText.includes(${JSON.stringify(t)})`, `que se vaya «${t}»`, ms);
   const at = async q => {
-    await until(`!!${find}(${JSON.stringify(q)})`, 'elemento ' + q, 5000);
+    await until(`!!${find}(${JSON.stringify(q)})`, 'elemento ' + q);
     return js(`(e => { e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })(${find}(${JSON.stringify(q)}))`);
   };
   const mouse = (type, p, extra = {}) => send('Input.dispatchMouseEvent', { type, ...p, ...extra });

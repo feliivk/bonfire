@@ -1,5 +1,5 @@
 // Lo que repiten varios guiones.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -50,17 +50,24 @@ export function jugar(address, name) {
 
 export const puerto = p => p.js(`document.querySelector('.address').innerText`);
 
+/** Una orden para la ventana de ensayo. Aparece ya escrita: a medias la leería vacía. */
+export function orden(p, file, what) {
+  const path = join(p.dir, file);
+  writeFileSync(path + '.nuevo', what);
+  renameSync(path + '.nuevo', path);
+}
+
 /** Lo que le hace Windows a la ventana: ver `app/examples/ensayo.rs`. */
-export const windows = (p, what) => writeFileSync(join(p.dir, 'ventana.txt'), what);
+export const windows = (p, what) => orden(p, 'ventana.txt', what);
 
 /** Lo que «baja» el navegador a la carpeta de Descargas. */
-export const bajar = (p, file) => writeFileSync(join(p.dir, 'bajar.txt'), file);
+export const bajar = (p, file) => orden(p, 'bajar.txt', file);
 
 /** La última página que se habría abierto en el navegador. */
 export const navegador = p => { try { return readFileSync(join(p.dir, 'navegador.txt'), 'utf8'); } catch { return ''; } };
 
 /** Lo que se «elige» la próxima vez que se abra la ventana de Windows. */
-export const elegir = (p, path) => writeFileSync(join(p.dir, 'elegir.txt'), path);
+export const elegir = (p, path) => orden(p, 'elegir.txt', path);
 
 const str = t => { const b = Buffer.from(t), n = Buffer.alloc(2); n.writeUInt16BE(b.length); return Buffer.concat([n, b]); };
 const tag = (id, name, body) => Buffer.concat([Buffer.from([id]), str(name), body]);

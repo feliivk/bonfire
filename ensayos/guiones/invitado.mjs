@@ -1,12 +1,12 @@
 // El otro lado: el servidor de un amigo, y pegar un código que no sirve.
-import { readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
-import { jugar, puerto, state, windows } from '../pasos.mjs';
+import { jugar, orden, puerto, state, windows } from '../pasos.mjs';
 import { anchos } from '../revisa.mjs';
 
 await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok) => {
-  const amigo = order => writeFileSync(join(p.dir, 'amigo.txt'), order);
+  const amigo = order => orden(p, 'amigo.txt', order);
   await p.resize(1180, 740);
   await p.text('La isla de Marta');
   await p.wait(200);

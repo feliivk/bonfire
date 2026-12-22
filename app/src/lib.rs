@@ -79,6 +79,9 @@ pub struct Rehearsal {
 
 /// Abre el motor y la ventana. No vuelve: al cerrarla termina el programa.
 pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
+    if rehearsal.is_some() {
+        window::stay_aside();
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Si lo abrió la versión anterior para que la releve, que termine de cerrarse.
     let before = args.iter().skip_while(|a| *a != window::AFTER).nth(1);

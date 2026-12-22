@@ -51,7 +51,9 @@ pub fn come_back() {
     let Some(away) = AWAY.take() else { return };
     let _ = away.window.webview.set_visible(true);
     away.window.set_visible(true);
-    away.window.set_focus();
+    if !window::aside() {
+        away.window.set_focus();
+    }
 }
 
 /// Lo que se lee al pasar por encima.

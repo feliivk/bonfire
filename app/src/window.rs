@@ -55,6 +55,16 @@ pub static ENDING: Notify = Notify::const_new();
 static LEAVING: AtomicBool = AtomicBool::new(false);
 /// Se abrió con el PC, y empieza junto al reloj.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
+/// Es un ensayo: queda fuera de la pantalla y no le quita el foco a nadie.
+static ASIDE: AtomicBool = AtomicBool::new(false);
+
+pub fn stay_aside() {
+    ASIDE.store(true, Ordering::Relaxed);
+}
+
+pub fn aside() -> bool {
+    ASIDE.load(Ordering::Relaxed)
+}
 
 /// Lo que el navegador trae de serie y aquí estorba.
 const SCRIPT: &str = r#"
@@ -112,11 +122,9 @@ const BROWSER_ARGS: &str = "--lang=es --disable-features=msWebOOUI,msPdfOOUI,msS
 /// Con todo al 100 %. Más estrecha no caben los botones.
 const NARROWEST: f64 = 400.0;
 
-/// En un ensayo llegan más argumentos para el navegador, y la ventana queda
-/// fuera de la pantalla y sin quitarle el foco a nadie.
+/// En un ensayo llegan más argumentos para el navegador.
 pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) -> ! {
     HIDDEN.store(hidden, Ordering::Relaxed);
-    let aside = rehearsal.is_some();
     let mut window = WindowBuilder::new()
         .with_title(TITLE)
         .with_visible(!hidden)
@@ -124,7 +132,7 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
         .with_min_inner_size(LogicalSize::new(NARROWEST, 480.0))
         // Dioxus la deja siempre encima mientras se desarrolla.
         .with_always_on_top(false);
-    if aside {
+    if aside() {
         window = window.with_position(PhysicalPosition::new(-6000, 0)).with_focused(false);
     }
     #[cfg(windows)]
@@ -144,7 +152,7 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
         .with_tray_icon_show_window_on_click(false)
         .with_windows_browser_args(format!("{BROWSER_ARGS} {}", rehearsal.unwrap_or_default()))
         .with_on_window(move |window, _| {
-            if !aside {
+            if !aside() {
                 fit(&window);
             }
             #[cfg(windows)]
@@ -381,7 +389,9 @@ mod native {
                     if IsIconic(hwnd) != 0 {
                         ShowWindow(hwnd, SW_RESTORE);
                     }
-                    SetForegroundWindow(hwnd);
+                    if !aside() {
+                        SetForegroundWindow(hwnd);
+                    }
                     return true;
                 }
             }

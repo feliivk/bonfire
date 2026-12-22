@@ -144,7 +144,7 @@ pub fn js(script: &str) {
 /// Abre una carpeta, o señala un archivo dentro de la suya.
 pub fn reveal(path: &std::path::Path) {
     let mut command = if cfg!(windows) {
-        let mut c = std::process::Command::new("explorer");
+        let mut c = std::process::Command::new(motor::programs::explorer());
         if path.is_file() {
             c.arg("/select,");
         }
@@ -241,7 +241,7 @@ pub fn Pic(src: String, #[props(default)] pixels: bool, #[props(default = icon::
     rsx! {
         span { class: "pic", "data-pixels": if pixels { "" }, aria_hidden: "true",
             Icon { svg }
-            if !src.is_empty() {
+            if crate::pics::safe(&src) {
                 img { src: "{src}", alt: "", loading: "lazy", decoding: "async", draggable: false }
             }
         }
@@ -550,18 +550,18 @@ pub fn Memory(value: u32, total: u32, onchange: EventHandler<u32>) -> Element {
 pub fn Dialog(title: String, #[props(default)] wide: bool, onclose: EventHandler<()>, children: Element) -> Element {
     rsx! {
         dialog {
-            id: "dialogo",
             class: "dialog",
             "data-wide": if wide { "" },
-            aria_labelledby: "dialogo-titulo",
+            aria_label: "{title}",
             "closedby": "any",
-            onmounted: move |_| js("document.getElementById('dialogo').showModal()"),
+            // Puede haber otro abierto debajo, como al pulsar la X con uno a la vista.
+            onmounted: move |_| js("document.querySelector('dialog:not([open])')?.showModal()"),
             oncancel: move |e| {
                 e.prevent_default();
                 onclose.call(());
             },
             div {
-                h2 { id: "dialogo-titulo", "{title}" }
+                h2 { "{title}" }
                 {children}
             }
             // Con un diálogo abierto, los de la ventana quedan detrás y a oscuras.

@@ -6,7 +6,7 @@ use crate::ui::{Dialog, Icon, Wait, attempt, icon, reveal};
 use crate::{engine, program, window};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use motor::update::{Fresh, VERSION};
+use motor::update::{self, Fresh, VERSION};
 use std::time::Duration;
 use tokio::time::sleep;
 
@@ -47,6 +47,8 @@ async fn look() {
 /// Mira al abrir y de vez en cuando, sin decir nada si no hay novedades.
 pub fn use_updates() {
     use_future(|| async {
+        // La ventana ya está abierta: esta versión funciona y la de antes sobra.
+        update::tidy(program());
         loop {
             look().await;
             sleep(EVERY).await;

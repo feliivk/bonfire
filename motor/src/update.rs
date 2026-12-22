@@ -59,14 +59,26 @@ impl Notice {
     }
 }
 
+/// Si lo trajo un navegador: Windows se lo apunta al lado. Cualquier página puede
+/// dejar archivos en Descargas, y ahí suele estar bonfire.
+fn brought(path: &Path) -> bool {
+    let mut mark = path.as_os_str().to_owned();
+    mark.push(":Zone.Identifier");
+    cfg!(windows) && std::fs::File::open(mark).is_ok()
+}
+
+/// La que alguien dejó junto al programa.
+fn beside(folder: &Path) -> Option<Notice> {
+    let told = folder.join(NOTICE);
+    let notice = files::read_json::<Notice>(&told).ok()??.check().ok()?;
+    let program = folder.join(&notice.file);
+    (program.is_file() && !brought(&told) && !brought(&program)).then_some(notice)
+}
+
 /// Busca junto al programa y en internet, y se queda con la más nueva.
 pub async fn look(http: &Http, web: Option<&str>, folder: &Path, current: &str) -> Result<Option<Fresh>> {
-    let mut found = vec![];
-    if let Some(notice) = files::read_json::<Notice>(&folder.join(NOTICE)).ok().flatten().and_then(|n| n.check().ok())
-        && folder.join(&notice.file).is_file()
-    {
-        found.push(Fresh { notice, from: From::Folder(folder.into()) });
-    }
+    let mut found: Vec<Fresh> =
+        beside(folder).map(|notice| Fresh { notice, from: From::Folder(folder.into()) }).into_iter().collect();
     let mut failed = None;
     if let Some(web) = web {
         match http.json::<Notice>(web).await.and_then(Notice::check) {
@@ -115,31 +127,52 @@ pub async fn fetch(http: &Http, fresh: &Fresh, target: &Path, progress: Progress
     }
 }
 
-fn aside(program: &Path) -> PathBuf {
+/// Donde queda la versión de antes hasta que la nueva demuestra que funciona.
+pub fn aside(program: &Path) -> PathBuf {
     program.with_added_extension("viejo")
+}
+
+fn ready(program: &Path) -> PathBuf {
+    program.with_added_extension("nuevo")
 }
 
 /// Pone el programa nuevo en el lugar del que está abierto. Windows no deja
 /// borrar un programa en marcha, pero sí cambiarle el nombre.
 pub fn swap(program: &Path, fresh: &Path) -> Result<()> {
-    let old = aside(program);
-    let _ = std::fs::remove_file(&old);
-    std::fs::rename(program, &old)
-        .context("Windows no deja cambiar el programa. Muévelo a una carpeta tuya, como Documentos, y vuelve a intentarlo.")?;
-    // Puede estar en otro disco, y entonces cambiarle el nombre no alcanza.
-    let moved = std::fs::rename(fresh, program).or_else(|_| std::fs::copy(fresh, program).map(|_| ()));
-    if let Err(e) = moved {
-        let _ = std::fs::remove_file(program);
-        std::fs::rename(&old, program).with_context(|| format!("El programa quedó con el nombre {}", old.display()))?;
+    let (old, new) = (aside(program), ready(program));
+    // Primero entero y a su lado, porque puede venir de otro disco: si se corta
+    // la luz mientras se copia, la de antes sigue en su sitio.
+    let placed = std::fs::copy(fresh, &new).and_then(|_| files::flush(&new)).and_then(|()| {
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(program, &old)
+    });
+    if let Err(e) = placed {
+        let _ = std::fs::remove_file(&new);
+        return Err(e)
+            .context("Windows no deja cambiar el programa. Muévelo a una carpeta tuya, como Documentos, y vuelve a intentarlo.");
+    }
+    if let Err(e) = std::fs::rename(&new, program) {
+        let _ = std::fs::remove_file(&new);
+        back(program)?;
         return Err(e).context("No se pudo poner la versión nueva. Sigue la que tenías.");
     }
     let _ = std::fs::remove_file(fresh);
     Ok(())
 }
 
-/// Borra la versión anterior, cuando ya se cerró.
+/// Vuelve a la versión de antes.
+pub fn back(program: &Path) -> Result<()> {
+    let old = aside(program);
+    ensure!(old.is_file(), "La versión de antes ya no está.");
+    let _ = std::fs::remove_file(program);
+    std::fs::rename(&old, program).with_context(|| format!("El programa quedó con el nombre {}", old.display()))
+}
+
+/// Borra la versión de antes. Se llama cuando esta ya abrió su ventana.
 pub fn tidy(program: &Path) {
-    let _ = std::fs::remove_file(aside(program));
+    for left in [aside(program), ready(program)] {
+        let _ = std::fs::remove_file(left);
+    }
 }
 
 /// Espera a que se cierre el programa que pidió abrir este.
@@ -206,8 +239,14 @@ mod tests {
         let read = |p: &Path| std::fs::read_to_string(p).ok();
         assert_eq!(read(&program).as_deref(), Some("versión nueva"));
         assert_eq!(read(&aside(&program)).as_deref(), Some("versión vieja"));
+        // Si la nueva no abre, se puede volver.
+        back(&program).unwrap();
+        assert_eq!(read(&program).as_deref(), Some("versión vieja"));
+        assert!(back(&program).is_err() && program.exists(), "sin la de antes no se borra la que hay");
+        fetch(&http, &fresh, &target, &|_, _| {}).await.unwrap();
+        swap(&program, &target).unwrap();
         tidy(&program);
-        assert!(!aside(&program).exists() && !target.exists());
+        assert!(!aside(&program).exists() && !ready(&program).exists() && !target.exists());
 
         // Con el programa dañado, o un aviso raro, no se cambia nada.
         put(&dir, "bonfire-0.3.0.exe", "otra cosa");
@@ -219,12 +258,28 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn no_se_fia_de_lo_que_dejo_ahi_el_navegador() {
+        let (dir, http) = (temp("actualizar-traido"), Http::new().unwrap());
+        let notice = publish(&dir, "0.3.0", "de cualquiera");
+        for file in [NOTICE, notice.file.as_str()] {
+            let mark = format!("{file}:Zone.Identifier");
+            put(&dir, &mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
+            assert_eq!(look(&http, None, &dir, "0.2.0").await.unwrap(), None, "{file}");
+            std::fs::remove_file(dir.join(mark)).unwrap();
+        }
+        assert!(look(&http, None, &dir, "0.2.0").await.unwrap().is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
-    fn si_no_puede_poner_la_nueva_vuelve_la_de_antes() {
+    fn si_no_puede_poner_la_nueva_sigue_la_de_antes() {
         let dir = temp("sin-cambiar");
         put(&dir, "bonfire.exe", "la de antes");
         assert!(swap(&dir.join("bonfire.exe"), &dir.join("no-existe.exe")).is_err());
         assert_eq!(std::fs::read_to_string(dir.join("bonfire.exe")).unwrap(), "la de antes");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no queda nada a medias");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

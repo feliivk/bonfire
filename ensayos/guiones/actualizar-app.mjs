@@ -65,8 +65,23 @@ try {
     await p.click('css:.dialog .toast .btn');
     await p.gone('está dañado');
     ok(await p.js(`document.querySelector('.dialog').open`), 'cerrar el aviso no cierra el diálogo');
-    notice();
     await p.key('Escape', 'Escape', 27);
+
+    // Llega bien, pero Windows no la deja abrir: vuelve la que había.
+    const before = readFileSync(exe), odd = Buffer.from('esto no es un programa');
+    writeFileSync(join(home, 'bonfire-9.9.8.exe'), odd);
+    notice({ version: '9.9.8', file: 'bonfire-9.9.8.exe', size: odd.length, sha256: createHash('sha256').update(odd).digest('hex') });
+    await p.click('css:.brand');
+    await p.text('Ya está la versión 9.9.8');
+    await p.click('css:.dialog .btn-main');
+    await p.follow();
+    await p.text('Servidores');
+    await p.resize(1180, 740);
+    ok(readFileSync(exe).equals(before), 'si la nueva no abre, vuelve la de antes');
+    ok(p.log().includes('así que vuelve la que tenías'), 'y lo cuenta');
+    await p.wait(300);
+    ok(!existsSync(exe + '.viejo') && !existsSync(exe + '.nuevo'), 'sin restos al lado');
+    notice();
 
     // Con un servidor encendido, primero se guarda y se apaga.
     await crear(p, 'Sigue aquí', { flame: 'alma' });
@@ -81,7 +96,7 @@ try {
     await p.resize(1180, 740);
     ok(isNew(), 'ahora es el nuevo');
     await p.wait(1500);
-    ok(!existsSync(exe + '.viejo'), 'no queda el viejo');
+    ok(!existsSync(exe + '.viejo') && !existsSync(exe + '.nuevo'), 'no queda la de antes');
     await p.click('Sigue aquí');
     ok(await p.js(state) === 'Apagado', 'sus servidores siguen: ' + await p.js(state));
     ok(readFileSync(join(p.dir, 'bonfire', 'servidores', 'sigue-aqui', 'servidor', 'ordenes.txt'), 'utf8').includes('stop'), 'se apagó por las buenas');

@@ -14,6 +14,25 @@ pub struct Program {
     pub app: Option<String>,
 }
 
+/// El explorador de Windows, con su ruta entera. Por el nombre se buscaría antes
+/// junto a bonfire, que suele estar en Descargas.
+#[cfg(windows)]
+pub fn explorer() -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    let mut room = [0u16; 260];
+    // SAFETY: Windows escribe como mucho lo que mide el espacio.
+    let long = unsafe {
+        windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW(room.as_mut_ptr(), room.len() as u32)
+    };
+    let windows = room.get(..long as usize).filter(|w| !w.is_empty()).map(std::ffi::OsString::from_wide);
+    PathBuf::from(windows.unwrap_or_else(|| "C:\\Windows".into())).join("explorer.exe")
+}
+
+#[cfg(not(windows))]
+pub fn explorer() -> PathBuf {
+    "explorer.exe".into()
+}
+
 /// Algo listo para abrir.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Run {
@@ -26,7 +45,7 @@ impl Program {
     pub(crate) fn open(&self) -> Option<Run> {
         match &self.app {
             // Es la única puerta que sirve también para los de la tienda.
-            Some(app) => Some(Run { program: "explorer.exe".into(), args: vec![format!("shell:AppsFolder\\{app}")] }),
+            Some(app) => Some(Run { program: explorer(), args: vec![format!("shell:AppsFolder\\{app}")] }),
             None => self.with(vec![]),
         }
     }

@@ -35,10 +35,14 @@ mod world;
 
 use motor::shortcut::{HIDDEN, Order};
 use motor::{AlreadyOpen, Config, Engine, files, update};
+use std::fs::File;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::exit;
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+pub use window::trust_only_windows;
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
 static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
@@ -79,10 +83,39 @@ pub struct Rehearsal {
     pub again: Vec<String>,
 }
 
+/// Sin consola, un fallo se llevaría la ventana sin decir nada. Queda apuntado en
+/// un archivo, en el sitio del que hubiera de otra vez.
+fn tell_of_crashes(folder: &Path) {
+    static NOTES: Mutex<Option<File>> = Mutex::new(None);
+    let (path, own, before) = (folder.join("fallo.txt"), std::thread::current().id(), std::panic::take_hook());
+    std::panic::set_hook(Box::new(move |what| {
+        before(what);
+        let mut notes = NOTES.lock().unwrap_or_else(|e| e.into_inner());
+        let first = notes.is_none();
+        *notes = notes.take().or_else(|| File::create(&path).ok());
+        if let Some(file) = notes.as_mut() {
+            let _ = writeln!(file, "bonfire {}, {}\n{what}\n", update::VERSION, chrono::Local::now().format("%F %T"));
+        }
+        drop(notes);
+        // Los de otros hilos no cierran el programa.
+        if first && std::thread::current().id() == own {
+            window::complain(&format!(
+                "Algo falló en bonfire. Si la ventana se cierra, vuelve a abrirla: lo que estaba encendido sigue encendido.\n\n\
+                 El fallo quedó apuntado en {}",
+                path.display()
+            ));
+        }
+    }));
+}
+
 /// Abre el motor y la ventana. No vuelve: al cerrarla termina el programa.
 pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     if rehearsal.is_some() {
         window::stay_aside();
+    }
+    tell_of_crashes(&config.dir);
+    if !window::can_open() {
+        exit(1);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Si lo abrió la versión anterior para que la releve, que termine de cerrarse.
@@ -90,7 +123,6 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     if let Some(pid) = before.and_then(|pid| pid.parse().ok()) {
         update::wait_for(pid, Duration::from_secs(30));
     }
-    update::tidy(program());
     let hidden = args.iter().any(|a| a == HIDDEN);
     let (folder, order) = (config.dir.clone(), Order::read(args));
 
@@ -102,13 +134,25 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
         // Al encender el PC no hay nada que enseñar si ya estaba abierto.
         Err(e) if e.is::<AlreadyOpen>() && hidden => exit(0),
         Err(e) if e.is::<AlreadyOpen>() => {
-            if !window::bring_to_front(&folder, order.as_ref()) {
-                window::complain(&e.to_string());
+            // Puede estar abriéndose todavía, sin ventana a la que pedirle nada.
+            let until = Instant::now() + Duration::from_secs(15);
+            while !window::bring_to_front(&folder, order.as_ref()) {
+                if Instant::now() > until {
+                    window::complain(&e.to_string());
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
             }
             exit(0);
         }
         Err(e) => {
-            window::complain(&format!("No se pudo abrir bonfire.\n\n{e:#}"));
+            let old = update::aside(program());
+            let back = if old.is_file() {
+                format!("\n\nLa versión de antes sigue en {}. Quítale el .viejo del nombre para volver a ella.", old.display())
+            } else {
+                String::new()
+            };
+            window::complain(&format!("No se pudo abrir bonfire.\n\n{e:#}{back}"));
             exit(1);
         }
     }

@@ -311,7 +311,7 @@ fn Closing() -> Element {
     tray::use_tray(move || if crowded(&engine().snapshot()) { asking.set(true) } else { leave() });
     use_future(move || async move {
         loop {
-            window::CLOSING.notified().await;
+            window::closing().await;
             refresh();
             if turning_off(&SNAP.peek()).is_empty() {
                 window::leave(None).await;

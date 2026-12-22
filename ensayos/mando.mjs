@@ -62,7 +62,9 @@ export async function open({ name = own, port = +(process.env.PUERTO ?? 9333), f
   await listen();
   // Cuando el programa se cierra y abre otro en su lugar, hay que seguirle.
   const follow = async () => {
-    for (let i = 0; i < 300 && !ended; i++) await wait(50);
+    // El segundo relevo ya no es hijo de este guion: se sabe por su puerta.
+    const open = () => fetch(`http://127.0.0.1:${port}/json`).then(() => true, () => false);
+    for (let i = 0; i < 300 && (ended ? await open() : true); i++) await wait(50);
     const next = await page(150);
     if (!next) throw new Error('no volvió a abrir: ' + log);
     ws = new WebSocket(next.webSocketDebuggerUrl);
@@ -140,12 +142,14 @@ export async function open({ name = own, port = +(process.env.PUERTO ?? 9333), f
     if (full) await resize(size?.width, size?.height, size?.scale);
     return path;
   };
+  // La página se cae, como si Windows se quedara sin memoria. Ya no contesta.
+  const crash = () => { send('Page.crash').catch(() => {}); };
   const close = async () => {
     try { ws.close(); } catch {}
     if (!ended) { try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} }
     for (let i = 0; i < 40 && !ended; i++) await wait(50);
   };
-  return { dir, app, js, send, until, text, gone, click, right, hover, choose, type, key, resize, shot, close, follow, errors, wait, log: () => log, ended: () => ended };
+  return { dir, app, js, send, until, text, gone, click, right, hover, choose, type, key, resize, shot, crash, close, follow, errors, wait, log: () => log, ended: () => ended };
 }
 
 /** Corre pasos, cuenta los que pasan y siempre cierra la ventana. */

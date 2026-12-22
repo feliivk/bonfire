@@ -2,17 +2,19 @@
 
 use crate::{engine, pics};
 use dioxus::desktop::tao::dpi::{LogicalSize, PhysicalPosition};
-use dioxus::desktop::tao::window::Window;
+use dioxus::desktop::tao::window::{Theme, Window};
 use dioxus::desktop::{Config, WindowBuilder, WindowCloseBehaviour, icon_from_memory, window};
 use dioxus::prelude::*;
 use motor::shortcut::Order;
+use motor::update;
+use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::Notify;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 pub const TITLE: &str = "bonfire";
 pub const ICON: &[u8] = include_bytes!("../assets/bonfire.png");
@@ -48,7 +50,12 @@ pub async fn next_order() -> Order {
 }
 
 /// Avisa cuando alguien pulsa la X.
-pub static CLOSING: Notify = Notify::const_new();
+static CLOSING: Notify = Notify::const_new();
+/// Cuántas veces se pulsó, y hasta cuál se enteró la página.
+static PRESSED: AtomicU32 = AtomicU32::new(0);
+static HEARD: AtomicU32 = AtomicU32::new(0);
+/// Lo que se espera a que la página conteste antes de darla por caída.
+const PATIENCE: Duration = Duration::from_secs(4);
 /// Avisa cuando la minimizan y tiene que ir junto al reloj.
 pub static MINIMIZING: Notify = Notify::const_new();
 /// Avisa cuando Windows se apaga y hay que guardar antes.
@@ -59,6 +66,38 @@ static LEAVING: AtomicBool = AtomicBool::new(false);
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 /// Es un ensayo: queda fuera de la pantalla y no le quita el foco a nadie.
 static ASIDE: AtomicBool = AtomicBool::new(false);
+
+/// Espera a que alguien pulse la X, y a que la página conteste: esto sigue
+/// corriendo aunque ella se haya caído, y entonces nadie vería la pregunta.
+pub async fn closing() {
+    loop {
+        CLOSING.notified().await;
+        let mut page = document::eval("dioxus.send(1)");
+        if let Ok(Ok(1)) = timeout(PATIENCE, page.recv::<u8>()).await {
+            HEARD.store(PRESSED.load(Ordering::Relaxed), Ordering::Relaxed);
+            return;
+        }
+    }
+}
+
+/// Quien pregunta si cerrar es la página. Si el navegador se cayó, no hay a quién
+/// preguntar: se hace con un aviso de Windows, para que no quede sin salida.
+fn press_close() {
+    let this = PRESSED.fetch_add(1, Ordering::Relaxed) + 1;
+    CLOSING.notify_one();
+    tokio::spawn(async move {
+        sleep(PATIENCE + Duration::from_secs(1)).await;
+        let heard = || HEARD.load(Ordering::Relaxed) >= this;
+        if heard() || PRESSED.load(Ordering::Relaxed) > this {
+            return;
+        }
+        let question = "La ventana dejó de funcionar. ¿Guardar los mundos, apagar los servidores y cerrar?";
+        if tokio::task::spawn_blocking(|| agrees(question)).await.unwrap_or(false) && !heard() {
+            stop_all().await;
+            std::process::exit(0);
+        }
+    });
+}
 
 pub fn stay_aside() {
     ASIDE.store(true, Ordering::Relaxed);
@@ -72,7 +111,12 @@ pub fn aside() -> bool {
 const SCRIPT: &str = r#"
 document.documentElement.lang = 'es';
 document.documentElement.spellcheck = false;
-addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea, .selectable, .code, .address, .log')) e.preventDefault(); });
+// Copiar y pegar con el botón derecho, solo donde hay algo que copiar. Dioxus lo
+// quita de todas partes, así que ahí no hay que dejar que se entere.
+addEventListener('contextmenu', e => {
+  if (e.target.closest('input, textarea, .selectable, .code, .address, .log')) e.stopImmediatePropagation();
+  else e.preventDefault();
+}, true);
 for (const kind of ['dragover', 'drop']) addEventListener(kind, e => e.preventDefault());
 addEventListener('keydown', e => {
   if (e.key === 'F5' || e.key === 'F7' || ((e.ctrlKey || e.metaKey) && 'rpjgu'.includes(e.key.toLowerCase()))) e.preventDefault();
@@ -132,6 +176,8 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
         .with_visible(!hidden)
         .with_inner_size(LogicalSize::new(1180.0, 780.0))
         .with_min_inner_size(LogicalSize::new(NARROWEST, 480.0))
+        // Es de noche siempre: con el tema claro, los botones de la barra no se verían.
+        .with_theme(Some(Theme::Dark))
         // Dioxus la deja siempre encima mientras se desarrolla.
         .with_always_on_top(false);
     if aside() {
@@ -150,6 +196,8 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
         .with_background_color((NIGHT.0, NIGHT.1, NIGHT.2, 255))
         .with_data_directory(engine().folder().join("ventana"))
         .with_disable_drag_drop_handler(true)
+        // Lo mismo al desarrollar que en el programa que se reparte.
+        .with_disable_context_menu(true)
         .with_close_behaviour(WindowCloseBehaviour::WindowHides)
         .with_tray_icon_show_window_on_click(false)
         .with_windows_browser_args(format!("{BROWSER_ARGS} {}", rehearsal.unwrap_or_default()))
@@ -186,7 +234,7 @@ pub fn use_close_button() {
     dioxus::desktop::use_wry_event_handler(|event, _| {
         use dioxus::desktop::tao::event::{Event, WindowEvent};
         if matches!(event, Event::WindowEvent { event: WindowEvent::CloseRequested, .. }) {
-            CLOSING.notify_one();
+            press_close();
         }
     });
 }
@@ -221,10 +269,18 @@ async fn stop_all() {
 pub async fn leave(next: Option<&Path>) {
     stop_all().await;
     if let Some(program) = next {
-        let mut start = std::process::Command::new(program);
-        start.args(AGAIN.get().into_iter().flatten()).args([AFTER, &std::process::id().to_string()]);
-        if let Err(e) = start.spawn() {
-            complain(&format!("La versión nueva ya está puesta, pero no se pudo abrir. Ábrela tú.\n\n{e}"));
+        let open = || {
+            let mut start = std::process::Command::new(program);
+            start.args(AGAIN.get().into_iter().flatten()).args([AFTER, &std::process::id().to_string()]).spawn()
+        };
+        // A veces el antivirus no deja abrirla.
+        if let Err(e) = open() {
+            if update::back(program).is_ok() {
+                complain(&format!("Windows no dejó abrir la versión nueva, así que vuelve la que tenías.\n\n{e}"));
+                let _ = open();
+            } else {
+                complain(&format!("La versión nueva ya está puesta, pero no se pudo abrir. Ábrela tú.\n\n{e}"));
+            }
         }
     }
     LEAVING.store(true, Ordering::Relaxed);
@@ -233,9 +289,49 @@ pub async fn leave(next: Option<&Path>) {
     window.close();
 }
 
-/// Cuando todavía no hay ventana donde contarlo.
+/// Un aviso de Windows, para cuando no hay ventana donde contarlo. En un ensayo
+/// no sale en la pantalla de nadie: queda escrito.
+fn box_of(text: &str) -> Option<MessageDialog> {
+    if aside() {
+        eprintln!("aviso: {text}");
+        return None;
+    }
+    Some(MessageDialog::new().set_title(TITLE).set_description(text))
+}
+
 pub fn complain(text: &str) {
-    rfd::MessageDialog::new().set_title(TITLE).set_description(text).show();
+    if let Some(told) = box_of(text) {
+        told.show();
+    }
+}
+
+fn agrees(question: &str) -> bool {
+    box_of(question).is_none_or(|asked| asked.set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes)
+}
+
+/// La página de Microsoft donde se descarga.
+const WEBVIEW: &str = "https://developer.microsoft.com/es-es/microsoft-edge/webview2/consumer/";
+
+/// La ventana se dibuja con el navegador que trae Windows. Si no está, Dioxus se
+/// cerraría sin decir nada.
+pub fn can_open() -> bool {
+    if dioxus::desktop::wry::webview_version().is_ok() {
+        return true;
+    }
+    let question = "A este Windows le falta WebView2, la pieza de Microsoft con la que se dibuja la ventana. \
+        Instálala y vuelve a abrir bonfire.\n\n¿Abrir la página para descargarla?";
+    if agrees(question) {
+        crate::ui::browse(WEBVIEW);
+    }
+    false
+}
+
+/// Que las bibliotecas que se piden por su nombre salgan de la carpeta de Windows,
+/// y no de la de este programa. Va lo primero de todo. `build.rs` hace lo mismo con
+/// las que se cargan antes de llegar aquí.
+pub fn trust_only_windows() {
+    #[cfg(windows)]
+    native::trust_only_windows();
 }
 
 /// Trae al frente el bonfire que ya estaba abierto con esa carpeta y le pasa lo
@@ -258,6 +354,7 @@ mod native {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
     use windows_sys::Win32::System::Shutdown::ShutdownBlockReasonCreate;
     use windows_sys::Win32::System::Threading::SetProcessShutdownParameters;
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -281,6 +378,11 @@ mod native {
         text.encode_utf16().chain([0]).collect()
     }
 
+    pub fn trust_only_windows() {
+        // SAFETY: no recibe punteros, y se llama antes de abrir otros hilos.
+        unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+    }
+
     /// Barra de título del color de la noche, y aviso al pulsar la X.
     pub fn dress(window: &Window) {
         let hwnd = window.hwnd() as HWND;
@@ -300,7 +402,10 @@ mod native {
 
     unsafe extern "system" fn guard(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
         if message == WM_CLOSE && !LEAVING.load(Ordering::Relaxed) {
-            CLOSING.notify_one();
+            // Junto al reloj la página está parada, y no se puede preguntar.
+            // SAFETY: es un mensaje sin datos para esta misma ventana.
+            unsafe { PostMessageW(hwnd, BACK, 0, 0) };
+            press_close();
             return 0;
         }
         if message == BACK {

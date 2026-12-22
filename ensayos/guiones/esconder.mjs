@@ -30,6 +30,21 @@ await run({}, async (p, ok) => {
   await p.gone('¿Cerrar bonfire?');
   ok(await contesta(p, 'alt') === '1', 'soltar Alt no deja la página parada');
 
+  // Con otro diálogo a la vista, la pregunta sale encima.
+  await p.click('css:.brand');
+  await p.text('No hay una versión más nueva');
+  await close(p);
+  ok(await p.js(`document.querySelectorAll('dialog[open]').length`) === 2, 'pregunta aunque haya otro diálogo abierto');
+  await p.shot('170-cerrar-encima');
+  await p.click('Cancelar');
+  await p.gone('¿Cerrar bonfire?');
+  await p.key('Escape', 'Escape', 27);
+  await p.until(`!document.querySelector('dialog')`, 'todo cerrado');
+
+  // El botón derecho, solo donde hay algo que copiar.
+  const right = q => p.js(`(e => { const c = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); e.dispatchEvent(c); return c.defaultPrevented; })(document.querySelector('${q}'))`);
+  ok(!await right('.address') && await right('.camp-name'), 'se puede copiar con el botón derecho donde toca');
+
   await hide(p);
   await p.wait(500);
   (await jugar(address, 'Marta')).destroy();
@@ -86,6 +101,19 @@ await run({ fresh: false, args: [join(out, 'esconder'), '--escondido'] }, async 
   await p.click('Mundo de los viernes');
   await encender(p);
   await p.shot('171-tras-esconderse');
+});
+
+// Si el navegador se cae, la X sigue sirviendo: pregunta Windows en vez de la página.
+await run({ fresh: false }, async (p, ok) => {
+  await p.click('Mundo de los viernes');
+  await encender(p);
+  const address = await puerto(p);
+  p.crash();
+  await p.wait(500);
+  windows(p, 'cerrar');
+  ok(await ended(p), 'con la página caída también guarda y cierra');
+  ok(p.log().includes('aviso: La ventana dejó de funcionar.'), 'y antes lo pregunta');
+  ok(await jugar(address, 'Nadie').then(() => false, () => true), 'el servidor ya no está');
 });
 
 // Con un cambio a medias, primero se termina.

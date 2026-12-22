@@ -1,7 +1,19 @@
-//! Le pone el icono al programa. Se dibuja con `cargo run -p motor --example arte`.
+//! Le pone el icono al programa, que se dibuja con `cargo run -p motor --example
+//! arte`, y no le deja cargar bibliotecas de su propia carpeta.
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/bonfire.ico");
+    // Suele abrirse desde Descargas, donde cualquier página puede dejar un archivo.
+    // Sin esto, Windows buscaría ahí sus bibliotecas antes que en su carpeta.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg=/DEPENDENTLOADFLAG:0x800");
+        // Estas piden otras por dentro (cryptbase, sspicli y umpdc), y a esas no les
+        // llega lo de arriba. Se cargan más tarde, después de `trust_only_windows`.
+        for late in ["advapi32", "secur32", "powrprof"] {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:{late}.dll");
+        }
+        println!("cargo:rustc-link-arg=delayimp.lib");
+    }
     #[cfg(windows)]
     winresource::WindowsResource::new()
         .set_icon("assets/bonfire.ico")

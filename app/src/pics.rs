@@ -27,6 +27,17 @@ fn picture(image: &RgbaImage) -> String {
     art::png(image).map(|png| link("image/png", &png)).unwrap_or_default()
 }
 
+/// Lo que se sirve desde aquí, por el principio de su dirección.
+const OWN: [&str; 7] = ["icono", "dibujo", "paisaje", "postal", "aire", "mod", "bajado"];
+
+/// Si se puede enseñar una imagen. Algunas direcciones vienen en archivos de otra
+/// gente, y de esas solo valen las de internet: lo demás Dioxus lo busca en el
+/// disco, o en otro PC, y si no lo entiende cierra el programa.
+pub fn safe(src: &str) -> bool {
+    let kind = src.strip_prefix('/').and_then(|rest| rest.split('/').next()).unwrap_or_default();
+    src.starts_with("https://") || src.starts_with("data:image/") || OWN.contains(&kind)
+}
+
 /// Lo que cambia, o es mucho, no va en la hoja de estilos: la página lo pide
 /// con estas direcciones, como si fuera una web.
 pub fn use_pictures() {
@@ -161,4 +172,22 @@ thread_local! {
 pub fn camper(name: &str, light: Option<Flame>) -> Rc<str> {
     let key = format!("{}/{name}", light.map_or("", Flame::id));
     CAMPERS.with_borrow_mut(|all| all.entry(key).or_insert_with(|| picture(&art::camper(name, light)).into()).clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solo_se_ensenan_imagenes_de_internet_o_propias() {
+        let own = [drawing("casa", Flame::Alma), addon("isla", "a.jar"), arrived("b.jar")];
+        for good in own.iter().map(String::as_str).chain(["https://cdn.modrinth.com/a.webp", "data:image/png;base64,AA=="]) {
+            assert!(safe(good), "{good}");
+        }
+        for bad in
+            ["", "/", "//equipo/c/x.png", "/%FF", "http://dioxus.index.html/%FF", "file:///C:/x.png", "data:text/html,x", "a.png"]
+        {
+            assert!(!safe(bad), "{bad}");
+        }
+    }
 }

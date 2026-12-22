@@ -9,6 +9,17 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+/** Dónde busca Windows las bibliotecas que carga al abrir este programa. */
+function searchFlags(exe) {
+  const head = exe.readUInt32LE(0x3c), optional = head + 24, sections = optional + exe.readUInt16LE(head + 20);
+  const rva = exe.readUInt32LE(optional + 112 + 8 * 10);
+  for (let at = sections; at < sections + 40 * exe.readUInt16LE(head + 6); at += 40) {
+    const start = exe.readUInt32LE(at + 12), from = exe.readUInt32LE(at + 20);
+    if (rva >= start && rva < start + exe.readUInt32LE(at + 16)) return exe.readUInt16LE(rva - start + from + 0x4e);
+  }
+  return 0;
+}
+
 const root = resolve(import.meta.dirname, '..');
 const read = file => readFileSync(join(root, file), 'utf8');
 const version = read('Cargo.toml').match(/\[workspace\.package\]\s+version = "([^"]+)"/)[1];
@@ -23,6 +34,11 @@ execFileSync(process.execPath, [join(import.meta.dirname, 'licencias.mjs')], { s
 execFileSync('cargo', ['build', '--release', '-p', 'bonfire'], { cwd: root, stdio: 'inherit' });
 const built = join(resolve(process.env.CARGO_TARGET_DIR ?? join(root, 'target')), 'release', 'bonfire.exe');
 const dist = join(root, 'dist'), file = `bonfire-${version}.exe`, body = readFileSync(built);
+// Lo pone `app/build.rs`. Si dejara de hacerlo no se notaría en nada.
+if (searchFlags(body) !== 0x800) {
+  console.error('El programa cargaría bibliotecas de la carpeta en la que esté. Mira app/build.rs.');
+  process.exit(1);
+}
 mkdirSync(dist, { recursive: true });
 copyFileSync(built, join(dist, file));
 // El que se abre. Si ya está, no se toca: se actualiza él solo con su botón.

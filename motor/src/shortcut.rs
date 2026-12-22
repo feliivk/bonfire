@@ -70,9 +70,13 @@ impl Engine {
         let picture = files::read(&server.picture()).ok().flatten();
         let icon = server.dir.join("icono.ico");
         files::save(&icon, &icon_file(&record.icon, record.flame, picture.as_deref())?)?;
-        let link = folder.join(format!("{}.lnk", file_name(&record.name)));
-        let order = Order::Start(id.into());
-        write_link(&link, program, &order.words().join(" "), &icon, &format!("Enciende {} en bonfire", record.name))
+        let order = Order::Start(id.into()).words().join(" ");
+        // Puede haber otro con ese nombre que no sea suyo: el de Minecraft, por ejemplo.
+        let own = |link: &PathBuf| !link.exists() || read_link(link).is_ok_and(|(_, words)| words == order);
+        let name = file_name(&record.name);
+        let names = std::iter::once(format!("{name}.lnk")).chain((2..100).map(|n| format!("{name} ({n}).lnk")));
+        let link = names.map(|n| folder.join(n)).find(own).context("Ya hay muchos accesos con ese nombre en tu escritorio.")?;
+        write_link(&link, program, &order, &icon, &format!("Enciende {} en bonfire", record.name))
             .context("Windows no dejó crear el acceso directo.")?;
         Ok(link)
     }

@@ -636,6 +636,14 @@ async fn el_acceso_directo_enciende_ese_servidor() {
     if cfg!(windows) {
         let link = engine.shortcut_in(&id, &origen::fake_server(), &home.0).unwrap();
         assert_eq!(link.file_name().unwrap().to_string_lossy(), "¿Quién juega.lnk");
+        // Si el nombre ya es de otro, ese no se pisa; el propio se renueva.
+        let other = home.0.join("otros");
+        put(&other, "¿Quién juega.lnk", "de otro programa");
+        for _ in 0..2 {
+            let link = engine.shortcut_in(&id, &origen::fake_server(), &other).unwrap();
+            assert_eq!(link.file_name().unwrap().to_string_lossy(), "¿Quién juega (2).lnk");
+        }
+        assert_eq!(text(other.join("¿Quién juega.lnk")), "de otro programa");
         assert!(home.0.join("servidores").join(&id).join("icono.ico").exists());
     }
 }

@@ -28,9 +28,10 @@
 //! - `Descargas`: la carpeta que se mira.
 //! - `Inicio`: lo que Windows abriría al encender el PC.
 //! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `minimizar`,
-//!   que contesta dónde quedó, `restaurar`, `apagar-pc`, `alt`, que es soltar esa
-//!   tecla, o `menu N`, esa opción del icono junto al reloj. Un clic en él no se
-//!   puede imitar: no hace caso si está detrás de la flecha.
+//!   `restaurar`, `donde`, que contesta dónde está, igual que al minimizarla,
+//!   `apagar-pc`, `alt`, que es soltar esa tecla, o `menu N`, esa opción del icono
+//!   junto al reloj. Un clic en él no se puede imitar: no hace caso si está detrás
+//!   de la flecha.
 
 #[path = "../../motor/tests/origen/mod.rs"]
 mod origen;
@@ -139,10 +140,12 @@ fn windows_does(what: &str) {
         match what.split_once(' ') {
             Some(("menu", n)) => SendMessageW(icon, WM_COMMAND, n.parse().unwrap(), 0),
             _ if what == "cerrar" => PostMessageW(window, WM_CLOSE, 0, 0) as isize,
-            _ if what == "minimizar" => {
-                SendMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
-                // Junto al reloj la lleva la página, que tarda un poco más.
-                std::thread::sleep(Duration::from_millis(600));
+            _ if what == "minimizar" || what == "donde" => {
+                if what == "minimizar" {
+                    SendMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
+                    // Junto al reloj la lleva la página, que tarda un poco más.
+                    std::thread::sleep(Duration::from_millis(600));
+                }
                 let place = if IsIconic(window) != 0 {
                     "barra"
                 } else if IsWindowVisible(window) == 0 {

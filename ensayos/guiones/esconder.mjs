@@ -30,6 +30,13 @@ await run({}, async (p, ok) => {
   await p.gone('¿Cerrar bonfire?');
   ok(await contesta(p, 'alt') === '1', 'soltar Alt no deja la página parada');
 
+  // «Cerrar ventana» desde la barra de tareas, con ella minimizada: vuelve a preguntar.
+  ok(await contesta(p, 'minimizar') === 'barra', 'se minimiza');
+  await close(p);
+  ok(await contesta(p, 'donde') === 'sigue', 'la pregunta se ve');
+  await p.click('Cancelar');
+  await p.gone('¿Cerrar bonfire?');
+
   // Con otro diálogo a la vista, la pregunta sale encima.
   await p.click('css:.brand');
   await p.text('No hay una versión más nueva');

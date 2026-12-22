@@ -172,7 +172,8 @@ addEventListener('keydown', e => {
 
 fn head() -> String {
     format!(
-        "<link rel=\"icon\" href=\"data:,\"><style>{}{}{}</style><script>{SCRIPT}</script>",
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"{}\"><link rel=\"icon\" href=\"data:,\"><style>{}{}{}</style><script>{SCRIPT}</script>",
+        pics::policy(),
         pics::css(),
         include_str!("../assets/tokens.css"),
         include_str!("../assets/app.css")
@@ -261,7 +262,12 @@ pub fn use_close_button() {
 }
 
 pub fn show() {
-    window().set_visible(true);
+    let window = window();
+    window.set_visible(true);
+    #[cfg(windows)]
+    native::restore(&window);
+    #[cfg(not(windows))]
+    window.set_minimized(false);
 }
 
 pub fn minimize() {
@@ -420,6 +426,18 @@ mod native {
             }
             SetWindowSubclass(hwnd, Some(guard), 1, 0);
             SetProcessShutdownParameters(FIRST, 0);
+        }
+    }
+
+    /// La saca de la barra de tareas. No se le pide a tao, que no se entera de todas
+    /// las formas de minimizarla.
+    pub fn restore(window: &Window) {
+        let hwnd = window.hwnd() as HWND;
+        // SAFETY: `hwnd` es de esta ventana, que sigue abierta.
+        unsafe {
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
         }
     }
 

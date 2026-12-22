@@ -126,7 +126,9 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     let hidden = args.iter().any(|a| a == HIDDEN);
     let (folder, order) = (config.dir.clone(), Order::read(args));
 
-    let runtime = tokio::runtime::Runtime::new().expect("no se pudo preparar el programa");
+    // No se suelta nunca. Si algo falla en la ventana, soltarlo esperaría a que se
+    // apagaran los servidores: el programa ni terminaría ni dejaría abrir otro.
+    let runtime = Box::leak(Box::new(tokio::runtime::Runtime::new().expect("no se pudo preparar el programa")));
     let _inside = runtime.enter();
     let opened = files::adopt_old(&folder).and_then(|()| runtime.block_on(Engine::open(config)));
     match opened {

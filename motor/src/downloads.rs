@@ -148,7 +148,8 @@ mod tests {
         let (dir, mut seen, reads) = (temp("descargas"), Seen::new(), Cell::new(0));
         let read = |path: &Path| {
             reads.set(reads.get() + 1);
-            Some(Arrived::OnlyList(path.file_stem()?.to_string_lossy().into_owned())).filter(|_| !path.ends_with("fotos.zip"))
+            let name = path.file_stem()?.to_string_lossy().into_owned();
+            (name != "fotos").then_some(Arrived::OnlyList(name))
         };
         let mut look = |ends: &[&str], age| {
             let found = gather(&dir, ends, age, &mut seen, &read);

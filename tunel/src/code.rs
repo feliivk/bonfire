@@ -93,7 +93,7 @@ mod tests {
         let code = sample();
         let text = code.to_string();
         assert_eq!(text.parse::<InviteCode>().unwrap(), code);
-        let messy = format!("  {}\n{} ", &text[..40].to_uppercase(), &text[40..]);
+        let messy = format!("  {}\n{} ", text[..40].to_uppercase(), &text[40..]);
         assert_eq!(messy.parse::<InviteCode>().unwrap(), code);
     }
 

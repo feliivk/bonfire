@@ -305,7 +305,7 @@ fn Style(view: ServerView) -> Element {
             let Some(path) = pick::file("Elige una imagen", "Imágenes", &endings).await else { return };
             let work = async move {
                 let raw = tokio::fs::read(path).await?;
-                Ok(tokio::task::spawn_blocking(move || art::square(&raw, 64)).await??)
+                tokio::task::spawn_blocking(move || art::square(&raw, 64)).await?
             };
             let Some(square) = attempt(work).await else { return };
             picture.set(Some(pics::link("image/png", &square)));

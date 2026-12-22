@@ -36,7 +36,7 @@ const SEATS: usize = 6;
 
 /// Dónde se sienta cada uno, en píxeles del dibujo: x, y, y si mira a la izquierda.
 fn seat(i: usize) -> (i32, i32, bool) {
-    let (left, place) = (i % 2 == 0, i as i32 / 2);
+    let (left, place) = (i.is_multiple_of(2), i as i32 / 2);
     let away = 26 + place * 24;
     let x = if left { HEARTH.0 - away - CAMPER.0 as i32 } else { HEARTH.0 + away };
     (x, HEARTH.1 - 10 - (place % 2) * 2, !left)

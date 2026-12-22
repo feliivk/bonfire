@@ -165,7 +165,7 @@ fn Line(
     onchange: EventHandler<String>,
 ) -> Element {
     let id = use_hook(|| format!("texto-{}", crate::ui::next()));
-    let mut draft = use_signal(|| value());
+    let mut draft = use_signal(|| value.cloned());
     use_effect(move || draft.set(value()));
     rsx! {
         Setting { label, help, code, r#for: id.clone(),

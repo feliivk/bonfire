@@ -106,6 +106,13 @@ impl Nbt<'_> {
         Ok(i32::from_be_bytes(self.take(4)?.try_into()?).max(0) as usize)
     }
 
+    /// Pasa de largo una lista de números, de `size` bytes cada uno.
+    fn skip(&mut self, size: usize) -> Result<()> {
+        let many = self.length()?;
+        self.take(many * size)?;
+        Ok(())
+    }
+
     fn text(&mut self) -> Result<String> {
         let size = u16::from_be_bytes(self.take(2)?.try_into()?);
         Ok(String::from_utf8_lossy(self.take(size.into())?).into_owned())
@@ -135,7 +142,7 @@ impl Nbt<'_> {
                 }
             }
             6 => _ = self.take(8)?,
-            7 => _ = self.length().and_then(|n| self.take(n).map(|_| ()))?,
+            7 => self.skip(1)?,
             8 => {
                 let value = self.text()?;
                 if *path == ["Data", "LevelName"] && !value.trim().is_empty() {
@@ -166,8 +173,8 @@ impl Nbt<'_> {
                 self.walk(inner, path, out)?;
                 path.pop();
             },
-            11 => _ = self.length().and_then(|n| self.take(n * 4).map(|_| ()))?,
-            12 => _ = self.length().and_then(|n| self.take(n * 8).map(|_| ()))?,
+            11 => self.skip(4)?,
+            12 => self.skip(8)?,
             0 => {}
             _ => bail!("level.dat está dañado"),
         }

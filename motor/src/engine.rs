@@ -454,9 +454,14 @@ impl Engine {
 
     pub fn allow(&self, id: &str, friend: Option<&str>, change: impl FnOnce(&mut Access)) -> Result<()> {
         let server = self.server(id)?;
-        server.edit(|r| match friend {
-            None => Some(change(&mut r.owner)),
-            Some(name) => r.friends.get_mut(name).map(change),
+        server.edit(|r| {
+            let who = match friend {
+                None => Some(&mut r.owner),
+                Some(name) => r.friends.get_mut(name),
+            };
+            if let Some(who) = who {
+                change(who);
+            }
         })?;
         self.sync_operators(&server)?;
         self.changed(&server);

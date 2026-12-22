@@ -75,7 +75,7 @@ fn Words(
     #[props(default)] tall: bool,
     onsave: Callback<String, bool>,
 ) -> Element {
-    let mut draft = use_signal(|| value());
+    let mut draft = use_signal(|| value.cloned());
     use_effect(move || draft.set(value()));
     let mut leave = move || {
         let text = draft().trim().to_string();

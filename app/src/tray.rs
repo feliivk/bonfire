@@ -80,7 +80,7 @@ pub fn use_tray(mut leave: impl FnMut() + 'static) {
     // Todos los menús comparten un solo aviso, y Dioxus se lo da al de la barra.
     use_muda_event_handler(move |event| {
         come_back();
-        if event.id() == &LEAVE {
+        if *event.id() == LEAVE {
             leave();
         }
     });

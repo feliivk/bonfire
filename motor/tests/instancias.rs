@@ -307,7 +307,7 @@ async fn prepara_los_mods_para_el_launcher_de_un_amigo() {
     let disk = Folder::new("paquete-disco");
     let files = origen::handmade(&disk.0);
     // Uno que en el PC de quien juega no hace nada.
-    put(&files, "mods/lithium-1.0.jar", &addon("lithium", "1.0"));
+    put(&files, "mods/lithium-1.0.jar", addon("lithium", "1.0"));
     let engine = open(&home.0, &origin).await.unwrap();
     let found = engine.look("minecraft", &files).await.unwrap();
     let id = installed(&engine, new("Zombis: ¿y ahora?", NewWay::Import(Box::new(found)))).await;
@@ -478,7 +478,7 @@ async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
     assert_eq!(uploads.len(), 2);
     engine.add_addon(&forge, &create, Some(&uploads[1])).await.unwrap();
     let now = view(&engine, &forge);
-    assert_eq!((now.addons[0].title(), now.addons[0].version().as_deref()), ("Create", Some("1.0")));
+    assert_eq!((now.addons[0].title(), now.addons[0].version()), ("Create", Some("1.0")));
     let fresh = engine.update_addons(&forge).await.unwrap();
     let file = || view(&engine, &forge).addons.iter().map(|a| a.file.clone()).collect::<Vec<_>>();
     assert_eq!((fresh, file()), (vec!["Create".to_string()], vec!["create-2.0.jar".to_string()]));

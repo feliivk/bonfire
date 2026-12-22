@@ -246,7 +246,8 @@ async fn el_chat_de_voz_y_el_mapa_tambien_llegan() {
         }
     };
     assert_eq!(size, 1100, "la voz llega entera");
-    (engine.shutdown().await, friend.shutdown().await);
+    engine.shutdown().await;
+    friend.shutdown().await;
 }
 
 /// Minecraft busca la voz siempre en el mismo número, y el mod cierra el servidor
@@ -281,7 +282,8 @@ async fn el_puerto_de_la_voz_es_para_el_servidor_propio() {
     let before = until(&me, "la voz de mi amigo", heard).await.guests.remove(0);
 
     let (mine, other) = (installed(&me, basic("Mío")).await, installed(&me, basic("Otro")).await);
-    (talks(&me, &mine, Some(voice)), talks(&me, &other, Some(voice)));
+    talks(&me, &mine, Some(voice));
+    talks(&me, &other, Some(voice));
     me.start(&mine).await.unwrap();
     until(&me, "el mío encendido", |_| view(&me, &mine).phase == Phase::On).await;
     // La página de mi amigo se abre en otro sitio; su voz no puede.
@@ -304,7 +306,8 @@ async fn el_puerto_de_la_voz_es_para_el_servidor_propio() {
     until(&me, "el cierre", |_| matches!(view(&me, &other).phase, Phase::Crashed(_))).await;
     let Phase::Crashed(trouble) = view(&me, &other).phase else { unreachable!() };
     assert_eq!(trouble.title, "El chat de voz no pudo abrir su puerto");
-    (friend.shutdown().await, me.shutdown().await);
+    friend.shutdown().await;
+    me.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

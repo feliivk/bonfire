@@ -37,3 +37,6 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 tokio = { version = "1", features = ["signal"] }
+
+[lints]
+workspace = true

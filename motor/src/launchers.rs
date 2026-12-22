@@ -698,7 +698,7 @@ mod tests {
         let (deeper, lights) = (&instance.cards["a.jar"].record, &instance.cards["b.jar"].record);
         assert_eq!((deeper.author.as_str(), deeper.date.is_some(), deeper.for_players), ("KyaniteMods", true, false));
         assert!(lights.for_players && !lights.friends && instance.cards.len() == 2);
-        assert_eq!(known(&[root.clone()])["cc33"].title, "Deeper and Darker");
+        assert_eq!(known(std::slice::from_ref(&root))["cc33"].title, "Deeper and Darker");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

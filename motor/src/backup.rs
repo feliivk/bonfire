@@ -465,7 +465,7 @@ mod tests {
         };
         let mut all: Vec<Backup> = (0..6).map(|m| make(m, Reason::Automatic)).collect();
         all.extend((10..14).map(|m| make(m, Reason::Manual)));
-        all.sort_by(|a, b| b.at.cmp(&a.at));
+        all.sort_by_key(|b| std::cmp::Reverse(b.at));
         let gone: Vec<&str> = surplus(&all, 4).iter().map(|b| b.file.as_str()).collect();
         assert_eq!(gone, ["1", "0"]);
         assert_eq!(surplus(&all, 0).len(), 5, "siempre queda al menos una");

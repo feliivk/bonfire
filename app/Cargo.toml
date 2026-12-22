@@ -39,3 +39,6 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["io-util", "net"] }
 tunel = { path = "../tunel" }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+
+[lints]
+workspace = true

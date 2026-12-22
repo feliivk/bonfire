@@ -61,7 +61,7 @@ impl Kit {
             }
         }
         let fits = (1..=Self::UPLOADS).contains(&uploads.len());
-        fits.then(|| Kit { loader, uploads, missing: others.len(), others })
+        fits.then_some(Kit { loader, uploads, missing: others.len(), others })
     }
 
     /// Llega de otro PC: solo se deja lo que puede ir en una dirección o en la

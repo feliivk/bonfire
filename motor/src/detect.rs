@@ -726,7 +726,7 @@ mod tests {
         assert_eq!(look(&root).path, dir);
         put(&root, "otro/server.properties", "");
         assert!(inspect(&root, &builtin().unwrap()[0]).unwrap_err().to_string().contains("más de un servidor"));
-        assert_eq!(nearby(&[root.clone()]), [dir.clone(), root.join("otro")]);
+        assert_eq!(nearby(std::slice::from_ref(&root)), [dir.clone(), root.join("otro")]);
 
         // Encendido, Minecraft tiene bloqueado su mundo.
         let lock = File::options().write(true).open(dir.join("world/session.lock")).unwrap();

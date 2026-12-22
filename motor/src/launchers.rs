@@ -507,14 +507,16 @@ pub(crate) fn pack_of(homes: &[PathBuf], files: &[String]) -> Option<(PackInfo, 
     };
     let all = homes.iter().flat_map(|home| each(home)).filter_map(look);
     let (shared, mut pack, theirs) = all.max_by_key(|(shared, ..)| *shared)?;
-    if shared * 100 < files.len() * 60 {
+    // Un servidor pequeño puede llevar solo mods que también están en un modpack
+    // enorme, y no por eso es ese. Al suyo le faltan los que son solo para jugar.
+    if shared * 100 < files.len() * 60 || shared * 3 < theirs.len() {
         return None;
     }
     // Si un mod está allí en otra versión, el modpack tampoco es la misma, y no
     // hay forma de saber cuál. Uno que no está lo añadió el usuario.
     let stems: HashSet<String> = theirs.iter().map(|f| stem(f)).collect();
     let moved = files.iter().filter(|f| !theirs.contains(*f) && stems.contains(&stem(f))).count();
-    if moved * 50 > files.len() {
+    if moved > 0 {
         (pack.version, pack.upload) = Default::default();
     }
     Some((pack, files.iter().filter(|f| theirs.contains(*f) || stems.contains(&stem(f))).cloned().collect()))

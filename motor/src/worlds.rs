@@ -147,8 +147,10 @@ impl Nbt<'_> {
                 }
             }
             9 => {
-                let inner = self.byte()?;
-                for _ in 0..self.length()? {
+                let (inner, many) = (self.byte()?, self.length()?);
+                // Cada pieza ocupa algo; si no, unos pocos bytes darían mil vueltas.
+                ensure!(inner != 0 || many == 0, "level.dat está dañado");
+                for _ in 0..many {
                     path.push(String::new());
                     self.walk(inner, path, out)?;
                     path.pop();
@@ -215,6 +217,13 @@ mod tests {
         assert_eq!(world.version.as_deref(), Some("1.21.11"));
         assert_eq!((world.rules["keepInventory"].as_str(), world.rules["random_tick_speed"].as_str()), ("true", "9"));
         assert!(world.fits("1.21.11") && world.fits("26.3") && !world.fits("1.21.10"));
+
+        // Una lista de dos mil millones de nadas ocupa cinco bytes.
+        let endless = [named(10, "", &named(9, "x", &[0, 0x7f, 0xff, 0xff, 0xff])), vec![0]].concat();
+        let mut gz = GzEncoder::new(vec![], Compression::fast());
+        gz.write_all(&endless).unwrap();
+        std::fs::write(dir.join("level.dat"), gz.finish().unwrap()).unwrap();
+        assert!(read(&dir).unwrap_err().to_string().contains("dañado"));
 
         // Un archivo cortado da error, no un cuelgue ni un pánico.
         for cut in 1..root.len() - 1 {

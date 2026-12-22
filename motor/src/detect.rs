@@ -7,6 +7,7 @@ use crate::launchers;
 use crate::loaders::{ARGS_FILE, HOMES};
 use crate::packs;
 use crate::profile::{Profile, Source, Value};
+use crate::renew::{pack_order, version_in};
 use crate::server::{Advanced, BuildInfo, PackInfo, Record, usual_world};
 use crate::sources::neoforge_game;
 use crate::tree::Tree;
@@ -15,10 +16,12 @@ use crate::worlds::{self, World};
 use crate::{java, properties};
 use anyhow::{Context, Result, bail, ensure};
 use regex_lite::{Captures, Regex};
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime};
 use zip::ZipArchive;
 
@@ -133,7 +136,8 @@ fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
         version: record.version.clone(),
         loader: record.loader.clone().or_else(|| record.build.as_ref().map(|b| b.label.clone()).filter(|l| !l.is_empty())),
         build: record.build.clone().filter(|b| kind.source == Source::Own || mounted(tree, "servidor/", &b.start)),
-        advanced: record.advanced.clone(),
+        // Es una ruta del PC donde se hizo.
+        advanced: Advanced { java: None, ..record.advanced.clone() },
         memory: Some(record.memory),
         world: record.world.clone(),
         has_world: tree.has(&format!("servidor/{}/level.dat", record.world)),
@@ -165,7 +169,18 @@ pub(crate) fn jars(tree: &Tree, folder: &str) -> Vec<String> {
 impl Found {
     /// Si en este PC se juega con un modpack que lleva esos mismos mods, es ese.
     pub(crate) fn recognize(mut self, launchers: &[PathBuf]) -> Found {
-        self.pack = self.pack.or_else(|| Some(launchers::pack_of(launchers, &self.files)?.0));
+        if self.pack.is_none()
+            && let Some((mut pack, _)) = launchers::pack_of(launchers, &self.files)
+        {
+            // El nombre de lo que se descarga dice su versión, que puede no ser la
+            // que se juega aquí. Sin saber su Minecraft, se confundiría con él.
+            let named = self.path.is_file() && !self.version.is_empty();
+            let told = version_in(&self.path, &self.version).filter(|v| named && self.loader.as_ref() != Some(v));
+            if let Some(told) = told.filter(|told| pack_order(told, &pack.version) != Some(Ordering::Equal)) {
+                (pack.version, pack.upload) = (told, String::new());
+            }
+            self.pack = Some(pack);
+        }
         self
     }
 }
@@ -479,31 +494,43 @@ fn scripts(tree: &Tree) -> Scripts {
     Scripts { best: all.into_iter().max_by_key(|(rank, _)| *rank).map(|(_, script)| script), facts }
 }
 
+/// Lo que pueden ocupar entre todas las variables de un archivo. Los de verdad no
+/// pasan de unos KB, y uno puede estar escrito para que crezcan sin fin.
+const ROOM: usize = 256 << 10;
+
 /// Cambia las variables de una línea por su valor.
-fn expand(text: &str, vars: &HashMap<String, String>) -> String {
-    let rule = Regex::new(r"%~dp0\\?|%(\w+)%|\$\{(\w+)(?::?-([^}]*))?\}|\$(\w+)").unwrap();
+fn expand(text: &str, vars: &HashMap<String, String>, room: &mut usize) -> String {
+    static RULE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"%~dp0\\?|%(\w+)%|\$\{(\w+)(?::?-([^}]*))?\}|\$(\w+)").unwrap());
     let mut text = text.to_string();
     // Unas pueden usar otras.
     for _ in 0..4 {
-        let next = rule.replace_all(&text, |found: &Captures| {
+        let next = RULE.replace_all(&text, |found: &Captures| {
+            if *room == 0 {
+                return String::new();
+            }
             if found[0].starts_with("%~") {
                 return String::new();
             }
             let name = found.get(1).or(found.get(2)).or(found.get(4)).map_or("", |m| m.as_str());
             let other = found.get(3).map(|m| m.as_str().to_string());
-            vars.get(&name.to_lowercase()).cloned().or(other).unwrap_or_else(|| found[0].to_string())
+            let value = vars.get(&name.to_lowercase()).cloned().or(other).unwrap_or_else(|| found[0].to_string());
+            *room = room.saturating_sub(value.len());
+            value
         });
         if next == text {
             break;
         }
         text = next.into_owned();
+        if *room == 0 {
+            break;
+        }
     }
     text
 }
 
 fn understand(tree: &Tree, text: &str) -> (Option<Script>, HashMap<String, String>) {
     let set = Regex::new(r#"(?i)^(?:set|export|readonly|local)?\s*"?([a-z_]\w*)=(.*?)"?\s*$"#).unwrap();
-    let mut vars = HashMap::new();
+    let (mut vars, mut room) = (HashMap::new(), ROOM);
     let mut found = None;
     let joined = text.replace("\r\n", "\n").replace("^\n", " ").replace("\\\n", " ");
     for line in joined.lines() {
@@ -513,11 +540,11 @@ fn understand(tree: &Tree, text: &str) -> (Option<Script>, HashMap<String, Strin
             continue;
         }
         if let Some(pair) = set.captures(line).filter(|_| !lower.starts_with("java")) {
-            let value = expand(pair[2].trim().trim_matches(['"', '\'']), &vars);
+            let value = expand(pair[2].trim().trim_matches(['"', '\'']), &vars, &mut room);
             vars.insert(pair[1].to_lowercase(), value);
             continue;
         }
-        if let Some(script) = java_line(tree, &expand(line, &vars)) {
+        if let Some(script) = java_line(tree, &expand(line, &vars, &mut room)) {
             found = found.or(Some(script));
         }
     }
@@ -530,14 +557,26 @@ fn args_file(tree: &Tree, name: &str) -> Vec<String> {
     text.lines().filter(|l| !l.trim_start().starts_with('#')).flat_map(words).collect()
 }
 
+/// Una ruta de otro PC de la red. Solo con mirar si existe, Windows ya le manda
+/// el nombre de usuario y una prueba de la contraseña.
+fn elsewhere(path: &Path) -> bool {
+    match path.components().next() {
+        Some(Component::Prefix(start)) => !matches!(start.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+        _ => false,
+    }
+}
+
 fn java_line(tree: &Tree, text: &str) -> Option<Script> {
     let all = words(text);
     let stem = |w: &str| w.rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
     let at = all.iter().position(|w| ["java", "java.exe", "javaw", "javaw.exe"].contains(&stem(w).as_str()))?;
     let mut out = Script::default();
     let program = PathBuf::from(&all[at]);
-    if program.components().count() > 1 {
-        let whole = tree.folder().map_or(program.clone(), |root| root.join(&program));
+    if program.components().count() > 1
+        && !elsewhere(&program)
+        && let Some(root) = tree.folder()
+    {
+        let whole = root.join(&program);
         // En Linux se escribe sin `.exe`, y en Windows también funciona.
         out.java = [whole.clone(), whole.with_extension("exe")].into_iter().find(|p| p.is_file());
     }
@@ -695,6 +734,26 @@ mod tests {
         assert!(look(&dir).running);
         drop(lock);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Los archivos de Descargas se miran solos, así que mirarlos no puede hacer daño.
+    #[test]
+    fn un_archivo_malicioso_no_cuelga_nada_ni_sale_a_la_red() {
+        let dir = temp("malicioso");
+        put(&dir, "nada.txt", "x");
+        let tree = Tree::open(&dir).unwrap();
+        let bomb = format!("set A=0123456789\r\n{}java -jar %A%\r\n", "set A=%A%%A%%A%\r\n".repeat(5000));
+        let from = Instant::now();
+        let (_, vars) = understand(&tree, &bomb);
+        assert!(vars["a"].len() < 3 * ROOM);
+        assert!(from.elapsed() < Duration::from_secs(5), "tardó {:?}", from.elapsed());
+        #[cfg(windows)]
+        for (path, other) in [(r"\\otro-pc\java\java.exe", true), ("//otro-pc/java/java.exe", true), (r"C:\Java\java.exe", false)]
+        {
+            assert_eq!(elsewhere(Path::new(path)), other, "{path}");
+        }
+        assert!(!elsewhere(Path::new("java17/bin/java.exe")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

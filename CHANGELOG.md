@@ -2,6 +2,16 @@
 
 Cada línea sale tal cual en la ventana de actualizar.
 
+## 0.3.1 · 22 de diciembre de 2026
+
+- Un engranaje arriba a la derecha con los ajustes de la aplicación: qué hace al cerrarla, abrirse con el PC, el tamaño de todo y cuánto ocupa.
+- Ordena los modpacks y los mods por popularidad, descargas o fecha.
+- Empieza con un mapa descargado o con un mundo de otro launcher, y sigue con sus mismas reglas.
+- Al crear un mundo también eliges si hay aldeas y estructuras, y hasta dónde llega.
+- El servidor original va primero, y después Paper, Fabric, NeoForge y Forge.
+- La bienvenida habla de jugar con amigos, no solo de Minecraft.
+- Pulsar Alt ya no deja la ventana parada.
+
 ## 0.3.0 · 22 de diciembre de 2026
 
 - CurseForge funciona sin ninguna clave: baja el modpack con tu navegador y bonfire lo reconoce al llegar.

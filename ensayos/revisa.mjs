@@ -16,6 +16,7 @@ const check = `(() => {
     if (lines.size > 1) bad.push('dos líneas: ' + name(e));
     if (e.scrollWidth > e.clientWidth + 1) bad.push('texto cortado: ' + name(e));
   }
+  for (const e of document.querySelectorAll('.segments')) if (e.scrollWidth > e.clientWidth + 1) bad.push('opciones cortadas: ' + name(e));
   const clip = e => { for (let q = e.parentElement; q && q !== stage; q = q.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(q).overflowX)) return true; };
   for (const e of stage.querySelectorAll('*')) {
     const r = e.getBoundingClientRect();

@@ -97,8 +97,8 @@ pub fn Rules(rule: Rule, value: Value, #[props(default)] fixed: bool, onchange: 
 
 /// Más opciones que estas no caben a la vista.
 const AT_SIGHT: usize = 4;
-/// Y las letras que caben en esa fila sin apretar lo que explica.
-const IN_A_ROW: usize = 40;
+/// Y las letras que caben en esa fila en la ventana más estrecha.
+const IN_A_ROW: usize = 30;
 
 /// El control que le toca a cada clase de valor. `code` es cómo se llama en su
 /// archivo.

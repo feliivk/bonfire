@@ -40,7 +40,8 @@ await run({}, async (p, ok) => {
   await p.js(`document.querySelector('.toast .btn').click()`);
 
   await p.click('Plugins');
-  const used = () => p.js(`[...document.querySelectorAll('.mods .switch')].map(s => s.getAttribute('aria-label') + ': ' + s.checked).sort().join(', ')`);
+  const all = `[...document.querySelectorAll('.mods .switch')].map(s => s.getAttribute('aria-label') + ': ' + s.checked).sort().join(', ')`;
+  const used = () => p.js(all);
   await p.text('Apagado: no se encontró para la 26.4.1');
   await p.wait(200);
   await p.shot('102-plugin-apagado');
@@ -51,7 +52,7 @@ await run({}, async (p, ok) => {
   await p.wait(550);
   await p.click('Buscar versiones nuevas');
   await p.text('Se actualizó BlueMap.');
-  ok(await used() === 'Usar BlueMap: true, Usar Chunky: true', 'vuelve encendido');
+  await p.until(`${all} === 'Usar BlueMap: true, Usar Chunky: true'`, 'vuelve encendido');
   await p.click('Copias');
   await p.wait(200);
   const copies = await p.js(`document.querySelectorAll('.list > li').length`);

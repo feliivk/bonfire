@@ -3,6 +3,7 @@
 mod about;
 mod addons;
 mod advanced;
+mod allowlist;
 mod app;
 mod backups;
 mod camp;

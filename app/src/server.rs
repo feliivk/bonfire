@@ -2,6 +2,7 @@
 //! pestañas.
 
 use crate::addons::Addons;
+use crate::allowlist::Refused;
 use crate::app::SNAP;
 use crate::backups::Backups;
 use crate::camp::{Camp, Light};
@@ -121,6 +122,9 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                 Notice { text: "Hay cambios que se aplican al reiniciar.",
                     button { class: "btn btn-s", onclick: move |_| ask(Do::Restart, &id()), Icon { svg: icon::RELOAD } "Reiniciar" }
                 }
+            }
+            for player in view.refused.clone() {
+                Refused { key: "{player.name}", id: id(), player }
             }
             match tab() {
                 Tab::Friends => rsx! { Friends { view: view.clone() } },

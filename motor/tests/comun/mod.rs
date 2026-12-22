@@ -147,6 +147,15 @@ pub async fn play(address: &str, name: &str) -> BufReader<TcpStream> {
     stream
 }
 
+/// Llega hasta la puerta y no lo dejan pasar.
+pub async fn knock(address: &str, name: &str) {
+    let mut stream = BufReader::new(TcpStream::connect(address).await.unwrap());
+    stream.write_all(format!("{name}\n").as_bytes()).await.unwrap();
+    let mut hello = String::new();
+    timeout(LIMIT, stream.read_line(&mut hello)).await.unwrap().unwrap();
+    assert_eq!(hello, "");
+}
+
 pub fn text(path: PathBuf) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }

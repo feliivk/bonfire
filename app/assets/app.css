@@ -51,7 +51,7 @@ h3 { font-size: var(--text-base); line-height: 1.4; overflow-wrap: anywhere; min
 
 .small, .help, .btn-s, .chip, .segments span, .days span, .rail-lists h2, .sections > span, .place-state, .unit,
 .option p, .notice p, .item p, .setting p, .steps, .facts, .events, .progress, .toast, .hit-about, .hit-facts, .hit-side,
-.mods th, .mods td, .news { font-size: var(--text-sm); line-height: 1.5; }
+.mods th, .mods td, .news, .names { font-size: var(--text-sm); line-height: 1.5; }
 .mods strong { font-size: var(--text-base); }
 
 .mono, .code, .log, .dialog pre { font: var(--weight-text) var(--text-sm) / 1.6 var(--font-mono); }
@@ -937,7 +937,13 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .settings-lead { padding-bottom: var(--space-sm); }
 .settings-lead + .search { padding-bottom: var(--space-xs); }
 .setting[data-wide] { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-md); }
-.setting[data-wide] > .input { width: 100%; }
+.setting[data-wide] > .input, .setting[data-wide] > .stack-s { width: 100%; }
+.setting[data-wide] .order { max-width: 24rem; }
+
+.names { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+.names li { display: flex; align-items: center; max-width: 100%; min-height: var(--control-s); border-radius: var(--radius-control); corner-shape: notch; background: var(--color-paper-2); }
+.names li > span { padding: 0 var(--space-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.names li > span:not(:last-child) { padding-right: var(--space-2xs); }
 .command { padding-top: var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); }
 
 .days { display: inline-flex; gap: var(--space-3xs); }
@@ -1147,7 +1153,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .friend-more { padding-left: var(--space-xs); }
   .item { grid-template-columns: minmax(0, 1fr); }
   .notice { grid-template-columns: auto minmax(0, 1fr); }
-  .notice > .btn { grid-column: 2; justify-self: start; }
+  .notice > :is(.btn, .row) { grid-column: 2; justify-self: start; }
   h1 { font-size: var(--text-lg); }
   .welcome h1 { font-size: var(--text-xl); }
   .camper span { max-width: calc(24 * var(--px)); }

@@ -173,6 +173,7 @@ pub fn event(what: &What) -> String {
         What::Joined { player, friend: Some(friend) } if friend != player => format!("Entró {player} ({friend})"),
         What::Joined { player, .. } => format!("Entró {player}"),
         What::Left { player } => format!("Salió {player}"),
+        What::Refused { player, friend } => format!("La lista blanca no dejó entrar a {}", friend.as_ref().unwrap_or(player)),
         What::Backup => "Copia guardada".into(),
         What::BackupFailed(_) => "No se pudo hacer la copia".into(),
         What::Restored => "Copia restaurada".into(),

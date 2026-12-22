@@ -356,6 +356,7 @@ pub fn handmade(root: &Path) -> PathBuf {
     let properties = "server-port=25565\nmax-players=6\nwhite-list=true\nview-distance=9\nmotd=Zombis\nlevel-name=mundo\n\
                       enable-rcon=true\nrcon.password=secreta\nresource-pack-prompt=Hola\n";
     put(&files, "server.properties", properties);
+    put(&files, "whitelist.json", r#"[{ "uuid": "0-1", "name": "Steve" }]"#);
     put(&files, "mundo/level.dat", "mundo de siempre");
     put(&files, "mundo/region/r.0.0.mca", [9; 5000]);
     put(&files, "mundo/session.lock", "x");

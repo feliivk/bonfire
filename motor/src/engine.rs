@@ -118,6 +118,8 @@ pub struct ServerView {
     pub phase: Phase,
     pub since: Option<NaiveDateTime>,
     pub players: Vec<Player>,
+    /// A quién dejó fuera la lista del juego desde que se encendió.
+    pub refused: Vec<Player>,
     pub friends: Vec<FriendView>,
     pub usage: Option<Usage>,
     pub backups: Vec<Backup>,
@@ -308,6 +310,7 @@ impl Engine {
             phase: state.phase.clone(),
             since: state.since,
             players: state.players.clone(),
+            refused: state.refused.clone(),
             friends,
             usage: state.usage,
             backups: state.backups.clone(),

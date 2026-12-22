@@ -81,6 +81,48 @@ mod tests {
     }
 
     #[test]
+    fn sabe_a_quien_deja_fuera_la_lista_blanca() {
+        let game = builtin().unwrap().remove(0);
+        let rules = game.allowlist.as_ref().unwrap();
+        let refused = |raw: &str| {
+            let text = parse(&game.log.line, raw).text;
+            assert!(!game.log.left.0.is_match(&text), "no llegó a entrar: {text}");
+            let found = rules.refused.0.captures(&text)?;
+            Some((found["player"].to_string(), found.name("ip").map(|ip| ip.as_str().to_string())))
+        };
+        let steve = |ip: Option<&str>| Some(("Steve_1".to_string(), ip.map(String::from)));
+        for (raw, ip) in [
+            (
+                "[21:46:05 INFO]: Disconnecting Steve_1 (/127.77.0.3:50112): You are not whitelisted on this server!",
+                Some("127.77.0.3"),
+            ),
+            (
+                "[21:46:05] [Server thread/INFO]: Disconnecting Steve_1 (/[::1]:50112): You are not white-listed on this server!",
+                Some("[::1]"),
+            ),
+            (
+                "[21:46:05] [Server thread/INFO]: Disconnecting Steve_1 (IP hidden): You are not white-listed on this server!",
+                None,
+            ),
+            (
+                "[22Dec2026 04:20:11.123] [Server thread/INFO] [net.minecraft.server.network.ServerLoginPacketListenerImpl/]: Disconnecting \
+                 com.mojang.authlib.GameProfile@5c7bfdc1[id=0a-1b,name=Steve_1,properties={textures=[com.mojang.authlib.properties.Property@1a2b]},\
+                 legacy=false] (/127.77.0.3:50112): You are not white-listed on this server!",
+                Some("127.77.0.3"),
+            ),
+        ] {
+            assert_eq!(refused(raw), steve(ip), "{raw}");
+        }
+        for otra in [
+            "[21:46:05 INFO]: <Ana> Disconnecting Steve_1 (/127.77.0.3:50112): You are not whitelisted on this server!",
+            "[21:46:05 INFO]: Disconnecting Steve_1 (/127.77.0.3:50112): Server is full",
+            "[21:46:05 INFO]: Disconnecting @a (/127.77.0.3:50112): You are not whitelisted on this server!",
+        ] {
+            assert_eq!(refused(otra), None, "{otra}");
+        }
+    }
+
+    #[test]
     fn el_chat_no_puede_fingir_una_entrada() {
         let game = builtin().unwrap().remove(0);
         let joined = |raw: &str| {

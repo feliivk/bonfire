@@ -1,6 +1,7 @@
 //! El motor de bonfire: crea, arranca y cuida los servidores.
 
 pub mod addons;
+mod allowlist;
 pub mod art;
 pub mod backup;
 mod care;

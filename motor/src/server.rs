@@ -318,6 +318,15 @@ pub struct Player {
     pub who: Who,
 }
 
+impl Player {
+    pub fn friend(&self) -> Option<String> {
+        match &self.who {
+            Who::Friend(name) => Some(name.clone()),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Usage {
     pub memory: u64,
@@ -343,6 +352,7 @@ pub enum What {
     Crashed(String),
     Joined { player: String, friend: Option<String> },
     Left { player: String },
+    Refused { player: String, friend: Option<String> },
     Backup,
     BackupFailed(String),
     Restored,
@@ -373,6 +383,8 @@ pub(crate) struct State {
     pub lines: VecDeque<Line>,
     pub count: u64,
     pub players: Vec<Player>,
+    /// Quisieron entrar y no están en la lista del juego.
+    pub refused: Vec<Player>,
     pub stdin: Option<mpsc::UnboundedSender<String>>,
     pub launched: Option<Launched>,
     pub usage: Option<Usage>,
@@ -454,6 +466,7 @@ impl Server {
                 lines: VecDeque::new(),
                 count: 0,
                 players: vec![],
+                refused: vec![],
                 stdin: None,
                 launched: None,
                 usage: None,

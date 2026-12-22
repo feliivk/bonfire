@@ -135,6 +135,45 @@ async fn copias_con_el_servidor_encendido_y_vuelta_atras() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_quien_deja_fuera_la_lista_blanca_se_le_abre() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("lista"), Folder::new("lista-amigo"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Solo invitados")).await;
+    engine.set(&id, "lista_blanca", Value::Bool(true)).unwrap();
+    let error = engine.admit(&id, "Steve_1", true).await.unwrap_err().to_string();
+    assert!(error.contains("Enciende el servidor"), "{error}");
+    engine.start(&id).await.unwrap();
+    phase(&engine, Phase::On).await;
+
+    let friend = open(&away.0, &origin).await.unwrap();
+    let code = engine.invite(&id, "Ana").await.unwrap();
+    friend.join_at(&code, engine.host_addr(&id)).unwrap();
+    let there = until(&friend, "la dirección", |s| s.guests.first().is_some_and(|g| g.address.is_some())).await;
+    let address = there.guests[0].address.clone().unwrap();
+    knock(&address, "Steve_1").await;
+    let shut = until(&engine, "quién se quedó fuera", |s| !s.servers[0].refused.is_empty()).await.servers.remove(0);
+    assert_eq!(shut.refused, [Player { name: "Steve_1".into(), who: Who::Friend("Ana".into()) }]);
+    let first = What::Refused { player: "Steve_1".into(), friend: Some("Ana".into()) };
+    assert_eq!(shut.events[0].what, first);
+    // Insistir no llena el diario.
+    knock(&address, "Steve_1").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(view(&engine, &id).events.iter().filter(|e| e.what == first).count(), 1);
+
+    let error = engine.admit(&id, "Nadie", true).await.unwrap_err().to_string();
+    assert!(error.contains("no encontró a «Nadie»"), "{error}");
+    assert!(engine.admit(&id, "@a", true).await.is_err(), "nada de órdenes por el nombre");
+    engine.admit(&id, " Steve_1 ", true).await.unwrap();
+    assert_eq!(engine.allowed(&id).unwrap(), ["Steve_1"]);
+    assert!(view(&engine, &id).refused.is_empty(), "ya no hay nadie esperando");
+    let _he = play(&address, "Steve_1").await;
+    until(&engine, "jugando", |s| s.servers[0].players.len() == 1).await;
+    engine.admit(&id, "Steve_1", false).await.unwrap();
+    assert!(engine.allowed(&id).unwrap().is_empty());
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn un_amigo_con_permiso_lo_enciende() {
     let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("pide"), Folder::new("pide-amigo"));
     let engine = open(&home.0, &origin).await.unwrap();

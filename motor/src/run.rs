@@ -7,6 +7,7 @@ use crate::log::{self, Level};
 use crate::server::{Phase, Player, Process, Record, Server, Side, Trouble, What, Who};
 use anyhow::{Context, Result, bail};
 use chrono::Local;
+use regex_lite::Captures;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
@@ -38,6 +39,15 @@ fn address(text: &str) -> Option<IpAddr> {
     let text = text.trim_matches(['[', ']']);
     let ip: IpAddr = text.split('%').next()?.parse().ok()?;
     Some(ip.to_canonical())
+}
+
+/// Cada amigo llega por el túnel con su propia dirección.
+fn who(server: &Server, ip: &str) -> Who {
+    match address(ip) {
+        Some(IpAddr::V4(Ipv4Addr::LOCALHOST) | IpAddr::V6(Ipv6Addr::LOCALHOST)) => Who::Owner,
+        Some(ip) => server.friend_at(&ip.to_string()).map_or(Who::Unknown, Who::Friend),
+        None => Who::Unknown,
+    }
 }
 
 pub(crate) fn quiet(command: &mut Command) {
@@ -153,19 +163,17 @@ impl Engine {
         if text.trim().is_empty() {
             return;
         }
-        let joined = game.log.joined.0.captures(text).map(|found| Player {
-            // Cada amigo llega por el túnel con su propia dirección.
-            who: match address(&found["ip"]) {
-                Some(IpAddr::V4(Ipv4Addr::LOCALHOST) | IpAddr::V6(Ipv6Addr::LOCALHOST)) => Who::Owner,
-                Some(ip) => server.friend_at(&ip.to_string()).map_or(Who::Unknown, Who::Friend),
-                None => Who::Unknown,
-            },
+        let player = |found: Captures| Player {
+            who: found.name("ip").map_or(Who::Unknown, |ip| who(server, ip.as_str())),
             name: found["player"].to_string(),
-        });
+        };
+        let joined = game.log.joined.0.captures(text).map(player);
+        let refused = game.allowlist.as_ref().and_then(|l| l.refused.0.captures(text)).map(player);
         let left = game.log.left.0.captures(text).map(|found| found["player"].to_string());
 
         let mut ready = false;
         let mut gone = false;
+        let mut knocked = false;
         let limit = Duration::from_secs(game.launch.stop_seconds);
         let mut quiet = None;
         {
@@ -198,7 +206,13 @@ impl Engine {
             if let Some(player) = &joined {
                 state.players.retain(|p| p.name != player.name);
                 state.players.push(player.clone());
+                state.refused.retain(|p| p.name != player.name);
                 state.played = true;
+            }
+            if let Some(player) = &refused {
+                knocked = !state.refused.contains(player);
+                state.refused.retain(|p| p.name != player.name);
+                state.refused.push(player.clone());
             }
             if let Some(name) = &left {
                 let before = state.players.len();
@@ -212,7 +226,7 @@ impl Engine {
         if game.backup.saved.0.is_match(text) {
             server.saved.notify_waiters();
         }
-        let notable = ready || joined.is_some() || gone;
+        let notable = ready || joined.is_some() || gone || knocked;
         if ready {
             self.apply_settings(server);
             server.event(What::On);
@@ -226,11 +240,11 @@ impl Engine {
                 tokio::spawn(async move { engine.host_or_warn(&server).await });
             }
         }
+        if let Some(player) = refused.filter(|_| knocked) {
+            server.event(What::Refused { friend: player.friend(), player: player.name });
+        }
         if let Some(player) = joined {
-            let friend = match &player.who {
-                Who::Friend(name) => Some(name.clone()),
-                _ => None,
-            };
+            let friend = player.friend();
             let _ = server.edit(|r| {
                 let access = match &player.who {
                     Who::Owner => Some(&mut r.owner),
@@ -315,6 +329,7 @@ impl Engine {
             state.usage = None;
             state.since = None;
             state.players.clear();
+            state.refused.clear();
             state.phase = if crash { Phase::Crashed(trouble.clone()) } else { Phase::Off };
             (crash.then_some(trouble), again)
         };

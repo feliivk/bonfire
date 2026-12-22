@@ -6,6 +6,7 @@
 
 use chrono::Local;
 use motor::loaders::{ARGS_FILE, HOMES};
+use serde_json::{Value as Json, json};
 use std::io::Write;
 use std::path::Path;
 use std::process::exit;
@@ -60,6 +61,18 @@ fn read(file: &str) -> String {
 fn property(name: &str) -> String {
     let text = read("server.properties");
     text.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).unwrap_or_default().to_string()
+}
+
+/// Los nombres de la lista blanca.
+fn listed() -> Vec<String> {
+    let list: Vec<Json> = serde_json::from_str(&read("whitelist.json")).unwrap_or_default();
+    list.iter().filter_map(|one| Some(one["name"].as_str()?.to_string())).collect()
+}
+
+fn list(names: &[String]) {
+    let all: Vec<Json> =
+        names.iter().map(|name| json!({ "uuid": "00000000-0000-0000-0000-000000000000", "name": name })).collect();
+    std::fs::write("whitelist.json", serde_json::to_string_pretty(&all).unwrap()).unwrap();
 }
 
 #[tokio::main]
@@ -177,6 +190,15 @@ fn obey(line: &str) {
         ["gamerule", rule, value] => info(&format!("Gamerule {rule} is now set to: {value}")),
         ["op", player] => info(&format!("Made {player} a server operator")),
         ["deop", player] => info(&format!("Made {player} no longer a server operator")),
+        ["whitelist", "add", "Nadie"] => info("That player does not exist"),
+        ["whitelist", "add", player] => {
+            list(&[listed(), vec![player.into()]].concat());
+            info(&format!("Added {player} to the whitelist"));
+        }
+        ["whitelist", "remove", player] => {
+            list(&listed().into_iter().filter(|name| name != player).collect::<Vec<_>>());
+            info(&format!("Removed {player} from the whitelist"));
+        }
         ["difficulty", level] => info(&format!("The difficulty has been set to {level}")),
         ["say", ..] => info(&format!("[Not Secure] [Server] {}", &line[4..])),
         _ => info("Unknown or incomplete command, see below for error"),
@@ -189,6 +211,16 @@ async fn play(stream: TcpStream) {
     let mut lines = BufReader::new(read).lines();
     let Ok(Some(name)) = lines.next_line().await else { return };
     info(&format!("UUID of player {name} is 00000000-0000-0000-0000-000000000000"));
+    if property("white-list") == "true" && !listed().contains(&name) {
+        let who = match *FORGE {
+            true => format!(
+                "com.mojang.authlib.GameProfile@5c7bfdc1[id=00000000-0000-0000-0000-000000000000,name={name},properties={{}},legacy=false] (/{from})"
+            ),
+            false => format!("{name} (/{from})"),
+        };
+        info(&format!("Disconnecting {who}: You are not white-listed on this server!"));
+        return info(&format!("{who} lost connection: You are not white-listed on this server!"));
+    }
     info(&format!("{name} joined the game"));
     info(&format!("{name}[/{from}] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)"));
     let _ = write.write_all(b"hola\n").await;

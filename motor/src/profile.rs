@@ -32,6 +32,7 @@ pub struct Profile {
     pub icon: Option<String>,
     pub backup: BackupRules,
     pub operator: Option<Operator>,
+    pub allowlist: Option<Allowlist>,
     pub kinds: Vec<Kind>,
     pub groups: Vec<Group>,
     pub settings: Vec<Setting>,
@@ -224,6 +225,22 @@ pub struct BackupRules {
 pub struct Operator {
     pub grant: String,
     pub revoke: String,
+}
+
+/// La lista del propio juego con quién puede entrar.
+#[derive(Clone, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Allowlist {
+    /// El ajuste que la enciende.
+    pub setting: String,
+    /// Un JSON con el `name` de cada uno.
+    pub file: String,
+    pub add: String,
+    pub remove: String,
+    /// Dejó fuera a alguien por no estar: `player` y, si se ve, `ip`.
+    pub refused: Pattern,
+    /// No hay ninguna cuenta con ese nombre.
+    pub unknown: Pattern,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]
@@ -422,6 +439,9 @@ impl Profile {
             ensure!(Version::parse(&kind.oldest).is_some(), "«{}» no es una versión", kind.oldest);
         }
         ensure!(!self.ports.is_empty() && !self.kinds.is_empty() && !self.templates.is_empty(), "faltan datos");
+        if let Some(list) = &self.allowlist {
+            ensure!(keys.contains(&list.setting), "no existe el ajuste «{}»", list.setting);
+        }
         Ok(())
     }
 

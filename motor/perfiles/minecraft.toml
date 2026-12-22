@@ -398,6 +398,15 @@ after = ["save-on"]
 grant = "op {player}"
 revoke = "deop {player}"
 
+# Hasta la 1.20.1, la consola enseña la cuenta entera en vez del nombre.
+[allowlist]
+setting = "lista_blanca"
+file = "whitelist.json"
+add = "whitelist add {player}"
+remove = "whitelist remove {player}"
+refused = '^Disconnecting (?:com\.mojang\.authlib\.GameProfile@\w+\[id=[^,]*,name=)?(?<player>[A-Za-z0-9_.]{1,32})(?:,.*\])? \((?:/(?<ip>.+):\d+|[^/)]*)\): You are not white-?listed'
+unknown = '^That player does not exist'
+
 # ── Tipos de servidor ─────────────────────────────────────────
 
 [[kinds]]
@@ -824,7 +833,7 @@ targets = [
 key = "lista_blanca"
 group = "servidor"
 label = "Lista blanca"
-help = "Además de la invitación, solo entra quien esté en la lista. Se añade en Consola con: whitelist add Nombre"
+help = "Además de la invitación, solo entra quien esté en la lista."
 type = "toggle"
 default = false
 targets = [{ property = "white-list" }]

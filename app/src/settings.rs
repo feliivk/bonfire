@@ -2,6 +2,7 @@
 //! de bonfire. Se guardan al tocarlos.
 
 use crate::advanced::{Launch, Properties};
+use crate::allowlist::Allowed;
 use crate::instance::{Ask, ask};
 use crate::ui::{
     Confirm, Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, attempt, check, go, icon, reveal, tell,
@@ -58,15 +59,19 @@ pub fn Settings(view: ServerView) -> Element {
                 group => rsx! {
                     div {
                         for rule in game.settings.iter().filter(|s| s.group == group && s.target(&record.version).is_some()) {
-                            Rules {
-                                key: "{rule.key}",
-                                rule: rule.clone(),
-                                value: game.value(rule, &record.settings).clone(),
-                                fixed: rule.creation,
-                                onchange: {
-                                    let (id, key) = (id.clone(), rule.key.clone());
-                                    move |value| _ = check(engine().set(&id, &key, value))
-                                },
+                            Fragment { key: "{rule.key}",
+                                Rules {
+                                    rule: rule.clone(),
+                                    value: game.value(rule, &record.settings).clone(),
+                                    fixed: rule.creation,
+                                    onchange: {
+                                        let (id, key) = (id.clone(), rule.key.clone());
+                                        move |value| _ = check(engine().set(&id, &key, value))
+                                    },
+                                }
+                                if game.allowlist.as_ref().is_some_and(|l| l.setting == rule.key) && *game.value(rule, &record.settings) == Value::Bool(true) {
+                                    Allowed { id: id.clone(), on: view.phase == Phase::On }
+                                }
                             }
                         }
                     }

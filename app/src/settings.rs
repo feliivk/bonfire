@@ -6,6 +6,7 @@ use crate::allowlist::Allowed;
 use crate::instance::{Ask, ask};
 use crate::ui::{
     Confirm, Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, again, attempt, check, go, icon, reveal, say, tell,
+    turn,
 };
 use crate::{engine, words};
 use chrono::{Local, Timelike};
@@ -419,10 +420,15 @@ fn minutes(text: &str) -> Option<u16> {
 #[component]
 fn Timetable(id: String, schedule: Option<Schedule>, before: Option<Schedule>) -> Element {
     let id = use_hook(|| id);
-    // Al borrar una hora sigue la que había: dibujarla otra vez la vuelve a escribir.
+    // Al borrar una hora, o si no se pudo guardar, sigue la que había: dibujarla otra
+    // vez la vuelve a escribir.
     let mut round = use_signal(|| 0);
     let _ = round();
-    let set = use_callback(move |schedule| _ = check(engine().set_schedule(&id, schedule)));
+    let set = use_callback(move |schedule| {
+        if check(engine().set_schedule(&id, schedule)).is_none() {
+            round += 1;
+        }
+    });
     let Some(plan) = schedule else {
         return rsx! {
             div {
@@ -456,11 +462,11 @@ fn Timetable(id: String, schedule: Option<Schedule>, before: Option<Schedule>) -
                                 r#type: "checkbox",
                                 aria_label: name,
                                 checked: plan.days[i],
-                                onchange: move |e| {
+                                onclick: move |e| turn(&e, || {
                                     let mut plan = plan;
-                                    plan.days[i] = e.checked();
+                                    plan.days[i] = !plan.days[i];
                                     set(Some(plan));
-                                },
+                                }),
                             }
                             span { "{letter}" }
                         }

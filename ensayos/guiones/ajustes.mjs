@@ -1,5 +1,5 @@
 // Las reglas del juego, el nombre, el horario, las plantillas, reiniciar y borrar.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { apagar, crear, encender } from '../pasos.mjs';
@@ -43,8 +43,23 @@ await run({}, async (p, ok) => {
   await p.wait(200);
   await p.shot('71-horario');
   ok(record().schedule?.days?.[0] === false && record().schedule.days[1] === true, 'los días quedan guardados');
+  // Si no se puede guardar, el día y la hora se quedan como están de verdad.
+  const hour = `document.querySelector('#horario-on')`, day = n => `document.querySelector('.days label:nth-child(${n}) input').checked`;
+  mkdirSync(join(files, 'bonfire.json.tmp'));
+  await p.click('css:.days label:nth-child(2) input');
+  await p.text('No se pudo guardar');
+  await p.wait(150);
+  ok(await p.js(day(2)), 'el día no cambia si no se guardó');
+  await p.js(`(e => { e.value = '07:30'; e.dispatchEvent(new Event('change', { bubbles: true })); })(${hour})`);
+  await p.until(`${hour}.value === '18:00'`, 'ni la hora');
+  while (await p.js(`!!document.querySelector('.toast')`)) await p.click('css:.toast button');
+  rmSync(join(files, 'bonfire.json.tmp'), { recursive: true });
+  await p.click('css:.days label:nth-child(2) input');
+  await p.until(`!${day(2)}`, 'y después sí');
+  await p.click('css:.days label:nth-child(2) input');
+  await p.wait(150);
+  ok(record().schedule.days[1] === true, 'queda como estaba');
   // Una hora borrada no vale: vuelve la que había.
-  const hour = `document.querySelector('#horario-on')`;
   await p.js(`(e => { e.value = ''; e.dispatchEvent(new Event('change', { bubbles: true })); })(${hour})`);
   await p.until(`${hour}.value === '18:00'`, 'vuelve la hora que había');
   // Al quitarlo y volver a ponerlo, sigue el que era.

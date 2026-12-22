@@ -112,8 +112,8 @@ pub fn About() -> Element {
                         div { class: "stack-s",
                             h3 { "Ya está la versión {fresh.notice.version}" }
                             ul { class: "news",
-                                for note in fresh.notice.notes.clone() {
-                                    li { key: "{note}", "{note}" }
+                                for (i, note) in fresh.notice.notes.clone().into_iter().enumerate() {
+                                    li { key: "{i}", "{note}" }
                                 }
                             }
                             if !off.is_empty() {

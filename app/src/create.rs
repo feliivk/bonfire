@@ -169,7 +169,8 @@ fn Form(game: String, children: Element) -> Element {
                 options: WAYS.iter().map(|(_, id, label)| (id.to_string(), label.to_string())).collect::<Vec<_>>(),
                 value: now,
                 onchange: move |id: String| {
-                    if let Some(new) = WAYS.iter().find(|w| w.1 == id) {
+                    // Pulsar la misma no descarta lo que ya se eligió.
+                    if let Some(new) = WAYS.iter().find(|w| w.1 == id && w.0 != way()) {
                         chosen.set(None);
                         way.set(new.0);
                     }

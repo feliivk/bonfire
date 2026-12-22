@@ -1,9 +1,9 @@
 // Mods de varios sitios: buscar, leer la ficha, añadir, ordenar y quitar.
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { anchos } from '../revisa.mjs';
-import { apagar, bajar, crear, encender, navegador, state } from '../pasos.mjs';
+import { apagar, bajar, crear, elegir, encender, navegador, state } from '../pasos.mjs';
 
 const rows = `[...document.querySelectorAll('.mods tbody tr')].map(r => r.querySelector('strong').innerText).join(', ')`;
 
@@ -159,9 +159,50 @@ await run({}, async (p, ok) => {
   rmSync(failure);
   await p.wait(550);
 
+  // Uno que se quita y vuelve no abre su hoja solo.
+  const jei = 'Just Enough Items', total = await p.js(`document.querySelectorAll('.mods tbody tr').length`);
+  await p.click(jei);
+  await p.click('Quitar');
+  await p.until(`!document.querySelector('.dialog') && document.querySelectorAll('.mods tbody tr').length === ${total - 1}`, 'quitado');
+  elegir(p, join(p.dir, 'Descargas', 'jei-2.0.jar'));
+  await p.click('Desde un archivo');
+  await p.until(`document.querySelectorAll('.mods tbody tr').length === ${total}`, 'puesto otra vez');
+  await p.wait(300);
+  ok(!await p.js(`!!document.querySelector('.dialog')`), 'su hoja sigue cerrada');
+
   // Encendido no se tocan.
   await encender(p);
   await p.text('Para cambiarlos, apaga antes el servidor.');
   ok(await p.js(`[...document.querySelectorAll('.mods .switch')].every(s => s.disabled)`), 'encendido no se tocan');
   await p.shot('68-encendido');
+  await apagar(p);
+
+  // Sin un mod que tenía, antes se guarda el mundo. Si no se puede, lo decide quien juega.
+  const copies = join(p.dir, 'bonfire', 'copias', 'con-mods');
+  rmSync(copies, { recursive: true, force: true });
+  mkdirSync(join(copies, '..'), { recursive: true });
+  writeFileSync(copies, 'aquí no cabe una carpeta');
+  await p.click(jei);
+  await p.click('Quitar');
+  await p.until(`!document.querySelector('.dialog') && document.querySelectorAll('.mods tbody tr').length === ${total - 1}`, 'quitado');
+  await p.click('css:.camp-head .btn-main');
+  await p.until(`${state} === 'Se cerró'`, 'que no lo abra', 20000);
+  await p.wait(200);
+  ok((await p.js(notice)).startsWith('No se pudo guardar el mundo antes de abrirlo'), 'dice por qué: ' + await p.js(notice));
+  ok(await p.js(`document.querySelectorAll('.toast').length`) === 0, 'y no lo cuenta dos veces');
+  await p.shot('69d-sin-copia');
+  await anchos(p, ok)('sin copia', [320, 768]);
+  await p.click('Encender sin copia');
+  await p.text('¿Encender sin copia?');
+  await p.wait(350);
+  await p.shot('69e-encender-sin-copia');
+  await p.click('Cancelar');
+  await p.gone('¿Encender sin copia?');
+  ok(await p.js(state) === 'Se cerró', 'cancelar no lo abre');
+  await p.click('Encender sin copia');
+  await p.text('¿Encender sin copia?');
+  await p.click('css:.dialog .btn-danger');
+  await p.until(`${state} === 'Encendido, sin nadie jugando'`, 'encendido', 20000);
+  await p.wait(550);
+  await apagar(p);
 });

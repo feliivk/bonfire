@@ -179,6 +179,14 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
     let shared: Vec<&str> = view.addons.iter().filter(|a| a.for_friends()).map(|a| a.title()).collect();
     let list = sorted(view.addons.to_vec(), order(), &text.read());
     let shown = open().and_then(|file| view.addons.iter().find(|a| a.file == file).cloned());
+    // Al quitarlo, su hoja se va con él y no llega a decir que se cerró: si volviera a
+    // estar, se abriría sola.
+    let gone = open().is_some() && shown.is_none();
+    use_effect(use_reactive!(|gone| {
+        if gone {
+            open.set(None);
+        }
+    }));
     // Un modpack los cambia todos a la vez; un mod solo se añade.
     let packs = rules.project_type == "mod";
     let from_file = {

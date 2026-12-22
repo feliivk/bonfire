@@ -449,7 +449,7 @@ fn Copy(view: ServerView) -> Element {
                     }
                 }
                 Switch { label: "Con el mundo", help: "Si no, la copia empieza con un mundo nuevo.", on: world(), onchange: move |on| world.set(on) }
-                p { class: "small muted", "No pasan los amigos, porque cada código vale para un solo servidor, ni quien sea operador." }
+                p { class: "small muted", "No pasan los amigos, porque cada código vale para un solo servidor. El permiso de operador solo lo conservas tú." }
                 if let Some(first) = first.clone() {
                     p { class: "small muted", "{first}" }
                 }

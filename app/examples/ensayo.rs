@@ -1,22 +1,30 @@
 //! La ventana de verdad contra sitios de descarga y un Minecraft de mentira,
-//! para probarla sin internet y sin tocar los servidores del usuario:
+//! para probarla sin internet y sin tocar los servidores del usuario. La
+//! manejan los guiones de `ensayos/`; el primer argumento es su carpeta.
 //!
-//!   cargo build -p motor --example falso
-//!   cargo run -p fogata --example ensayo -- carpeta
+//! Variables:
+//! - `ENSAYO_NAVEGADOR`: argumentos de más para el navegador, como el puerto
+//!   por el que se maneja.
+//! - `ENSAYO_AMIGO=puerto`: abre también el bonfire de un amigo que nos invitó.
+//! - `ENSAYO_RED=internet`: usa la red de verdad en vez de quedarse en este PC.
+//! - `ENSAYO_LENTO=ms`: lo que tarda cada trozo de una descarga.
+//! - `ENSAYO_PC=1`: deja en `pc` un servidor como los que se montan a mano.
 //!
-//! `ENSAYO_NAVEGADOR` añade argumentos al navegador, como el puerto por el que
-//! se maneja. Con `ENSAYO_AMIGO=puerto` abre además la Fogata de un amigo que
-//! nos invitó, y obedece lo que se escriba en `amigo.txt`. Mientras exista el
-//! archivo `rotos`, las descargas llegan dañadas. `ENSAYO_RED=internet` usa la
-//! red de verdad en vez de quedarse en este PC. Con el archivo `bluemap`, ese
-//! plugin ya salió para la 26.4.
+//! Archivos de la carpeta, que se pueden cambiar sobre la marcha:
+//! - `amigo.txt`: una orden para el amigo.
+//! - `codigo.txt`: el código del amigo, cuando se usa la red de verdad.
+//! - `elegir.txt`: la ruta que se «elige» la próxima vez que se pida una.
+//! - `rotos`: mientras exista, las descargas llegan dañadas.
+//! - `bluemap`: ese plugin ya salió para la 26.4.
+//! - `pc`: donde se buscan servidores que ya se tuvieran.
 
 #[path = "../../motor/tests/origen/mod.rs"]
 mod origen;
 
+use motor::addons::Installed;
 use motor::art::Flame;
 use motor::sources::Endpoints;
-use motor::{Config, Engine, NewServer, Phase};
+use motor::{Config, Engine, NewServer, NewWay, Phase};
 use origen::Origin;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -44,7 +52,16 @@ fn config(dir: &Path) -> Config {
         },
         helper: origen::fake_server(),
         system_java: false,
+        places: Some(vec![self::dir().join("pc")]),
     }
+}
+
+/// Lo que eligió el guion en lugar de la ventana de Windows.
+fn picked() -> Option<PathBuf> {
+    let file = dir().join("elegir.txt");
+    let path = std::fs::read_to_string(&file).ok()?;
+    let _ = std::fs::remove_file(file);
+    Some(path.trim().into())
 }
 
 fn main() {
@@ -57,7 +74,8 @@ fn main() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let slow = Duration::from_millis(number("ENSAYO_LENTO").unwrap_or(0));
             let origin = Origin::start(0, slow).await;
-            tell.send(origin.endpoints()).unwrap();
+            // Como la de verdad, que solo mira si hay novedades en su carpeta.
+            tell.send(Endpoints { news: None, ..origin.endpoints() }).unwrap();
             loop {
                 origin.corrupt.store(dir().join("rotos").exists(), Ordering::Relaxed);
                 origin.late.store(dir().join("bluemap").exists(), Ordering::Relaxed);
@@ -66,15 +84,23 @@ fn main() {
         })
     });
     let _ = ENDPOINTS.set(told.recv().unwrap());
-    fogata::run(
-        config(&dir().join("Fogata")),
-        Some(fogata::Rehearsal {
+    if number("ENSAYO_PC").is_some() {
+        let files = origen::handmade(&dir().join("pc/Servidores"));
+        // Que solo escuche en este PC: si no, Windows pide permiso.
+        let properties = std::fs::read_to_string(files.join("server.properties")).unwrap();
+        std::fs::write(files.join("server.properties"), properties + "server-ip=127.0.0.1\n").unwrap();
+    }
+    bonfire::run(
+        config(&dir().join("bonfire")),
+        Some(bonfire::Rehearsal {
             browser_args: std::env::var("ENSAYO_NAVEGADOR").unwrap_or_default(),
             started: |me| {
                 if number("ENSAYO_AMIGO").is_some() {
                     tokio::spawn(friend(me));
                 }
             },
+            picks: picked,
+            again: vec![std::env::args().nth(1).unwrap()],
         }),
     )
 }
@@ -84,13 +110,11 @@ async fn friend(me: Engine) {
     let new = NewServer {
         name: "La isla de Marta".into(),
         flame: Flame::Lavanda,
+        group: String::new(),
         game: "minecraft".into(),
-        kind: "paper".into(),
-        version: "26.3".into(),
-        settings: Default::default(),
         memory: 1024,
-        world: None,
         terms: true,
+        way: NewWay::Scratch { kind: "paper".into(), version: "26.3".into(), settings: Default::default(), world: None },
     };
     let id = host.create(new).unwrap();
     // Que no se pelee por el puerto con los demás ensayos.
@@ -101,8 +125,12 @@ async fn friend(me: Engine) {
     let code = host.invite(&id, "Yo").await.unwrap();
     // En un solo PC, nuestro túnel ocuparía el puerto de su servidor apagado.
     let taken = std::net::TcpListener::bind(("127.0.0.1", number("ENSAYO_AMIGO").unwrap() as u16)).unwrap();
-    me.join_at(&code, host.host_addr(&id)).unwrap();
-    while me.snapshot().guests[0].news.is_none() {
+    if std::env::var("ENSAYO_RED").is_ok() {
+        std::fs::write(dir().join("codigo.txt"), &code).unwrap();
+    } else {
+        me.join_at(&code, host.host_addr(&id)).unwrap();
+    }
+    while me.snapshot().guests.first().is_none_or(|g| g.news.is_none()) {
         sleep(Duration::from_millis(50)).await;
     }
     drop(taken);
@@ -116,8 +144,15 @@ async fn friend(me: Engine) {
             "apagar" => host.stop(&id).await.unwrap(),
             "permitir" => host.allow(&id, Some("Yo"), |a| a.can_start = true).unwrap(),
             "quitar" => host.revoke(&id, "Yo").await.unwrap(),
+            "mods" => host.edit(&id, |r| r.addons = many()).unwrap(),
             "cerrar" => host.shutdown().await,
             other => eprintln!("orden desconocida: {other}"),
         }
     }
+}
+
+/// Tantos mods como trae un modpack.
+fn many() -> Vec<Installed> {
+    let one = |i| Installed { title: format!("Mod de prueba con un nombre normal {i}"), friends: true, ..Default::default() };
+    (1..=106).map(one).collect()
 }

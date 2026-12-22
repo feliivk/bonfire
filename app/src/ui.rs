@@ -15,17 +15,27 @@ use tokio::time::sleep;
 #[derive(Clone, PartialEq)]
 pub struct Toast {
     pub id: usize,
+    pub good: bool,
     pub text: String,
 }
 
 pub static TOASTS: GlobalSignal<Vec<Toast>> = Signal::global(Vec::new);
-static VOICE: OnceLock<mpsc::UnboundedSender<String>> = OnceLock::new();
+static VOICE: OnceLock<mpsc::UnboundedSender<Toast>> = OnceLock::new();
 
-/// Muestra un aviso. Se puede llamar desde cualquier hilo.
-pub fn tell(text: String) {
+fn toast(good: bool, text: String) {
     if let Some(voice) = VOICE.get() {
-        let _ = voice.send(text);
+        let _ = voice.send(Toast { id: next(), good, text });
     }
+}
+
+/// Cuenta un fallo. Se puede llamar desde cualquier hilo.
+pub fn tell(text: String) {
+    toast(false, text);
+}
+
+/// Cuenta algo que salió bien, solo cuando no se ve en la propia ventana.
+pub fn say(text: String) {
+    toast(true, text);
 }
 
 pub fn next() -> usize {
@@ -38,11 +48,11 @@ pub fn Toasts() -> Element {
     use_future(|| async {
         let (voice, mut heard) = mpsc::unbounded_channel();
         let _ = VOICE.set(voice);
-        while let Some(text) = heard.recv().await {
+        while let Some(toast) = heard.recv().await {
             let mut toasts = TOASTS.write();
             // Repetir el mismo fallo no llena la pantalla.
-            toasts.retain(|t| t.text != text);
-            toasts.push(Toast { id: next(), text });
+            toasts.retain(|t| t.text != toast.text);
+            toasts.push(toast);
             let extra = toasts.len().saturating_sub(3);
             toasts.drain(..extra);
         }
@@ -73,9 +83,10 @@ fn Told(toast: Toast) -> Element {
     rsx! {
         div {
             class: "toast",
+            "data-good": if toast.good { "" },
             onmouseenter: move |_| held.set(true),
             onmouseleave: move |_| held.set(false),
-            Icon { svg: icon::WARNING }
+            Icon { svg: if toast.good { icon::CHECK } else { icon::WARNING } }
             p { "{toast.text}" }
             button {
                 class: "btn btn-quiet btn-s btn-icon",
@@ -143,19 +154,40 @@ pub fn reveal(path: &std::path::Path) {
     }
 }
 
-fn copy(text: &str) -> bool {
-    // En Linux lo copiado desaparece con quien lo copió: se guarda abierto.
+/// Usa el portapapeles. En Linux lo copiado desaparece con quien lo copió, así
+/// que se guarda abierto.
+fn clipboard<T>(work: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> Result<T, arboard::Error> {
     static CLIPBOARD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
-    let mut clipboard = CLIPBOARD.lock().unwrap();
-    if clipboard.is_none() {
-        *clipboard = arboard::Clipboard::new().ok();
+    let mut open = CLIPBOARD.lock().unwrap();
+    if open.is_none() {
+        *open = Some(arboard::Clipboard::new()?);
     }
-    let done = clipboard.as_mut().is_some_and(|c| c.set_text(text).is_ok());
-    if !done {
-        *clipboard = None;
-        tell("Otro programa está usando el portapapeles. Prueba otra vez.".into());
+    let result = work(open.as_mut().unwrap());
+    if result.is_err() {
+        *open = None;
     }
-    done
+    result
+}
+
+const BUSY: &str = "Otro programa está usando el portapapeles. Prueba otra vez.";
+
+fn copy(text: &str) -> bool {
+    clipboard(|c| c.set_text(text)).map_err(|_| tell(BUSY.into())).is_ok()
+}
+
+/// Lo que se copió fuera, si es texto.
+pub fn paste() -> Option<String> {
+    match clipboard(|c| c.get_text()) {
+        Ok(text) => Some(text),
+        Err(arboard::Error::ContentNotAvailable) => {
+            tell("Lo que copiaste no es texto. Copia el código otra vez.".into());
+            None
+        }
+        Err(_) => {
+            tell(BUSY.into());
+            None
+        }
+    }
 }
 
 // ── Piezas ────────────────────────────────────────────────────
@@ -168,8 +200,10 @@ pub mod icon {
         };
     }
     icons! {
-        CHEVRON = "chevron-down", CLOSE = "close", COPY = "copy", FOLDER = "folder", INFO = "circle-info",
-        JOIN = "login", PLUS = "plus", POWER = "power", RELOAD = "reload", TRASH = "trash", WARNING = "warning-diamond",
+        ARCHIVE = "archive", CHECK = "check", CHEVRON = "chevron-down", CLOSE = "close", COPY = "copy", DOWNLOAD = "download",
+        EDIT = "pencil", FOLDER = "folder", HOME = "home", IMAGE = "image", INFO = "circle-info", JOIN = "login", KEY = "key",
+        LINK = "external-link", MONITOR = "monitor", MORE = "more-horizontal", PACKAGE = "package", PLUS = "plus", POWER = "power",
+        RELOAD = "reload", SEARCH = "search", TRASH = "trash", UNDO = "undo", UPLOAD = "upload", WARNING = "warning-diamond",
     }
 }
 
@@ -177,6 +211,19 @@ pub mod icon {
 pub fn Icon(svg: &'static str) -> Element {
     rsx! {
         span { class: "icon", aria_hidden: "true", dangerous_inner_html: svg }
+    }
+}
+
+/// Una imagen que puede no llegar: entonces se ve el icono de detrás.
+#[component]
+pub fn Pic(src: String, #[props(default)] pixels: bool, #[props(default = icon::PACKAGE)] svg: &'static str) -> Element {
+    rsx! {
+        span { class: "pic", "data-pixels": if pixels { "" }, aria_hidden: "true",
+            Icon { svg }
+            if !src.is_empty() {
+                img { src: "{src}", alt: "", loading: "lazy", decoding: "async", draggable: false }
+            }
+        }
     }
 }
 
@@ -214,11 +261,13 @@ pub fn CopyButton(text: Callback<(), String>, label: String, #[props(default)] c
     }
 }
 
-/// Una línea de ajustes: qué es, qué cambia y el control a la derecha.
+/// Una línea de ajustes: qué es, qué cambia y el control a la derecha. `code`
+/// es cómo se llama en su archivo.
 #[component]
 pub fn Setting(
     label: String,
     #[props(default)] help: String,
+    #[props(default)] code: String,
     #[props(default)] wide: bool,
     #[props(default)] r#for: String,
     children: Element,
@@ -230,6 +279,9 @@ pub fn Setting(
                     span { class: "label", "{label}" }
                 } else {
                     label { r#for: "{r#for}", "{label}" }
+                }
+                if !code.is_empty() {
+                    code { class: "mono", "{code}" }
                 }
                 if !help.is_empty() {
                     p { "{help}" }
@@ -244,6 +296,7 @@ pub fn Setting(
 pub fn Switch(
     label: String,
     #[props(default)] help: String,
+    #[props(default)] code: String,
     on: bool,
     #[props(default)] locked: bool,
     onchange: EventHandler<bool>,
@@ -253,6 +306,9 @@ pub fn Switch(
         div { class: "setting", "data-switch": "",
             div {
                 label { r#for: "{id}", "{label}" }
+                if !code.is_empty() {
+                    code { class: "mono", "{code}" }
+                }
                 if !help.is_empty() {
                     p { id: "{id}-ayuda", "{help}" }
                 }
@@ -311,6 +367,8 @@ pub fn Stepper(
 ) -> Element {
     // Cambia en cada intento para que lo escrito fuera de rango vuelva atrás.
     let mut round = use_signal(|| 0);
+    // Con un rango enorme nadie va de uno en uno: solo se escribe.
+    let short = max.saturating_sub(min) <= 1000;
     let mut set = move |wanted: i64| {
         let new = wanted.clamp(min, max);
         if new != value {
@@ -320,13 +378,15 @@ pub fn Stepper(
     };
     rsx! {
         div { class: "stepper", role: "group", aria_label: "{label}",
-            button {
-                r#type: "button",
-                class: "btn",
-                aria_label: "Bajar",
-                disabled: value <= min,
-                onclick: move |_| set(value - step),
-                "−"
+            if short {
+                button {
+                    r#type: "button",
+                    class: "btn",
+                    aria_label: "Bajar",
+                    disabled: value <= min,
+                    onclick: move |_| set(value - step),
+                    "−"
+                }
             }
             for key in [round()] {
                 input {
@@ -341,13 +401,15 @@ pub fn Stepper(
                     onchange: move |e| set(e.value().trim().parse().unwrap_or(value)),
                 }
             }
-            button {
-                r#type: "button",
-                class: "btn",
-                aria_label: "Subir",
-                disabled: value >= max,
-                onclick: move |_| set(value + step),
-                "+"
+            if short {
+                button {
+                    r#type: "button",
+                    class: "btn",
+                    aria_label: "Subir",
+                    disabled: value >= max,
+                    onclick: move |_| set(value + step),
+                    "+"
+                }
             }
             if !unit.is_empty() {
                 span { class: "unit", "{unit}" }
@@ -410,11 +472,12 @@ pub fn Memory(value: u32, total: u32, onchange: EventHandler<u32>) -> Element {
 /// La ventana del sistema para elegir una sola cosa. Se cierra con Escape o
 /// pulsando fuera.
 #[component]
-pub fn Dialog(title: String, onclose: EventHandler<()>, children: Element) -> Element {
+pub fn Dialog(title: String, #[props(default)] wide: bool, onclose: EventHandler<()>, children: Element) -> Element {
     rsx! {
         dialog {
             id: "dialogo",
             class: "dialog",
+            "data-wide": if wide { "" },
             aria_labelledby: "dialogo-titulo",
             "closedby": "any",
             onmounted: move |_| js("document.getElementById('dialogo').showModal()"),
@@ -436,6 +499,8 @@ pub fn Confirm(
     title: String,
     text: String,
     action: String,
+    /// Lo que pone el botón mientras dura.
+    #[props(default)]
     doing: String,
     #[props(default)] busy: bool,
     #[props(default)] danger: bool,
@@ -458,6 +523,67 @@ pub fn Confirm(
         }
     }
 }
+
+/// Lo que se puede hacer con algo, junto a donde se pulsó. `rows` es cuántas
+/// opciones lleva, para que quepan todas en la ventana.
+#[component]
+pub fn Menu(label: String, at: (f64, f64), rows: usize, onclose: EventHandler<()>, children: Element) -> Element {
+    rsx! {
+        div {
+            class: "menu-veil",
+            onclick: move |_| {
+                js("menu.close()");
+                onclose.call(());
+            },
+            oncontextmenu: move |_| onclose.call(()),
+        }
+        div {
+            class: "menu",
+            role: "menu",
+            aria_label: "{label}",
+            style: "--x:{at.0}px;--y:{at.1}px;--rows:{rows}",
+            onmounted: move |_| js("menu.open()"),
+            {children}
+        }
+    }
+}
+
+#[component]
+pub fn MenuItem(
+    svg: &'static str,
+    label: String,
+    #[props(default)] danger: bool,
+    #[props(default)] locked: bool,
+    onpick: EventHandler<()>,
+) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            role: "menuitem",
+            tabindex: "-1",
+            "data-danger": if danger { "" },
+            disabled: locked,
+            // Vuelve a donde se estaba antes de que lo elegido abra otra cosa.
+            onclick: move |_| {
+                js("menu.close()");
+                onpick.call(());
+            },
+            Icon { svg }
+            "{label}"
+        }
+    }
+}
+
+/// Dónde está lo que se acaba de pulsar, para abrir el menú debajo. Con el
+/// teclado no hay puntero al que preguntarle.
+pub async fn under_button() -> (f64, f64) {
+    let script = "const r = document.activeElement.getBoundingClientRect(); return [r.right, r.bottom + 4];";
+    let (right, bottom) = document::eval(script).join::<(f64, f64)>().await.unwrap_or_default();
+    (right - MENU_WIDTH, bottom)
+}
+
+/// Lo que mide `.menu` de ancho.
+const MENU_WIDTH: f64 = 256.0;
 
 #[component]
 pub fn Notice(#[props(default)] bad: bool, #[props(default)] title: String, text: String, children: Element) -> Element {

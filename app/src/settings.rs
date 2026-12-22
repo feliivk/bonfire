@@ -1,10 +1,9 @@
 //! Los ajustes de un servidor: los del juego, que salen de su perfil, y los
-//! de Fogata. Se guardan al tocarlos.
+//! de bonfire. Se guardan al tocarlos.
 
-use crate::app::{Page, open};
-use crate::ui::{
-    Confirm, Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, attempt, check, go, icon, reveal, tell,
-};
+use crate::advanced::{Launch, Properties};
+use crate::instance::{Ask, ask};
+use crate::ui::{Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, attempt, check, go, icon, reveal, tell};
 use crate::{engine, words};
 use chrono::{Local, Timelike};
 use dioxus::prelude::*;
@@ -17,6 +16,8 @@ use std::net::UdpSocket;
 const GENERAL: &str = "general";
 const SCHEDULE: &str = "horario";
 const MORE: &str = "mas";
+const LAUNCH: &str = "arranque";
+const PROPERTIES: &str = "propiedades";
 
 #[component]
 pub fn Settings(view: ServerView) -> Element {
@@ -25,23 +26,33 @@ pub fn Settings(view: ServerView) -> Element {
     let mut section = use_signal(|| game.groups.first().map_or(GENERAL.into(), |g| g.id.clone()));
     let sections = game.groups.iter().map(|g| (g.id.as_str(), g.name.as_str()));
     let sections = sections.chain([(GENERAL, "General"), (SCHEDULE, "Horario"), (MORE, "Carpeta y más")]);
+    let mut advanced = vec![(LAUNCH, "Arranque")];
+    if let Some(rules) = &game.properties {
+        advanced.push((PROPERTIES, &rules.file));
+    }
     let id = view.id.clone();
+    let entry = move |key: &'static str, name: &'static str| {
+        rsx! {
+            button { key: "{key}", aria_current: if section() == key { "true" }, onclick: move |_| section.set(key.into()), "{name}" }
+        }
+    };
     rsx! {
         div { class: "settings",
             nav { class: "sections", aria_label: "Grupos de ajustes",
                 for (key, name) in sections {
-                    button {
-                        key: "{key}",
-                        aria_current: if section() == key { "true" },
-                        onclick: move |_| section.set(key.into()),
-                        "{name}"
-                    }
+                    {entry(key, name)}
+                }
+                span { "Avanzado" }
+                for (key, name) in advanced {
+                    {entry(key, name)}
                 }
             }
             match section().as_str() {
                 GENERAL => rsx! { General { view: view.clone() } },
                 SCHEDULE => rsx! { Timetable { id, schedule: record.schedule } },
                 MORE => rsx! { More { view: view.clone() } },
+                LAUNCH => rsx! { Launch { view: view.clone() } },
+                PROPERTIES => rsx! { Properties { view: view.clone() } },
                 group => rsx! {
                     div {
                         for rule in game.settings.iter().filter(|s| s.group == group && s.target(&record.version).is_some()) {
@@ -72,22 +83,52 @@ pub fn Rules(rule: Rule, value: Value, #[props(default)] fixed: bool, onchange: 
             Setting { label, help, span { class: "chosen", {spoken(&rule.input, &value)} } }
         };
     }
-    match (rule.input.clone(), value) {
+    rsx! {
+        Control { label, help, input: rule.input.clone(), value, onchange }
+    }
+}
+
+/// Más opciones que estas no caben a la vista.
+const AT_SIGHT: usize = 4;
+/// Y las letras que caben en esa fila sin apretar lo que explica.
+const IN_A_ROW: usize = 40;
+
+/// El control que le toca a cada clase de valor. `code` es cómo se llama en su
+/// archivo.
+#[component]
+pub fn Control(
+    label: String,
+    #[props(default)] help: String,
+    #[props(default)] code: String,
+    input: Input,
+    value: Value,
+    #[props(default)] secret: bool,
+    onchange: EventHandler<Value>,
+) -> Element {
+    match (input, value) {
         (Input::Toggle, Value::Bool(on)) => rsx! {
-            Switch { label, help, on, onchange: move |on| onchange.call(Value::Bool(on)) }
+            Switch { label, help, code, on, onchange: move |on| onchange.call(Value::Bool(on)) }
         },
         (Input::Choice { options }, Value::Text(value)) => rsx! {
-            Setting { label: label.clone(), help,
-                Segments { label, options, value, onchange: move |v| onchange.call(Value::Text(v)) }
+            Setting { label: label.clone(), help, code,
+                if options.len() <= AT_SIGHT && options.iter().map(|(_, name)| name.chars().count()).sum::<usize>() <= IN_A_ROW {
+                    Segments { label, options, value, onchange: move |v| onchange.call(Value::Text(v)) }
+                } else {
+                    select { class: "select", aria_label: "{label}", onchange: move |e| onchange.call(Value::Text(e.value())),
+                        for (id, name) in options {
+                            option { key: "{id}", value: "{id}", selected: id == value, "{name}" }
+                        }
+                    }
+                }
             }
         },
         (Input::Number { min, max, unit }, Value::Int(value)) => rsx! {
-            Setting { label: label.clone(), help,
+            Setting { label: label.clone(), help, code,
                 Stepper { label, value, min, max, unit, onchange: move |v| onchange.call(Value::Int(v)) }
             }
         },
         (Input::Text { max }, Value::Text(value)) => rsx! {
-            Line { label, help, value, max, onchange: move |v| onchange.call(Value::Text(v)) }
+            Line { label, help, code, value, max, secret, onchange: move |v| onchange.call(Value::Text(v)) }
         },
         _ => rsx! {},
     }
@@ -110,18 +151,21 @@ fn spoken(input: &Input, value: &Value) -> String {
 fn Line(
     label: String,
     #[props(default)] help: String,
+    #[props(default)] code: String,
     value: ReadSignal<String>,
     max: usize,
+    #[props(default)] secret: bool,
     onchange: EventHandler<String>,
 ) -> Element {
     let id = use_hook(|| format!("texto-{}", crate::ui::next()));
     let mut draft = use_signal(|| value());
     use_effect(move || draft.set(value()));
     rsx! {
-        Setting { label, help, r#for: id.clone(),
+        Setting { label, help, code, r#for: id.clone(),
             input {
                 id,
                 class: "input",
+                r#type: if secret { "password" } else { "text" },
                 maxlength: "{max}",
                 autocomplete: "off",
                 value: "{draft}",
@@ -158,7 +202,7 @@ fn General(view: ServerView) -> Element {
         Some(address) => {
             format!("Quien esté en tu red entra en {address} sin código. Windows puede pedirte permiso la primera vez.")
         }
-        None => "Quien esté en tu misma red entra sin código ni Fogata.".into(),
+        None => "Quien esté en tu misma red entra sin código ni bonfire.".into(),
     };
     rsx! {
         div {
@@ -168,8 +212,11 @@ fn General(view: ServerView) -> Element {
                 max: 32,
                 onchange: move |name: String| _ = check(engine().rename(&name_id, &name)),
             }
-            Setting { label: "Color del fuego", help: "También es el del icono que se ve en Minecraft.",
+            Setting { label: "Color del fuego",
                 Flames { value: record.flame, onchange: move |flame| _ = check(engine().edit(&flame_id, |r| r.flame = flame)) }
+            }
+            Setting { label: "Icono y grupo", help: "El icono también es el que se ve en Minecraft.",
+                button { class: "btn", onclick: move |_| ask(Ask::Style(id.clone())), Icon { svg: icon::EDIT } "Cambiar" }
             }
             Setting { label: "Memoria", help: "Lo que puede gastar como máximo. Deja sitio para tu propio juego.",
                 Memory { value: record.memory, total, onchange: move |mb| _ = check(engine().edit(&memory_id, |r| r.memory = mb)) }
@@ -191,8 +238,33 @@ fn General(view: ServerView) -> Element {
     }
 }
 
+/// Qué versión usa y, si la elige bonfire, a cuál se puede pasar.
 #[component]
 fn Update(view: ServerView) -> Element {
+    let record = &view.record;
+    if let Some(pack) = &record.pack {
+        return rsx! {
+            Setting {
+                label: "Modpack",
+                help: "{words::pack(&pack.title, &pack.version)}, en {words::flavour(record)}. Las versiones las elige su autor: para pasar a otra, crea un servidor nuevo con ella.",
+                if let Some(page) = pack.provider.pack_page(&pack.slug) {
+                    a { class: "btn", href: "{page}", Icon { svg: icon::LINK } "Ver su página" }
+                }
+            }
+        };
+    }
+    if engine().game(&record.game).and_then(|g| g.kind(&record.kind)).is_ok_and(|k| k.hidden) {
+        return rsx! {
+            Setting { label: "Versión", help: "Usa la {record.version} con el programa que ya traía, así que no se actualiza desde aquí.",
+                span { class: "chosen", "{record.version}" }
+            }
+        };
+    }
+    rsx! { Releases { view } }
+}
+
+#[component]
+fn Releases(view: ServerView) -> Element {
     let id = use_hook(|| view.id.clone());
     let busy = use_signal(|| false);
     let mut wanted = use_signal(|| None::<String>);
@@ -294,7 +366,7 @@ fn Timetable(id: String, schedule: Option<Schedule>) -> Element {
             div {
                 Switch {
                     label: "Encender y apagar solo",
-                    help: "A las horas que elijas, si Fogata está abierta.",
+                    help: "A las horas que elijas, si bonfire está abierto.",
                     on: false,
                     onchange: move |_| set(Some(Schedule { days: [true; 7], on: 18 * 60, off: 0 })),
                 }
@@ -310,7 +382,7 @@ fn Timetable(id: String, schedule: Option<Schedule>) -> Element {
         div {
             Switch {
                 label: "Encender y apagar solo",
-                help: "A las horas que elijas, si Fogata está abierta.",
+                help: "A las horas que elijas, si bonfire está abierto.",
                 on: true,
                 onchange: move |_| set(None),
             }
@@ -360,18 +432,16 @@ fn More(view: ServerView) -> Element {
     let id = use_hook(|| view.id.clone());
     let mut name = use_signal(String::new);
     let mut saved = use_signal(|| false);
-    let mut asking = use_signal(|| false);
-    let busy = use_signal(|| false);
-    let (for_template, for_folder) = (id.clone(), id.clone());
-    let copies = match view.backups.len() {
-        0 => String::new(),
-        1 => " y su copia".into(),
-        n => format!(" y sus {n} copias"),
-    };
-    let going = if view.backups.is_empty() { "irá" } else { "irán" };
-    let installing = view.phase == Phase::Installing;
+    let (for_template, for_folder, for_copy, for_export) = (id.clone(), id.clone(), id.clone(), id.clone());
+    let ready = view.record.build.is_some() && view.phase != Phase::Installing;
     rsx! {
         div {
+            Setting { label: "Hacer una copia o llevarlo a otro PC", help: "Con el mundo o sin él. Los amigos no pasan a la copia.",
+                div { class: "row",
+                    button { class: "btn", disabled: !ready, onclick: move |_| ask(Ask::Copy(for_copy.clone())), Icon { svg: icon::COPY } "Copiar" }
+                    button { class: "btn", disabled: !ready, onclick: move |_| ask(Ask::Export(for_export.clone())), Icon { svg: icon::UPLOAD } "Exportar" }
+                }
+            }
             Setting {
                 label: "Guardar como plantilla",
                 help: "Podrás elegir estos mismos ajustes al crear otro servidor.",
@@ -411,22 +481,12 @@ fn More(view: ServerView) -> Element {
             Setting {
                 label: "Borrar el servidor",
                 help: if view.phase.alive() { "Apágalo antes." } else { "Va a la papelera de tu PC, con el mundo y las copias." },
-                button { class: "btn btn-danger", disabled: view.phase.alive() || installing, onclick: move |_| asking.set(true), "Borrar" }
-            }
-        }
-        if asking() {
-            Confirm {
-                title: "¿Borrar «{view.record.name}»?",
-                text: "El mundo{copies} {going} a la papelera de tu PC. Los códigos de tus amigos dejarán de funcionar.",
-                action: "Borrar",
-                doing: "Borrando",
-                danger: true,
-                busy: busy(),
-                onaccept: move |_| {
-                    let id = id.clone();
-                    go(busy, async move { engine().delete(&id).await }, |()| open(Page::Home));
-                },
-                onclose: move |_| asking.set(false),
+                button {
+                    class: "btn btn-danger",
+                    disabled: view.phase.alive() || view.phase == Phase::Installing,
+                    onclick: move |_| ask(Ask::Delete(id.clone())),
+                    "Borrar"
+                }
             }
         }
     }

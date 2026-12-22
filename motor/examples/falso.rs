@@ -1,13 +1,15 @@
 //! Un servidor de Minecraft de mentira para las pruebas: lee
-//! `server.properties`, escribe la misma consola y atiende su puerto.
+//! `server.properties`, escribe la misma consola y atiende su puerto. También
+//! hace de instalador de Forge y de NeoForge.
 //!
 //! Quien se conecta manda su nombre en la primera línea y ya «está jugando».
 
 use chrono::Local;
+use motor::loaders::{ARGS_FILE, HOMES};
 use std::io::Write;
 use std::path::Path;
 use std::process::exit;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -18,8 +20,33 @@ fn print(text: &str) {
     let _ = writeln!(std::io::stdout(), "{text}");
 }
 
+/// Forge escribe cada línea de otra manera.
+static FORGE: LazyLock<bool> = LazyLock::new(|| std::env::args().any(|a| a.starts_with("@libraries/net/")));
+
 fn say(level: &str, text: &str) {
-    print(&format!("[{} {level}]: {text}", Local::now().format("%H:%M:%S")));
+    let now = Local::now().format("%H:%M:%S");
+    match *FORGE {
+        true => print(&format!("[{now}] [Server thread/{level}] [minecraft/DedicatedServer]: {text}")),
+        false => print(&format!("[{now} {level}]: {text}")),
+    }
+}
+
+/// Lo que hace un instalador: dejar sus archivos en la carpeta donde se abre.
+fn install(jar: &Path) {
+    let name = jar.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let mut parts = name.splitn(3, '-');
+    let (Some(kind), Some(version), Some(loader)) = (parts.next(), parts.next(), parts.next()) else {
+        print("No es un instalador");
+        exit(1);
+    };
+    let (_, home, prefixed) = HOMES[if kind == "forge" { 0 } else { 1 }];
+    let folder = if prefixed { format!("{version}-{loader}") } else { loader.to_string() };
+    let dir = Path::new(home).join(folder);
+    print("Downloading libraries");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(ARGS_FILE), "-cp libraries/todo.jar\n").unwrap();
+    std::fs::write(jar.file_name().unwrap().to_string_lossy().into_owned() + ".log", "").unwrap();
+    print("The server installed successfully");
 }
 
 fn info(text: &str) {
@@ -40,20 +67,39 @@ async fn main() {
     if motor::interrupt_if_asked() {
         return;
     }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [jar, installer, order] = &args[..]
+        && (jar.as_str(), order.as_str()) == ("-jar", "--installServer")
+    {
+        return install(Path::new(installer));
+    }
+    std::fs::write("argumentos.txt", args.join("\n")).unwrap();
     if !read("eula.txt").contains("eula=true") {
         info("You need to agree to the EULA in order to run the server. Go to eula.txt for more info.");
         return;
     }
     print("Starting org.bukkit.craftbukkit.Main");
     info("Starting minecraft server version 26.3");
+    if Path::new("cuelga.txt").exists() {
+        // Como con algunos mods: el juego se rompe y el programa sigue abierto.
+        breaks("java.io.IOException: Unable to establish loopback connection");
+        info("Stopping server");
+        return sleep(Duration::from_secs(60)).await;
+    }
     if Path::new("falla.txt").exists() {
         say("ERROR", read("falla.txt").trim());
         exit(1);
     }
-    let ip = Some(property("server-ip")).filter(|i| !i.is_empty()).unwrap_or("0.0.0.0".into());
-    let Ok(listener) = TcpListener::bind(format!("{ip}:{}", property("server-port"))).await else {
-        say("WARN", "**** FAILED TO BIND TO PORT!");
-        exit(1);
+    // Siempre dentro de este PC, diga lo que diga `server-ip`: si escuchara en la
+    // red, Windows preguntaría al usuario en cada prueba.
+    let port = property("server-port");
+    let listener = match TcpListener::bind(format!("127.0.0.1:{port}")).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            say("WARN", "**** FAILED TO BIND TO PORT!");
+            say("WARN", &format!("The exception was: «{port}» {e}"));
+            exit(1);
+        }
     };
     info("Preparing level \"world\"");
     std::fs::create_dir_all("world/region").unwrap();
@@ -94,6 +140,12 @@ async fn main() {
     drop(lock);
 }
 
+/// Se rompe con las palabras de Minecraft.
+fn breaks(why: &str) {
+    say("ERROR", "Encountered an unexpected exception");
+    print(why);
+}
+
 fn obey(line: &str) {
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open("ordenes.txt").unwrap();
     writeln!(log, "{line}").unwrap();
@@ -101,12 +153,20 @@ fn obey(line: &str) {
     match words[..] {
         ["stop"] => {
             info("Stopping the server");
+            if Path::new("cuelga-al-salir.txt").exists() {
+                info("Stopping server");
+                return info("ThreadedAnvilChunkStorage: All dimensions are saved");
+            }
             exit(0);
         }
         ["crash"] => {
-            say("ERROR", "Encountered an unexpected exception");
-            print("java.lang.IllegalStateException: se rompió a propósito");
+            breaks("java.lang.IllegalStateException: se rompió a propósito");
             exit(3);
+        }
+        // Minecraft muchas veces sale como si nada después de romperse.
+        ["crash", "limpio"] => {
+            breaks("java.lang.IllegalStateException: se rompió sin decirlo al salir");
+            exit(0);
         }
         ["save-off"] => info("Automatic saving is now disabled"),
         ["save-on"] => info("Automatic saving is now enabled"),

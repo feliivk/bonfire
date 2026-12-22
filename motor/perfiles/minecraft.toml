@@ -23,9 +23,9 @@ content = "eula=true\n"
 
 [launch]
 command = [
-  "{java}", "-Xms512M", "-Xmx{memory}M", "{jvm}",
+  "{java}", "-Xms512M", "-Xmx{memory}M", "-Djdk.net.unixdomain.tmpdir={temp}", "{jvm}",
   "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
-  "-jar", "server.jar", "nogui",
+  "{start}", "nogui", "{args}",
 ]
 stop = "stop"
 stop_seconds = 90
@@ -33,14 +33,18 @@ say = "say {}"
 strip = "/"
 
 [log]
-line = '^\[\d\d:\d\d:\d\d(?:\] \[[^\]]*/| )(?<level>[A-Z]+)\](?::| \([^)]*\)) (?<text>.*)$'
+line = '^\[[^\]]*\d\d:\d\d:\d\d[^\]]*?(?:\] \[[^\]]*/| )(?<level>[A-Z]+)\](?: \[[^\]]*\])?(?::| \([^)]*\)) (?<text>.*)$'
 ready = '^Done \([\d.,]+s\)! For help'
-joined = '^(?<player>[^\s\[\]<>/]+)\[/(?<ip>[\d.]+):\d+\] logged in with entity id '
+joined = '^(?<player>[^\s\[\]<>/]+)\[/(?<ip>[\d.]+|\[[\da-fA-F:.%]+\]):\d+\] logged in with entity id '
 left = '^(?<player>[^\s\[\]<>/]+) lost connection: '
+broken = '^(?:Encountered an unexpected exception|Failed to start the minecraft server|Minecraft has crashed!)'
+cause = '^(?:Caused by: )?(?<cause>[\w.$]+(?:Exception|Error)\b.*)'
+closing = '^Stopping server'
 steps = [
   { pattern = '^Downloading mojang_', text = "Descargando Minecraft" },
   { pattern = '^Applying patches', text = "Preparando Paper" },
   { pattern = '^Loading libraries', text = "Cargando librerías" },
+  { pattern = '^(?:ModLauncher running|Launching target|Found mod file)', text = "Cargando los mods" },
   { pattern = '^(?:Starting minecraft server|Loading \d+ mods|Loading Minecraft )', text = "Arrancando Minecraft" },
   { pattern = '^Preparing (?:level|spawn area|start region)', text = "Preparando el mundo" },
 ]
@@ -50,17 +54,316 @@ file = "server.properties"
 [properties.fixed]
 server-port = "{port}"
 server-ip = "{address}"
-# Desde la 26.3 viene activada y nadie podría entrar. Aquí el filtro es la invitación.
-white-list = "false"
-enforce-whitelist = "false"
 
+# Las que se saben explicar. Las demás salen en la lista con su nombre.
+
+[[properties.known]]
+key = "enforce-whitelist"
+label = "Echar a quien no esté en la lista blanca"
+help = "Al recargar la lista, saca a los que ya no están en ella."
+type = "toggle"
+default = false
+from = "1.13"
+
+[[properties.known]]
+key = "force-gamemode"
+label = "Forzar el modo de juego"
+help = "Al entrar, cada jugador vuelve al modo elegido para el servidor."
+type = "toggle"
+default = false
+
+[[properties.known]]
+key = "generate-structures"
+label = "Generar aldeas y estructuras"
+help = "Solo cuenta en el terreno que todavía no se ha explorado."
+type = "toggle"
+default = true
+
+[[properties.known]]
+key = "spawn-animals"
+label = "Aparecen animales"
+type = "toggle"
+default = true
+until = "1.21.1"
+
+[[properties.known]]
+key = "spawn-npcs"
+label = "Aparecen aldeanos"
+type = "toggle"
+default = true
+until = "1.21.1"
+
+[[properties.known]]
+key = "enable-status"
+label = "Salir en la lista de servidores"
+help = "Si lo apagas, en Multijugador se ve como apagado, aunque se puede entrar."
+type = "toggle"
+default = true
+from = "1.16"
+
+[[properties.known]]
+key = "hide-online-players"
+label = "Esconder quién está jugando"
+help = "En la lista de servidores no se ven los nombres."
+type = "toggle"
+default = false
+from = "1.18"
+
+[[properties.known]]
+key = "enforce-secure-profile"
+label = "Exigir chat firmado"
+help = "Pide a cada jugador la firma de Mojang. Apagado, evita algunos avisos al escribir."
+type = "toggle"
+default = true
+from = "1.19"
+
+[[properties.known]]
+key = "prevent-proxy-connections"
+label = "Rechazar conexiones por VPN"
+help = "Compara con Mojang desde dónde se conecta cada jugador."
+type = "toggle"
+default = false
+
+[[properties.known]]
+key = "log-ips"
+label = "Escribir las direcciones IP en el registro"
+type = "toggle"
+default = true
+from = "1.20.2"
+
+[[properties.known]]
+key = "broadcast-console-to-ops"
+label = "Los operadores ven lo que se escribe en la consola"
+type = "toggle"
+default = true
+
+[[properties.known]]
+key = "broadcast-rcon-to-ops"
+label = "Los operadores ven lo que llega por RCON"
+type = "toggle"
+default = true
+from = "1.14"
+
+[[properties.known]]
+key = "enable-rcon"
+label = "Control a distancia (RCON)"
+help = "Deja mandar órdenes desde otro programa con una contraseña. Si no usas ninguno, mejor apagado."
+type = "toggle"
+default = false
+
+[[properties.known]]
+key = "rcon.port"
+label = "Puerto de RCON"
+type = "number"
+min = 1
+max = 65535
+default = 25575
+
+[[properties.known]]
+key = "rcon.password"
+label = "Contraseña de RCON"
+type = "text"
+max = 200
+default = ""
+secret = true
+
+[[properties.known]]
+key = "enable-query"
+label = "Responder a páginas de listas de servidores"
+type = "toggle"
+default = false
+
+[[properties.known]]
+key = "query.port"
+label = "Puerto para esas páginas"
+type = "number"
+min = 1
+max = 65535
+default = 25565
+
+[[properties.known]]
+key = "enable-jmx-monitoring"
+label = "Datos de rendimiento por JMX"
+type = "toggle"
+default = false
+from = "1.16"
+
+[[properties.known]]
+key = "sync-chunk-writes"
+label = "Guardar el mundo sin esperar turno"
+help = "Más seguro si se va la luz. Apagado puede ir más fluido en discos lentos."
+type = "toggle"
+default = true
+from = "1.16"
+
+[[properties.known]]
+key = "use-native-transport"
+label = "Red optimizada en Linux"
+type = "toggle"
+default = true
+
+[[properties.known]]
+key = "require-resource-pack"
+label = "Obligar a usar el paquete de recursos"
+help = "Quien lo rechace no puede entrar."
+type = "toggle"
+default = false
+from = "1.17"
+
+[[properties.known]]
+key = "resource-pack"
+label = "Paquete de recursos"
+help = "La dirección de internet de donde lo descarga cada jugador."
+type = "text"
+max = 500
+default = ""
+
+[[properties.known]]
+key = "resource-pack-prompt"
+label = "Mensaje al ofrecer el paquete de recursos"
+type = "text"
+max = 500
+default = ""
+from = "1.17"
+
+[[properties.known]]
+key = "resource-pack-sha1"
+label = "Huella del paquete de recursos"
+type = "text"
+max = 40
+default = ""
+
+[[properties.known]]
+key = "accepts-transfers"
+label = "Aceptar jugadores que llegan desde otro servidor"
+type = "toggle"
+default = false
+from = "1.20.5"
+
+[[properties.known]]
+key = "player-idle-timeout"
+label = "Echar a quien no se mueve"
+help = "En minutos. Con 0 no echa a nadie."
+type = "number"
+min = 0
+max = 1440
+default = 0
+
+[[properties.known]]
+key = "pause-when-empty-seconds"
+label = "Pausar cuando no hay nadie"
+help = "Segundos que espera antes de parar el mundo. Con 0 no se pausa."
+type = "number"
+min = 0
+max = 86400
+default = 60
+from = "1.21.2"
+
+[[properties.known]]
+key = "max-tick-time"
+label = "Cerrarlo si se queda colgado"
+help = "Milisegundos sin responder antes de cerrarse solo. Con -1 no lo hace nunca."
+type = "number"
+min = -1
+max = 600000
+default = 60000
+
+[[properties.known]]
+key = "max-world-size"
+label = "Tamaño máximo del mundo"
+help = "En bloques, desde el centro hasta el borde."
+type = "number"
+min = 1
+max = 29999984
+default = 29999984
+
+[[properties.known]]
+key = "entity-broadcast-range-percentage"
+label = "Distancia a la que se ven animales y monstruos"
+help = "En porcentaje. Bajarlo alivia la conexión."
+type = "number"
+min = 10
+max = 1000
+default = 100
+from = "1.16"
+
+[[properties.known]]
+key = "network-compression-threshold"
+label = "Comprimir lo que se envía"
+help = "A partir de cuántos bytes. Con -1 no comprime nada."
+type = "number"
+min = -1
+max = 65535
+default = 256
+
+[[properties.known]]
+key = "rate-limit"
+label = "Límite de paquetes por segundo"
+help = "Echa a quien envíe más. Con 0 no hay límite."
+type = "number"
+min = 0
+max = 100000
+default = 0
+from = "1.16.2"
+
+[[properties.known]]
+key = "op-permission-level"
+label = "Poder de los operadores"
+type = "choice"
+options = [["1", "Tocar la zona protegida"], ["2", "Trucos y bloques de comandos"], ["3", "Además, expulsar jugadores"], ["4", "Todo, también apagarlo"]]
+default = "4"
+
+[[properties.known]]
+key = "function-permission-level"
+label = "Poder de las funciones de los datapacks"
+type = "choice"
+options = [["1", "Mínimo"], ["2", "Trucos"], ["3", "Además, expulsar jugadores"], ["4", "Todo"]]
+default = "2"
+from = "1.14.4"
+
+[[properties.known]]
+key = "region-file-compression"
+label = "Cómo se comprime el mundo"
+type = "choice"
+options = [["deflate", "Ocupa menos"], ["lz4", "Guarda más rápido"], ["none", "Sin comprimir"]]
+default = "deflate"
+from = "1.20.5"
+
+[[properties.known]]
+key = "level-name"
+label = "Carpeta del mundo"
+help = "Con otro nombre se crea un mundo nuevo y el de ahora se queda guardado en su carpeta."
+type = "text"
+max = 60
+default = "world"
+
+[[properties.known]]
+key = "management-server-secret"
+label = "Clave del control por red"
+type = "text"
+max = 200
+default = ""
+secret = true
+from = "1.21.9"
+
+[[properties.known]]
+key = "management-server-tls-keystore-password"
+label = "Contraseña del certificado"
+type = "text"
+max = 200
+default = ""
+secret = true
+from = "1.21.9"
+
+# Lo que no se copia se vuelve a descargar o a crear. Los mods tampoco van: se
+# quedan como estén, y así una copia de un modpack no pesa medio giga de más.
 [backup]
 exclude = [
-  "server.jar", "libraries", "versions", "cache", "logs", "crash-reports",
-  ".fabric", "bundler", "world/session.lock", "world_nether/session.lock", "world_the_end/session.lock",
+  "libraries", "versions", "cache", "logs", "crash-reports", ".fabric", "bundler",
+  "*.jar", "mods/*.jar", "mods/*.apagado", "plugins/*.jar", "plugins/*.apagado", "*/session.lock",
 ]
 before = ["save-off", "save-all flush"]
-saved = '^Saved the game'
+saved = '^Saved the (?:game|world)'
 after = ["save-on"]
 
 [operator]
@@ -75,7 +378,14 @@ name = "Paper"
 summary = "Va más fluido y admite plugins. Tus amigos entran con el Minecraft normal."
 source = "paper"
 oldest = "1.16.5"
-addons = { title = "Plugins", one = "plugin", folder = "plugins", project_type = "plugin", loaders = ["paper", "spigot", "bukkit"] }
+[kinds.addons]
+title = "Plugins"
+one = "plugin"
+folder = "plugins"
+project_type = "plugin"
+loaders = ["paper", "spigot", "bukkit"]
+curseforge = { class = 5 }
+hangar = "PAPER"
 
 [[kinds]]
 id = "vanilla"
@@ -83,14 +393,87 @@ name = "Original"
 summary = "El servidor de Mojang, tal cual y sin añadidos."
 source = "mojang"
 oldest = "1.18.2"
+saved = '^ThreadedAnvilChunkStorage: All dimensions are saved'
 
 [[kinds]]
 id = "fabric"
 name = "Fabric"
-summary = "Para mods. Algunos también los tienen que instalar tus amigos."
+summary = "Para mods ligeros. Algunos también los tienen que instalar tus amigos."
 source = "fabric"
 oldest = "1.18.2"
-addons = { title = "Mods", one = "mod", folder = "mods", project_type = "mod", loaders = ["fabric"] }
+saved = '^ThreadedAnvilChunkStorage: All dimensions are saved'
+[kinds.addons]
+title = "Mods"
+one = "mod"
+folder = "mods"
+project_type = "mod"
+loaders = ["fabric"]
+curseforge = { class = 6, loader = 4 }
+
+[[kinds]]
+id = "neoforge"
+name = "NeoForge"
+summary = "Para mods grandes en versiones nuevas. Tus amigos instalan los mismos."
+source = "neoforge"
+oldest = "1.20.1"
+saved = '^ThreadedAnvilChunkStorage: All dimensions are saved'
+[kinds.addons]
+title = "Mods"
+one = "mod"
+folder = "mods"
+project_type = "mod"
+loaders = ["neoforge"]
+curseforge = { class = 6, loader = 6 }
+
+[[kinds]]
+id = "forge"
+name = "Forge"
+summary = "Para los mods y modpacks clásicos. Tus amigos instalan los mismos."
+source = "forge"
+oldest = "1.12.2"
+saved = '^ThreadedAnvilChunkStorage: All dimensions are saved'
+[kinds.addons]
+title = "Mods"
+one = "mod"
+folder = "mods"
+project_type = "mod"
+loaders = ["forge"]
+curseforge = { class = 6, loader = 1 }
+
+# Los dos que siguen solo salen al importar un servidor que ya existía. bonfire
+# lo arranca con su propio programa y no lo actualiza.
+
+[[kinds]]
+id = "otro"
+name = "Con plugins"
+summary = "Un servidor que ya tenías."
+source = "own"
+oldest = "1.0"
+hidden = true
+[kinds.addons]
+title = "Plugins"
+one = "plugin"
+folder = "plugins"
+project_type = "plugin"
+loaders = ["paper", "spigot", "bukkit"]
+curseforge = { class = 5 }
+hangar = "PAPER"
+
+[[kinds]]
+id = "mixto"
+name = "Con mods"
+summary = "Un servidor que ya tenías."
+source = "own"
+oldest = "1.0"
+saved = '^ThreadedAnvilChunkStorage: All dimensions are saved'
+hidden = true
+[kinds.addons]
+title = "Mods"
+one = "mod"
+folder = "mods"
+project_type = "mod"
+loaders = ["forge"]
+curseforge = { class = 6, loader = 1 }
 
 # ── Ajustes ───────────────────────────────────────────────────
 
@@ -114,7 +497,10 @@ help = "En pacífico no hay monstruos ni hambre. En difícil, el hambre puede ma
 type = "choice"
 options = [["peaceful", "Pacífico"], ["easy", "Fácil"], ["normal", "Normal"], ["hard", "Difícil"]]
 default = "normal"
-targets = [{ property = "difficulty", command = "difficulty {}" }]
+targets = [
+  { until = "1.13.2", property = "difficulty", command = "difficulty {}", values = { peaceful = "0", easy = "1", normal = "2", hard = "3" } },
+  { from = "1.14", property = "difficulty", command = "difficulty {}" },
+]
 
 [[settings]]
 key = "modo"
@@ -124,7 +510,10 @@ help = "El que recibe cada jugador la primera vez que entra."
 type = "choice"
 options = [["survival", "Supervivencia"], ["creative", "Creativo"], ["adventure", "Aventura"]]
 default = "survival"
-targets = [{ property = "gamemode", command = "defaultgamemode {}" }]
+targets = [
+  { until = "1.13.2", property = "gamemode", command = "defaultgamemode {}", values = { survival = "0", creative = "1", adventure = "2" } },
+  { from = "1.14", property = "gamemode", command = "defaultgamemode {}" },
+]
 
 [[settings]]
 key = "una_vida"
@@ -257,7 +646,7 @@ help = "Atacan desde el cielo a quien lleva tres noches sin dormir."
 type = "toggle"
 default = true
 targets = [
-  { until = "1.21.10", command = "gamerule doInsomnia {}" },
+  { from = "1.15", until = "1.21.10", command = "gamerule doInsomnia {}" },
   { from = "1.21.11", command = "gamerule spawn_phantoms {}" },
 ]
 
@@ -404,6 +793,15 @@ targets = [
 ]
 
 [[settings]]
+key = "lista_blanca"
+group = "servidor"
+label = "Lista blanca"
+help = "Además de la invitación, solo entra quien esté en la lista. Se añade en Consola con: whitelist add Nombre"
+type = "toggle"
+default = false
+targets = [{ property = "white-list" }]
+
+[[settings]]
 key = "cuentas"
 group = "servidor"
 label = "Comprobar las cuentas con Mojang"
@@ -485,6 +883,26 @@ help = "Minecraft no puede abrirlo en una versión anterior. Actualiza el servid
 pattern = 'Incompatible mods? (?:set|found)|Some of your mods are incompatible'
 title = "Hay mods que no encajan"
 help = "Mira en Consola cuál se queja. Suele faltar otro mod o ser de otra versión de Minecraft."
+
+[[problems]]
+pattern = 'Unable to establish loopback connection'
+title = "Java no pudo abrir su conexión interna"
+help = "Suele ser por un antivirus, una VPN o la carpeta temporal de Windows. Reinicia el PC y vuelve a encenderlo."
+
+[[problems]]
+pattern = '^(?:Caused by: |\s*§.)?[\w.$]+Exception: Attempted to load class \S+ for invalid dist DEDICATED_SERVER'
+title = "Hay un mod que es solo para jugar"
+help = "Ese mod va en el Minecraft de cada jugador, no en el servidor. Mira en Consola cuál es y apágalo en Mods."
+
+[[problems]]
+pattern = 'Missing or unsupported mandatory dependencies'
+title = "Falta un mod"
+help = "Mira en Consola cuál pide y de qué versión, y añádelo en Mods."
+
+[[problems]]
+pattern = '[Ff]ound (?:a )?duplicate mod|Duplicate mods? found'
+title = "Hay un mod repetido"
+help = "Mira en Consola cuál es y quita la versión más vieja en Mods."
 
 [[problems]]
 pattern = 'UnsupportedClassVersionError'

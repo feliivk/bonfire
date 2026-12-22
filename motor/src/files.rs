@@ -1,9 +1,10 @@
-//! La carpeta de Fogata y cómo se guardan los archivos en ella.
+//! La carpeta de bonfire y cómo se guardan los archivos en ella.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Serialize, de::DeserializeOwned};
+use std::fs::File;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Debug)]
 pub struct Dirs {
@@ -14,10 +15,10 @@ impl Dirs {
     /// Una carpeta a la vista, en la del usuario: Documentos suele estar en la
     /// nube, y un mundo abierto no se debe sincronizar mientras se juega.
     pub fn usual() -> PathBuf {
-        std::env::var_os("FOGATA_CARPETA")
+        std::env::var_os("BONFIRE_CARPETA")
             .map(PathBuf::from)
-            .or_else(|| std::env::home_dir().map(|h| h.join("Fogata")))
-            .unwrap_or_else(|| "Fogata".into())
+            .or_else(|| std::env::home_dir().map(|h| h.join("bonfire")))
+            .unwrap_or_else(|| "bonfire".into())
     }
 
     pub fn servers(&self) -> PathBuf {
@@ -36,6 +37,11 @@ impl Dirs {
         self.root.join("descargas")
     }
 
+    /// Los archivos de paso de Java.
+    pub fn temp(&self) -> PathBuf {
+        self.root.join("temporal")
+    }
+
     pub fn templates(&self) -> PathBuf {
         self.root.join("plantillas")
     }
@@ -43,6 +49,28 @@ impl Dirs {
     pub fn profiles(&self) -> PathBuf {
         self.root.join("perfiles")
     }
+
+    /// Las preferencias del programa, que no son de ningún servidor.
+    pub fn prefs(&self) -> PathBuf {
+        self.root.join("ajustes.json")
+    }
+}
+
+/// Hasta la 0.1 el programa se llamaba Fogata. Si su carpeta sigue ahí y la
+/// nueva no existe todavía, se le cambia el nombre y no se pierde nada.
+pub fn adopt_old(root: &Path) -> Result<()> {
+    let Some(old) = root.parent().map(|home| home.join("Fogata")) else { return Ok(()) };
+    if root.exists() || !old.is_dir() {
+        return Ok(());
+    }
+    let lock = old.join("fogata.lock");
+    if File::options().write(true).open(&lock).is_ok_and(|f| f.try_lock().is_err()) {
+        bail!("La versión anterior sigue abierta (se llamaba Fogata). Ciérrala y vuelve a abrir esta.");
+    }
+    let _ = std::fs::remove_file(&lock);
+    std::fs::rename(&old, root).with_context(|| {
+        format!("No se pudo cambiar el nombre de la carpeta {}. Cierra lo que la tenga abierta.", old.display())
+    })
 }
 
 /// Escribe en otro archivo y lo cambia al final: un corte de luz deja el
@@ -98,7 +126,8 @@ pub fn slug(name: &str) -> String {
     if short.is_empty() { "servidor".into() } else { short }
 }
 
-pub fn copy_dir(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> Result<()> {
+/// Copia una carpeta entera. `on` recibe los bytes de cada archivo copiado.
+pub fn copy_dir(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool, on: &dyn Fn(u64)) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from).with_context(|| format!("No se pudo leer {}", from.display()))? {
         let entry = entry?;
@@ -107,11 +136,66 @@ pub fn copy_dir(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> Result<
             continue;
         }
         if entry.file_type()?.is_dir() {
-            copy_dir(&source, &target, skip)?;
+            copy_dir(&source, &target, skip, on)?;
         } else {
-            std::fs::copy(&source, &target).with_context(|| format!("No se pudo copiar {}", source.display()))?;
+            on(std::fs::copy(&source, &target).with_context(|| format!("No se pudo copiar {}", source.display()))?);
         }
     }
+    Ok(())
+}
+
+/// Cuánto ocupa una carpeta, sin contar lo que se salta.
+pub fn weigh(dir: &Path, skip: &dyn Fn(&Path) -> bool) -> u64 {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| !skip(&e.path()));
+    entries
+        .map(|e| match e.file_type() {
+            Ok(kind) if kind.is_dir() => weigh(&e.path(), skip),
+            _ => e.metadata().map_or(0, |m| m.len()),
+        })
+        .sum()
+}
+
+/// Una ruta que viene de fuera, si se queda dentro de la carpeta donde se va a
+/// poner. Vale para `mods/a.jar`; no para `../a`, `C:\a` ni `/a`.
+pub fn inside(relative: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(relative.replace('\\', "/"));
+    let plain = |c: Component| match c {
+        // En Windows, «a:b» escribe en otro sitio y «a.» pierde el punto.
+        Component::Normal(part) => {
+            let part = part.to_string_lossy();
+            !part.contains([':', '\0', '<', '>', '|', '?', '*', '"']) && !part.ends_with(['.', ' '])
+        }
+        _ => false,
+    };
+    (path.components().next().is_some() && path.components().all(plain)).then_some(path)
+}
+
+/// Lo que queda libre en el disco de una carpeta, si se puede saber.
+#[cfg(windows)]
+fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let path: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0;
+    // SAFETY: el texto termina en cero y Windows solo escribe en `free`.
+    let done = unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (done != 0).then_some(free)
+}
+
+#[cfg(not(windows))]
+fn free_space(_: &Path) -> Option<u64> {
+    None
+}
+
+/// Lo que se deja libre siempre: con el disco lleno, el servidor no guarda.
+const MARGIN: u64 = 1 << 30;
+
+/// Se queja antes de empezar si algo no va a caber en el disco de `dir`.
+pub fn check_room(dir: &Path, needed: u64) -> Result<()> {
+    let there = dir.ancestors().find(|d| d.is_dir()).unwrap_or(dir);
+    let Some(free) = free_space(there) else { return Ok(()) };
+    let gigas = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9).replace('.', ",");
+    ensure!(needed.saturating_add(MARGIN) <= free, "No cabe: ocupa {} y en el disco quedan {}.", gigas(needed), gigas(free));
     Ok(())
 }
 
@@ -126,5 +210,33 @@ mod tests {
         assert_eq!(slug("🔥🔥"), "servidor");
         assert_eq!(slug("日本"), "servidor");
         assert!(slug(&"largo ".repeat(40)).len() <= 32);
+    }
+
+    #[test]
+    fn lo_de_fuera_no_sale_de_su_carpeta() {
+        assert_eq!(inside("mods/a b-1.0+x.jar"), Some("mods/a b-1.0+x.jar".into()));
+        assert_eq!(inside("config\\mod\\uno.toml"), Some("config/mod/uno.toml".into()));
+        for bad in ["", "../a", "mods/../../a", "/etc/a", "C:\\a", "C:/a", "\\\\pc\\a", "mods/a.jar:oculto", "mods/con. ", "."] {
+            assert_eq!(inside(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn la_carpeta_de_antes_se_queda_con_el_nombre_nuevo() {
+        let home = std::env::temp_dir().join(format!("bonfire-nombre-{}", std::process::id()));
+        let (old, new) = (home.join("Fogata"), home.join("bonfire"));
+        std::fs::create_dir_all(old.join("servidores/isla")).unwrap();
+        let lock = File::create(old.join("fogata.lock")).unwrap();
+        lock.try_lock().unwrap();
+        assert!(adopt_old(&new).unwrap_err().to_string().contains("sigue abierta"));
+        assert!(old.is_dir() && !new.exists());
+        drop(lock);
+        adopt_old(&new).unwrap();
+        assert!(new.join("servidores/isla").is_dir() && !old.exists() && !new.join("fogata.lock").exists());
+        // Con las dos, no se toca ninguna.
+        std::fs::create_dir_all(&old).unwrap();
+        adopt_old(&new).unwrap();
+        assert!(old.is_dir());
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

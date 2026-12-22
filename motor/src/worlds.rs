@@ -3,6 +3,7 @@
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
 use flate2::read::GzDecoder;
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +14,8 @@ pub struct World {
     pub version: Option<String>,
     /// Milisegundos desde 1970.
     pub last_played: i64,
+    /// Las reglas del juego con las que se guardó.
+    pub rules: BTreeMap<String, String>,
 }
 
 impl World {
@@ -44,14 +47,19 @@ pub fn list() -> Vec<World> {
 }
 
 pub fn read(folder: &Path) -> Result<World> {
-    let raw = std::fs::read(folder.join("level.dat"))?;
+    parse(folder, &std::fs::read(folder.join("level.dat"))?)
+}
+
+/// Lo que dice un `level.dat`. `folder` solo da el nombre si dentro no hay uno.
+pub fn parse(folder: &Path, raw: &[u8]) -> Result<World> {
     let mut data = vec![];
-    GzDecoder::new(&raw[..]).take(64 << 20).read_to_end(&mut data)?;
+    GzDecoder::new(raw).take(64 << 20).read_to_end(&mut data)?;
     let mut world = World {
         folder: folder.to_path_buf(),
         name: folder.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         version: None,
         last_played: 0,
+        rules: BTreeMap::new(),
     };
     let mut nbt = Nbt { data: &data };
     ensure!(nbt.byte()? == COMPOUND, "level.dat no es válido");
@@ -62,7 +70,18 @@ pub fn read(folder: &Path) -> Result<World> {
 
 const COMPOUND: u8 = 10;
 
-/// Lo justo del formato NBT para leer tres datos y saltarse el resto.
+/// El nombre de la regla si `path` es una. Hasta la 1.21.10 se guardaban como
+/// texto; después, con su tipo y con `minecraft:` delante.
+fn rule(path: &[String]) -> Option<&str> {
+    match path {
+        [data, rules, name] if data == "Data" && ["GameRules", "game_rules"].contains(&rules.as_str()) => {
+            Some(name.trim_start_matches("minecraft:"))
+        }
+        _ => None,
+    }
+}
+
+/// Lo justo del formato NBT para leer unos pocos datos y saltarse el resto.
 struct Nbt<'a> {
     data: &'a [u8],
 }
@@ -90,9 +109,20 @@ impl Nbt<'_> {
     fn walk(&mut self, tag: u8, path: &mut Vec<String>, out: &mut World) -> Result<()> {
         ensure!(path.len() < 64, "level.dat está dañado");
         match tag {
-            1 => _ = self.take(1)?,
+            1 => {
+                let on = self.byte()? != 0;
+                if let Some(name) = rule(path) {
+                    out.rules.insert(name.into(), on.to_string());
+                }
+            }
             2 => _ = self.take(2)?,
-            3 | 5 => _ = self.take(4)?,
+            3 => {
+                let value = i32::from_be_bytes(self.take(4)?.try_into()?);
+                if let Some(name) = rule(path) {
+                    out.rules.insert(name.into(), value.to_string());
+                }
+            }
+            5 => _ = self.take(4)?,
             4 => {
                 let value = i64::from_be_bytes(self.take(8)?.try_into()?);
                 if *path == ["Data", "LastPlayed"] {
@@ -107,6 +137,8 @@ impl Nbt<'_> {
                     out.name = value;
                 } else if *path == ["Data", "Version", "Name"] {
                     out.version = Some(value);
+                } else if let Some(name) = rule(path) {
+                    out.rules.insert(name.into(), value);
                 }
             }
             9 => {
@@ -160,11 +192,13 @@ mod tests {
             named(8, "LevelName", &text("Isla de Ñandú")),
             named(4, "LastPlayed", &1_766_000_000_000i64.to_be_bytes()),
             named(10, "Version", &version),
+            named(10, "GameRules", &[named(8, "keepInventory", &text("true")), vec![0]].concat()),
+            named(10, "game_rules", &[named(3, "minecraft:random_tick_speed", &9i32.to_be_bytes()), vec![0]].concat()),
             vec![0],
         ]
         .concat();
         let root = [named(10, "", &named(10, "Data", &data)), vec![0]].concat();
-        let dir = std::env::temp_dir().join(format!("fogata-mundo-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bonfire-mundo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut gz = GzEncoder::new(vec![], Compression::fast());
         gz.write_all(&root).unwrap();
@@ -174,6 +208,7 @@ mod tests {
         let world = read(&dir).unwrap();
         assert_eq!((world.name.as_str(), world.last_played), ("Isla de Ñandú", 1_766_000_000_000));
         assert_eq!(world.version.as_deref(), Some("1.21.11"));
+        assert_eq!((world.rules["keepInventory"].as_str(), world.rules["random_tick_speed"].as_str()), ("true", "9"));
         assert!(world.fits("1.21.11") && world.fits("26.3") && !world.fits("1.21.10"));
 
         // Un archivo cortado da error, no un cuelgue ni un pánico.

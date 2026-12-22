@@ -29,6 +29,42 @@ fn key_of(line: &str) -> Option<&str> {
     Some(line[..end].trim_end())
 }
 
+/// Las claves del archivo con su valor, en el orden en que están.
+pub fn read(text: &str) -> Vec<(String, String)> {
+    let line = |line: &str| {
+        let key = key_of(line)?;
+        let line = line.trim_start();
+        let value = line[line.find(['=', ':'])? + 1..].trim_start();
+        Some((key.to_string(), unescape(value)))
+    };
+    text.lines().filter_map(line).collect()
+}
+
+fn unescape(value: &str) -> String {
+    // En UTF-16, porque un emoji llega como dos códigos seguidos.
+    let mut units = vec![];
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        let c = match c {
+            '\\' => match chars.next() {
+                Some('u') => {
+                    let code: String = chars.by_ref().take(4).collect();
+                    units.extend(u16::from_str_radix(&code, 16));
+                    continue;
+                }
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                Some(c) => c,
+                None => break,
+            },
+            c => c,
+        };
+        units.extend_from_slice(c.encode_utf16(&mut [0; 2]));
+    }
+    String::from_utf16_lossy(&units)
+}
+
 /// Minecraft antiguo lee Latin-1 y el nuevo UTF-8; `\uXXXX` vale en los dos.
 fn escape(value: &str) -> String {
     let mut out = String::new();
@@ -65,5 +101,16 @@ mod tests {
         // Repetirlo no cambia nada más.
         let once = edit(before, &changes);
         assert_eq!(edit(&once, &changes), once);
+    }
+
+    #[test]
+    fn lee_lo_que_escribe() {
+        let text = "#comentario\nmotd=A\\u00F1o \\\\ nuevo \\u26FA\nlevel-type=minecraft\\:normal\nvacia=\n  pvp : true\nrota=\\uZZ";
+        let pairs = [("motd", "Año \\ nuevo ⛺"), ("level-type", "minecraft:normal"), ("vacia", ""), ("pvp", "true"), ("rota", "")];
+        assert_eq!(read(text), pairs.map(|(k, v)| (k.to_string(), v.to_string())));
+        for hard in [" con espacio", "🔥 fuego", "a=b:c", "dos\nlineas", "C:\\ruta"] {
+            let saved = edit("", &BTreeMap::from([("x".into(), hard.into())]));
+            assert_eq!(read(&saved), [("x".to_string(), hard.to_string())], "{saved}");
+        }
     }
 }

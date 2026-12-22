@@ -1,10 +1,9 @@
 //! Copias de seguridad: un zip por copia, con la fecha en el nombre.
 
-use crate::files::copy_dir;
 use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDateTime;
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -66,27 +65,104 @@ pub fn surplus(all: &[Backup], keep: usize) -> Vec<&Backup> {
     of(Reason::Automatic).chain(of(Reason::Safety)).collect()
 }
 
-fn excluded(relative: &Path, exclude: &[String]) -> bool {
-    exclude.iter().any(|e| relative == Path::new(e))
-}
-
-/// Las rutas de los archivos que entran en la copia, relativas a `root`.
-fn contents(root: &Path, dir: &Path, exclude: &[String], out: &mut Vec<PathBuf>) -> Result<()> {
-    for entry in std::fs::read_dir(dir).with_context(|| format!("No se pudo leer {}", dir.display()))? {
-        let entry = entry?;
-        let path = entry.path();
-        let relative = path.strip_prefix(root)?;
-        if excluded(relative, exclude) {
-            continue;
-        }
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            contents(root, &path, exclude, out)?;
-        } else if kind.is_file() {
-            out.push(relative.to_path_buf());
+/// `mods/*.jar` vale para los archivos de esa carpeta: el asterisco no pasa de
+/// una carpeta a otra.
+fn fits(pattern: &str, path: &str) -> bool {
+    fn part(pattern: &str, text: &str) -> bool {
+        match pattern.split_once('*') {
+            None => pattern == text,
+            Some((start, rest)) => text
+                .strip_prefix(start)
+                .is_some_and(|left| (0..=left.len()).any(|i| left.is_char_boundary(i) && part(rest, &left[i..]))),
         }
     }
-    Ok(())
+    let (mut patterns, mut parts) = (pattern.split('/'), path.split('/'));
+    loop {
+        match (patterns.next(), parts.next()) {
+            (None, None) => return true,
+            (Some(pattern), Some(text)) if part(pattern, text) => {}
+            _ => return false,
+        }
+    }
+}
+
+pub(crate) fn excluded(relative: &str, exclude: &[String]) -> bool {
+    exclude.iter().any(|e| fits(e, relative))
+}
+
+/// Las rutas de los archivos que no están excluidos, relativas a `root` y con
+/// barras normales.
+pub(crate) fn contents(root: &Path, exclude: &[String]) -> Result<Vec<String>> {
+    fn walk(dir: &Path, at: &str, exclude: &[String], out: &mut Vec<String>) -> Result<()> {
+        for entry in std::fs::read_dir(dir).with_context(|| format!("No se pudo leer {}", dir.display()))? {
+            let entry = entry?;
+            let name = format!("{at}{}", entry.file_name().to_string_lossy());
+            if excluded(&name, exclude) {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                walk(&entry.path(), &format!("{name}/"), exclude, out)?;
+            } else if kind.is_file() {
+                out.push(name);
+            }
+        }
+        Ok(())
+    }
+    let mut out = vec![];
+    walk(root, "", exclude, &mut out)?;
+    out.sort();
+    Ok(out)
+}
+
+/// Un zip a medio escribir.
+pub(crate) struct Zip(ZipWriter<BufWriter<File>>);
+
+impl Zip {
+    /// Lo escribe al lado y le pone su nombre cuando está completo.
+    pub fn write(dest: &Path, fill: impl FnOnce(&mut Zip) -> Result<()>) -> Result<()> {
+        let part = dest.with_added_extension("parte");
+        let work = || -> Result<()> {
+            let mut zip = Zip(ZipWriter::new(BufWriter::new(File::create(&part)?)));
+            fill(&mut zip)?;
+            Ok(zip.0.finish()?.into_inner().map_err(|e| e.into_error())?.sync_all()?)
+        };
+        if let Err(e) = work() {
+            let _ = std::fs::remove_file(&part);
+            return Err(e);
+        }
+        Ok(std::fs::rename(&part, dest)?)
+    }
+
+    fn start(&mut self, name: &str) -> Result<()> {
+        // Los mundos y los jar ya vienen comprimidos.
+        let end = name.rsplit('.').next().unwrap_or_default();
+        let packed = ["mca", "jar", "png", "zip", "gz", "dat", "ogg"].contains(&end);
+        let method = if packed { CompressionMethod::Stored } else { CompressionMethod::Deflated };
+        let options = SimpleFileOptions::default().compression_method(method).large_file(true);
+        Ok(self.0.start_file(name, options)?)
+    }
+
+    pub fn bytes(&mut self, name: &str, raw: &[u8]) -> Result<()> {
+        self.start(name)?;
+        Ok(self.0.write_all(raw)?)
+    }
+
+    /// Devuelve cuánto ocupaba. El servidor puede borrar un temporal mientras
+    /// se copia, y eso no es un fallo.
+    pub fn file(&mut self, name: &str, path: &Path) -> Result<u64> {
+        let mut source = match File::open(path) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e).with_context(|| format!("No se pudo leer {name}")),
+        };
+        self.start(name)?;
+        io::copy(&mut source, &mut self.0).with_context(|| format!("No se pudo copiar {name}"))
+    }
+}
+
+pub(crate) fn weigh(root: &Path, files: &[String]) -> u64 {
+    files.iter().filter_map(|f| root.join(f).metadata().ok()).map(|m| m.len()).sum()
 }
 
 pub fn create(
@@ -98,44 +174,20 @@ pub fn create(
     version: &str,
     progress: &dyn Fn(u64, u64),
 ) -> Result<()> {
-    let mut files = vec![];
-    contents(root, root, exclude, &mut files)?;
-    files.sort();
+    let files = contents(root, exclude)?;
     ensure!(!files.is_empty(), "Todavía no hay nada que copiar. Enciende el servidor al menos una vez.");
-    let total = files.iter().filter_map(|f| root.join(f).metadata().ok()).map(|m| m.len()).sum();
-
+    let total = weigh(root, &files);
     std::fs::create_dir_all(dest)?;
     let name = format!("{}_{}_{version}.zip", now.format(DATE), reason.word());
-    let part = dest.join(format!("{name}.parte"));
-    let result = (|| -> Result<()> {
-        let mut zip = ZipWriter::new(BufWriter::new(File::create(&part)?));
+    let fill = |zip: &mut Zip| {
         let mut done = 0;
         for file in &files {
-            let path = root.join(file);
-            let mut source = match File::open(&path) {
-                Ok(f) => f,
-                // El servidor puede borrar un temporal mientras se copia.
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e).with_context(|| format!("No se pudo leer {}", file.display())),
-            };
-            // Los mundos y los jar ya vienen comprimidos.
-            let packed = file.extension().is_some_and(|e| ["mca", "jar", "png", "zip", "gz", "dat"].iter().any(|p| e == *p));
-            let method = if packed { CompressionMethod::Stored } else { CompressionMethod::Deflated };
-            let options = SimpleFileOptions::default().compression_method(method).large_file(true);
-            let inside = file.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
-            zip.start_file(inside, options)?;
-            done += io::copy(&mut source, &mut zip).with_context(|| format!("No se pudo copiar {}", file.display()))?;
+            done += zip.file(file, &root.join(file))?;
             progress(done, total);
         }
-        zip.finish()?.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         Ok(())
-    })();
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(&part);
-        return Err(e.context("No se pudo hacer la copia. ¿Queda espacio en el disco?"));
-    }
-    std::fs::rename(&part, dest.join(name))?;
-    Ok(())
+    };
+    Zip::write(&dest.join(name), fill).context("No se pudo hacer la copia. ¿Queda espacio en el disco?")
 }
 
 /// Cambia el contenido del servidor por el de la copia. Lo que las copias no
@@ -159,12 +211,12 @@ pub fn restore(archive: &Path, root: &Path, exclude: &[String]) -> Result<()> {
 
     std::fs::create_dir_all(&old)?;
     let swap = (|| -> Result<()> {
-        move_all(root, &old, &|name| excluded(name, exclude))?;
-        move_all(&fresh, root, &|_| false)
+        move_all(root, &old, "", &|name| excluded(name, exclude))?;
+        move_all(&fresh, root, "", &|_| false)
     })();
     if let Err(e) = swap {
-        let _ = move_all(root, &fresh, &|name| excluded(name, exclude));
-        move_all(&old, root, &|_| false)
+        let _ = move_all(root, &fresh, "", &|name| excluded(name, exclude));
+        move_all(&old, root, "", &|_| false)
             .with_context(|| format!("No se pudo restaurar ni volver atrás. Tu mundo está entero en {}", old.display()))?;
         let _ = std::fs::remove_dir_all(&old);
         let _ = std::fs::remove_dir_all(&fresh);
@@ -176,24 +228,38 @@ pub fn restore(archive: &Path, root: &Path, exclude: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn move_all(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool) -> Result<()> {
+/// Mueve todo menos lo que diga `keep`, que se queda en su sitio.
+fn move_all(from: &Path, to: &Path, at: &str, keep: &dyn Fn(&str) -> bool) -> Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
-        let name = PathBuf::from(entry.file_name());
-        if skip(&name) {
+        let name = format!("{at}{}", entry.file_name().to_string_lossy());
+        if keep(&name) {
             continue;
         }
-        let target = to.join(&name);
-        if target.is_dir() {
-            // Quedó una carpeta con algo excluido dentro, como session.lock.
-            copy_dir(&entry.path(), &target, &|_| false)?;
-            std::fs::remove_dir_all(entry.path())?;
+        let (path, target) = (entry.path(), to.join(entry.file_name()));
+        // Una carpeta va de una vez, salvo que deje algo o ya haya otra igual.
+        if entry.file_type()?.is_dir() && (target.is_dir() || holds(&path, &name, keep)?) {
+            std::fs::create_dir_all(&target)?;
+            move_all(&path, &target, &format!("{name}/"), keep)?;
+            // Si quedó algo dentro, sigue ahí.
+            let _ = std::fs::remove_dir(&path);
         } else {
-            std::fs::rename(entry.path(), &target)
-                .with_context(|| format!("Otro programa está usando {}", entry.path().display()))?;
+            std::fs::rename(&path, &target).with_context(|| format!("Otro programa está usando {}", path.display()))?;
         }
     }
     Ok(())
+}
+
+/// Si dentro de una carpeta hay algo que se queda.
+fn holds(dir: &Path, at: &str, keep: &dyn Fn(&str) -> bool) -> Result<bool> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = format!("{at}/{}", entry.file_name().to_string_lossy());
+        if keep(&name) || entry.file_type()?.is_dir() && holds(&entry.path(), &name, keep)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Comprueba que el nombre sea de una copia y no una ruta cualquiera.
@@ -209,7 +275,7 @@ mod tests {
     use chrono::NaiveDate;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("fogata-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bonfire-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -299,6 +365,34 @@ mod tests {
         let gone: Vec<&str> = surplus(&all, 4).iter().map(|b| b.file.as_str()).collect();
         assert_eq!(gone, ["1", "0"]);
         assert_eq!(surplus(&all, 0).len(), 5, "siempre queda al menos una");
+    }
+
+    #[test]
+    fn los_mods_y_los_candados_se_quedan_en_su_sitio() {
+        let dir = temp("patrones");
+        let (root, dest) = (dir.join("servidor"), dir.join("copias"));
+        let exclude: Vec<String> = ["libraries", "*.jar", "mods/*.jar", "*/session.lock"].map(String::from).into();
+        write(&root, "mods/tacz.jar", "mod");
+        write(&root, "mods/notas/leeme.txt", "bueno");
+        write(&root, "config/mod/dentro.jar", "bueno");
+        write(&root, "libraries/a/b.jar", "librería");
+        write(&root, "forge-1.20.1.jar", "jar");
+        write(&root, "mundo/session.lock", "x");
+        write(&root, "mundo/data/session.lock", "bueno");
+        create(&root, &dest, &exclude, now(), Reason::Manual, "1.20.1", &|_, _| {}).unwrap();
+        assert_eq!(contents(&root, &exclude).unwrap(), ["config/mod/dentro.jar", "mods/notas/leeme.txt", "mundo/data/session.lock"]);
+
+        write(&root, "mods/notas/leeme.txt", "roto");
+        write(&root, "mods/nuevo.jar", "otro mod");
+        write(&root, "mods/suelto.toml", "sobra");
+        restore(&dest.join(&list(&dest)[0].file), &root, &exclude).unwrap();
+        let read = |f: &str| std::fs::read_to_string(root.join(f)).ok();
+        assert_eq!(read("mods/notas/leeme.txt").as_deref(), Some("bueno"));
+        assert_eq!((read("mods/tacz.jar").as_deref(), read("mods/nuevo.jar").as_deref()), (Some("mod"), Some("otro mod")));
+        assert_eq!((read("mundo/session.lock").as_deref(), read("mods/suelto.toml")), (Some("x"), None));
+        assert_eq!(read("libraries/a/b.jar").as_deref(), Some("librería"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1,19 +1,79 @@
 //! Los dibujos de `motor::art`, listos para la ventana.
 
-use data_encoding::BASE64;
+use crate::engine;
+use anyhow::{Context, Result};
+use data_encoding::{BASE64, BASE64URL_NOPAD};
+use dioxus::desktop::use_asset_handler;
+use dioxus::desktop::wry::http::Response;
 use image::RgbaImage;
-use motor::art::{self, FLAME, Flame, SPARK};
+use motor::art::{self, FLAME, Flame, Icon, SPARK};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 
-fn link(kind: &str, bytes: &[u8]) -> String {
+/// Una imagen metida en su propia dirección.
+pub fn link(kind: &str, bytes: &[u8]) -> String {
     format!("data:{kind};base64,{}", BASE64.encode(bytes))
 }
 
 fn picture(image: &RgbaImage) -> String {
-    motor::png(image).map(|png| link("image/png", &png)).unwrap_or_default()
+    art::png(image).map(|png| link("image/png", &png)).unwrap_or_default()
+}
+
+/// Lo que cambia, o es mucho, no va en la hoja de estilos: la página lo pide
+/// con estas direcciones, como si fuera una web.
+pub fn use_pictures() {
+    serve("icono", |parts| engine().icon(parts.first().context("falta el servidor")?));
+    serve("dibujo", |parts| {
+        let (id, flame) = (parts.first().context("falta el dibujo")?, parts.get(1).and_then(|id| Flame::from_id(id)));
+        let drawn = art::icon(&Icon::Drawing(id.to_string()), flame.unwrap_or_default(), None);
+        art::png(&drawn)
+    });
+    serve("mod", |parts| {
+        let [id, file] = parts else { anyhow::bail!("falta el archivo") };
+        engine().addon_picture(id, &String::from_utf8(BASE64URL_NOPAD.decode(file.as_bytes())?)?)
+    });
+}
+
+/// Contesta aparte, porque leer un archivo por dentro frenaría la ventana. Cada
+/// dirección enseña siempre lo mismo, así que se pueden recordar todas.
+fn serve(name: &'static str, draw: fn(&[&str]) -> Result<Vec<u8>>) {
+    use_asset_handler(name, move |request, responder| {
+        let path = request.uri().path().to_string();
+        tokio::task::spawn_blocking(move || {
+            let parts: Vec<&str> = path.split('/').skip(2).collect();
+            let answer = Response::builder();
+            let answer = match draw(&parts) {
+                Ok(png) => answer
+                    .header("Content-Type", "image/png")
+                    .header("Cache-Control", "max-age=31536000, immutable")
+                    .body(png),
+                Err(_) => answer.status(404).body(vec![]),
+            };
+            responder.respond(answer.expect("la respuesta está bien escrita"));
+        });
+    });
+}
+
+/// El icono de un servidor. La dirección cambia cuando cambia el dibujo.
+pub fn server_icon(id: &str, record: &motor::Record) -> String {
+    let look = match &record.icon {
+        Icon::Fire => "fuego".into(),
+        Icon::Drawing(drawing) => drawing.clone(),
+        // El estilo distingue las fotos por esta dirección: se reducen suaves.
+        Icon::Picture(when) => format!("foto-{when}"),
+    };
+    format!("/icono/{id}/{look}-{}", record.flame.id())
+}
+
+pub fn drawing(id: &str, flame: Flame) -> String {
+    format!("/dibujo/{id}/{}", flame.id())
+}
+
+/// El dibujo que trae un mod por dentro.
+pub fn addon(server: &str, file: &str) -> String {
+    format!("/mod/{server}/{}", BASE64URL_NOPAD.encode(file.as_bytes()))
 }
 
 /// Las letras y los dibujos fijos, como variables de CSS.

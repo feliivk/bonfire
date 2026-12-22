@@ -1,24 +1,49 @@
-//! El motor de Fogata: crea, arranca y cuida los servidores.
+//! El motor de bonfire: crea, arranca y cuida los servidores.
 
 pub mod addons;
 pub mod art;
 pub mod backup;
 mod care;
+pub mod command;
+pub mod detect;
+pub mod drawings;
 mod engine;
+mod fall;
 pub mod files;
 mod guests;
 pub mod http;
+mod instances;
+pub mod jar;
 pub mod java;
+pub mod loaders;
 pub mod log;
+mod mods;
+pub mod packs;
+pub mod prefs;
 pub mod profile;
 pub mod properties;
+pub mod providers;
 mod run;
 pub mod schedule;
+mod server;
+mod setup;
+pub mod shortcut;
 pub mod sources;
+pub mod text;
+mod tree;
+mod tune;
+pub mod update;
 pub mod version;
 pub mod worlds;
 
 pub use care::interrupt_if_asked;
+pub use detect::{Found, Shape};
 pub use engine::*;
-pub use guests::{GuestPhase, GuestView, HostState, News};
+pub use guests::{GuestPhase, GuestView, HostState, News, PackNews};
+pub use mods::Results;
+pub use server::{
+    Access, Advanced, BackupPlan, BuildInfo, Event, Job, PackInfo, Phase, Player, Process, Record, Trouble, Usage, What, Who,
+};
+pub use setup::{NewServer, NewWay};
+pub use tune::Startup;
 pub use tunel::Link;

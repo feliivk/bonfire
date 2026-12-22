@@ -1,4 +1,4 @@
-/* Fogata · colores, letras y medidas. Los fondos son el cielo, el suelo y la
+/* bonfire · colores, letras y medidas. Los fondos son el cielo, el suelo y la
  * hierba del dibujo, para que la ventana y la escena sean el mismo sitio. */
 :root {
   color-scheme: dark;
@@ -35,7 +35,7 @@
   --font-body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, "DejaVu Sans Mono", ui-monospace, monospace;
 
-  --text-xs: 0.8125rem;
+  /* Qué letra le toca a cada cosa está en «Letras», al principio de app.css. */
   --text-sm: 0.875rem;
   --text-base: 1rem;
   /* Departure Mono está dibujada sobre 11 px: sus tamaños son múltiplos. */
@@ -43,6 +43,9 @@
   --text-lg: 1.375rem;
   --text-xl: 2.0625rem;
   --text-2xl: 2.75rem;
+
+  --weight-text: 400;
+  --weight-strong: 600;
 
   --space-3xs: 0.125rem;
   --space-2xs: 0.25rem;
@@ -75,6 +78,7 @@
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
   /* El píxel del dibujo, ajustado a la pantalla para que todos midan igual. */
+  --px-xs: 2px;
   --px-s: 3px;
   --px-m: 4px;
   --px-l: 5px;
@@ -82,13 +86,13 @@
 }
 
 @media (resolution: 1.25dppx) {
-  :root { --px-s: 3.2px; --px-m: 4px; --px-l: 5.6px; --px-xl: 6.4px; }
+  :root { --px-xs: 2.4px; --px-s: 3.2px; --px-m: 4px; --px-l: 5.6px; --px-xl: 6.4px; }
 }
 @media (resolution: 1.5dppx) {
   :root { --px-s: 3.3333px; --px-m: 4px; --px-l: 5.3333px; --px-xl: 6px; }
 }
 @media (resolution: 1.75dppx) {
-  :root { --px-s: 3.4286px; --px-m: 4px; --px-l: 5.1429px; --px-xl: 6.2857px; }
+  :root { --px-xs: 2.2857px; --px-s: 3.4286px; --px-m: 4px; --px-l: 5.1429px; --px-xl: 6.2857px; }
 }
 
 [data-flame="brasa"] { --color-accent: var(--color-brasa); }

@@ -1,6 +1,6 @@
 [package]
-name = "fogata"
-version = "0.1.0"
+name = "bonfire"
+version.workspace = true
 edition = "2024"
 description = "Servidores de juegos para amigos, sin abrir puertos"
 
@@ -19,6 +19,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
+  "Win32_System_DataExchange",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }

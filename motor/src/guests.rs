@@ -1,8 +1,10 @@
 //! Los servidores de los amigos: recuerda los códigos y mantiene la conexión.
 
 use crate::art::Flame;
-use crate::engine::{Engine, Phase, State, address};
+use crate::engine::{Engine, address};
 use crate::files;
+use crate::providers::Provider;
+use crate::server::{Phase, State};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -26,6 +28,30 @@ pub struct News {
     pub can_start: bool,
     /// Mods que también tiene que instalar.
     pub mods: Vec<String>,
+    /// Cuántos mods lleva el servidor en total.
+    #[serde(default)]
+    pub count: usize,
+    /// El modpack que tiene que instalar.
+    #[serde(default)]
+    pub pack: Option<PackNews>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct PackNews {
+    pub provider: String,
+    pub slug: String,
+    pub title: String,
+    pub version: String,
+}
+
+impl PackNews {
+    /// La página del modpack. Se arma aquí con sus partes, para que nadie pueda
+    /// mandarle a un amigo un enlace a otro sitio.
+    pub fn page(&self) -> Option<String> {
+        let plain = !self.slug.is_empty() && self.slug.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c));
+        let site = Provider::ALL.into_iter().find(|p| p.name().eq_ignore_ascii_case(&self.provider)).filter(|_| plain)?;
+        site.pack_page(&self.slug)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -38,9 +64,12 @@ pub enum HostState {
 }
 
 impl News {
+    /// Los mods que caben en un mensaje, incluso con nombres largos.
+    const MODS: usize = 300;
+
     pub(crate) fn of(state: &State, friend: &str) -> News {
         let record = &state.record;
-        News {
+        let news = News {
             name: record.name.clone(),
             flame: record.flame.id().into(),
             game: record.game.clone(),
@@ -55,10 +84,19 @@ impl News {
             players: state.players.iter().map(|p| p.name.clone()).collect(),
             can_start: record.friends.get(friend).is_some_and(|a| a.can_start),
             mods: record.addons.iter().filter(|a| a.friends).map(|a| a.title.clone()).collect(),
-        }
+            count: state.addons.iter().filter(|a| a.enabled).count(),
+            pack: record.pack.as_ref().map(|p| PackNews {
+                provider: p.provider.name().into(),
+                slug: p.slug.clone(),
+                title: p.title.clone(),
+                version: p.version.clone(),
+            }),
+        };
+        news.tidy()
     }
 
-    /// Viene de otro PC: se recorta para que no pueda descolocar la ventana.
+    /// Se recorta al mandarlo, para que quepa, y al recibirlo, para que otro PC
+    /// no pueda descolocar la ventana.
     fn tidy(mut self) -> News {
         let cut = |text: &mut String, n| *text = text.chars().filter(|c| !c.is_control()).take(n).collect();
         cut(&mut self.name, 40);
@@ -67,8 +105,12 @@ impl News {
         }
         self.players.truncate(100);
         self.players.iter_mut().for_each(|p| cut(p, 24));
-        self.mods.truncate(100);
+        self.mods.truncate(Self::MODS);
         self.mods.iter_mut().for_each(|m| cut(m, 60));
+        if let Some(pack) = &mut self.pack {
+            cut(&mut pack.title, 60);
+            cut(&mut pack.version, 40);
+        }
         self
     }
 }

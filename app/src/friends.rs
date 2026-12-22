@@ -143,11 +143,13 @@ fn Friend(server: ServerView, friend: FriendView, open: bool, ontoggle: EventHan
 }
 
 fn message(server: &ServerView, code: &str) -> String {
-    let game = engine().game(&server.record.game).map_or("", |g| &g.name);
-    format!(
-        "Te invito a jugar {game} en «{}».\n\n1. Abre Fogata y elige «Entrar con un código».\n2. Pega este mensaje entero o solo el código:\n\n{code}\n\nEl servidor usa la versión {}.",
-        server.record.name, server.record.version
-    )
+    let record = &server.record;
+    let game = engine().game(&record.game).map_or("", |g| &g.name);
+    let what = match &record.pack {
+        Some(pack) => format!("{} {}, para {game} {}", pack.title, pack.version, record.version),
+        None => format!("{game} {}", record.version),
+    };
+    format!("Te invito a jugar en «{}» ({what}).\n\nAbre bonfire, elige «Entrar con un código» y pega esto:\n\n{code}", record.name)
 }
 
 #[component]
@@ -173,7 +175,7 @@ fn More(server: ServerView, friend: FriendView) -> Element {
             if friend.joined_before {
                 p { class: "small muted", "Su código ya quedó unido a su PC y no le sirve a nadie más. Si cambia de PC, quítale el acceso y vuelve a invitarle." }
             } else if let Some(Some(code)) = code() {
-                p { class: "small muted", "Mándale el mensaje por donde quieras. Si no tiene Fogata, pásale también el programa." }
+                p { class: "small muted", "Mándale el mensaje por donde quieras. Si no tiene bonfire, pásale también el programa." }
                 code { class: "code", "{code}" }
                 div { class: "row",
                     CopyButton { class: "btn-main", label: "Copiar mensaje", text: { let text = message(&server, &code); move |()| text.clone() } }
@@ -192,7 +194,7 @@ fn More(server: ServerView, friend: FriendView) -> Element {
             div {
                 Switch {
                     label: "Puede encender el servidor",
-                    help: "Desde su Fogata, siempre que la tuya esté abierta.",
+                    help: "Desde su bonfire, siempre que el tuyo esté abierto.",
                     on: friend.access.can_start,
                     onchange: move |on| start(|a, on| a.can_start = on, on),
                 }

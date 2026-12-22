@@ -3,6 +3,7 @@
 use crate::pics;
 use dioxus::prelude::*;
 use motor::art::{CAMPER, Flame, HEARTH};
+use motor::{Phase, ServerView};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Light {
@@ -10,6 +11,24 @@ pub enum Light {
     /// Arrancando: brasas y media luz.
     Low,
     High,
+}
+
+impl Light {
+    fn id(self) -> &'static str {
+        match self {
+            Light::Out => "out",
+            Light::Low => "low",
+            Light::High => "high",
+        }
+    }
+
+    pub fn of(server: &ServerView) -> Light {
+        match server.phase {
+            Phase::On | Phase::Orphan => Light::High,
+            Phase::Starting(_) | Phase::Stopping => Light::Low,
+            _ => Light::Out,
+        }
+    }
 }
 
 /// Los que caben sin taparse, la mitad a cada lado.
@@ -24,36 +43,61 @@ fn seat(i: usize) -> (i32, i32, bool) {
 }
 
 #[component]
-pub fn Camp(flame: Flame, light: Light, #[props(default)] campers: Vec<String>, children: Element) -> Element {
-    let extra = campers.len().saturating_sub(SEATS);
+fn Land(flame: Flame, light: Light, campers: Vec<String>, children: Element) -> Element {
     let lit = (light == Light::High).then_some(flame);
     rsx! {
-        header {
-            class: "camp",
-            "data-flame": flame.id(),
-            "data-light": match light { Light::Out => "out", Light::Low => "low", Light::High => "high" },
-            div { class: "camp-land", aria_hidden: "true",
-                div { class: "camp-dark" }
-                div { class: "camp-lit" }
+        div { class: "camp-land", aria_hidden: "true",
+            div { class: "camp-dark" }
+            div { class: "camp-lit" }
+            {children}
+            for (i, name) in campers.iter().enumerate() {
+                div {
+                    key: "{name}",
+                    class: "camper",
+                    "data-side": if seat(i).2 { "right" } else { "left" },
+                    "data-row": if i / 2 % 2 == 1 { "back" } else { "front" },
+                    style: "--x:{seat(i).0};--y:{seat(i).1}",
+                    img { src: "{pics::camper(name, lit)}", alt: "" }
+                    span { "{name}" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Camp(flame: Flame, light: Light, #[props(default)] campers: Vec<String>, children: Element) -> Element {
+    let extra = campers.len().saturating_sub(SEATS);
+    let seated: Vec<String> = campers.into_iter().take(SEATS).collect();
+    rsx! {
+        header { class: "camp", "data-flame": flame.id(), "data-light": light.id(),
+            Land { flame, light, campers: seated,
                 if light != Light::Out {
                     div { class: "fire", div {} }
-                }
-                for (i, name) in campers.iter().take(SEATS).enumerate() {
-                    div {
-                        key: "{name}",
-                        class: "camper",
-                        "data-side": if seat(i).2 { "right" } else { "left" },
-                        "data-row": if i / 2 % 2 == 1 { "back" } else { "front" },
-                        style: "--x:{seat(i).0};--y:{seat(i).1}",
-                        img { src: "{pics::camper(name, lit)}", alt: "" }
-                        span { "{name}" }
-                    }
                 }
                 if extra > 0 {
                     span { class: "camp-more", "+{extra}" }
                 }
             }
             div { class: "camp-head", {children} }
+        }
+    }
+}
+
+/// El mismo claro en pequeño, para la portada.
+#[component]
+pub fn Den(flame: Flame, light: Light, #[props(default)] icon: String, #[props(default)] campers: Vec<String>) -> Element {
+    let seated: Vec<String> = campers.into_iter().take(2).collect();
+    rsx! {
+        div { class: "den", "data-light": light.id(),
+            Land { flame, light, campers: seated,
+                if light != Light::Out {
+                    div { class: "fire", div {} }
+                }
+            }
+            if !icon.is_empty() {
+                img { class: "den-icon", src: "{icon}", alt: "" }
+            }
         }
     }
 }

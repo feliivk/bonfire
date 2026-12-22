@@ -1,0 +1,164 @@
+//! Entender cómo termina un servidor, con lo que va diciendo la consola.
+
+use crate::log::Heard;
+use crate::profile::Profile;
+use crate::server::Trouble;
+
+/// Lo que una línea cuenta del final.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sign {
+    /// Se rompió y no va a seguir.
+    Breaks,
+    /// Empieza a cerrarse.
+    Closing,
+    /// Ya guardó todo: solo le queda salir.
+    Saved,
+}
+
+/// Un arranque con muchos mods lleva cientos de errores que no lo paran. Por eso
+/// lo que se dice después de romperse vale más que lo de antes.
+#[derive(Default)]
+pub struct Fall {
+    pub broken: bool,
+    /// Se cerró bien, aunque luego haya que cerrar el programa a la fuerza.
+    pub saved: bool,
+    closing: bool,
+    /// Un fallo de los que el perfil sabe explicar.
+    known: Option<Trouble>,
+    /// Se vio después de romperse, así que es ese.
+    sure: bool,
+    /// El origen, con las palabras del juego.
+    cause: Option<String>,
+    /// El error sigue en las líneas siguientes.
+    open: bool,
+}
+
+impl Fall {
+    pub fn learn(&mut self, game: &Profile, kind: &str, heard: &Heard) -> Option<Sign> {
+        let sign = self.sign(game, kind, &heard.text);
+        if sign == Some(Sign::Breaks) {
+            (self.broken, self.open) = (true, true);
+        } else if self.open {
+            // De una cadena de errores, el origen es el último que se nombra.
+            match game.log.cause.0.captures(&heard.text) {
+                Some(found) if heard.more => self.cause = Some(found["cause"].trim().to_string()),
+                _ => self.open = heard.more || self.cause.is_none(),
+            }
+        }
+        // Lo que escriben los jugadores empieza así y no es un fallo.
+        let chat = ["<", "[Not Secure]", "* "].iter().any(|start| heard.text.starts_with(start));
+        if !chat
+            && (self.known.is_none() || self.broken && !self.sure)
+            && let Some(p) = game.problems.iter().find(|p| p.pattern.0.is_match(&heard.text))
+        {
+            self.known = Some(Trouble { title: p.title.clone(), help: p.help.clone() });
+            self.sure = self.broken;
+        }
+        sign
+    }
+
+    fn sign(&mut self, game: &Profile, kind: &str, text: &str) -> Option<Sign> {
+        let saved = game.kind(kind).ok().and_then(|k| k.saved.as_ref());
+        if !self.broken && game.log.broken.0.is_match(text) {
+            Some(Sign::Breaks)
+        } else if !self.closing && game.log.closing.0.is_match(text) {
+            self.closing = true;
+            Some(Sign::Closing)
+        } else if self.closing && !self.saved && saved.is_some_and(|s| s.0.is_match(text)) {
+            // Al hacer una copia dice lo mismo, pero entonces no se está cerrando.
+            self.saved = true;
+            Some(Sign::Saved)
+        } else {
+            None
+        }
+    }
+
+    /// `last` es el último error que dejó en la consola.
+    pub fn explain(self, last: Option<&str>) -> Trouble {
+        let help = match (self.known, self.cause, last) {
+            (Some(known), ..) => return known,
+            (_, Some(cause), _) => format!("Dio este error: {cause}"),
+            (_, _, Some(last)) => format!("Lo último que dijo fue: {last}"),
+            _ => "No explicó por qué. Mira la Consola.".into(),
+        };
+        Trouble { title: "Se cerró solo".into(), help }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::log;
+    use crate::profile::builtin;
+
+    fn after(lines: &str) -> (bool, Trouble) {
+        let game = builtin().unwrap().remove(0);
+        let mut fall = Fall::default();
+        for line in lines.lines() {
+            fall.learn(&game, "forge", &log::parse(&game.log.line, line));
+        }
+        (fall.broken, fall.explain(Some("lo último")))
+    }
+
+    #[test]
+    fn no_culpa_a_lo_que_no_lo_paro() {
+        // Así fue de verdad: 219 mods, con avisos que no importaban.
+        let (broken, trouble) = after(
+            "[22Dec2026 01:57:12.490] [main/ERROR] [net.minecraftforge.fml.loading.RuntimeDistCleaner/DISTXFORM]: Attempted to load class a/B for invalid dist DEDICATED_SERVER
+[22Dec2026 01:57:12.491] [main/WARN] [mixin/]: Error loading class: a/B (java.lang.RuntimeException: Attempted to load class a/B for invalid dist DEDICATED_SERVER)
+[22Dec2026 01:57:12.900] [main/ERROR] [algo/]: java.lang.UnsupportedClassVersionError: x/Y has been compiled by a more recent version
+[22Dec2026 01:57:32.909] [Server thread/ERROR] [net.minecraft.server.MinecraftServer/]: Encountered an unexpected exception
+java.lang.IllegalStateException: failed to create a child event loop
+\tat io.netty.util.X.<init>(X.java:88) ~[netty.jar:4.1]
+Caused by: java.io.IOException: Unable to establish loopback connection
+\t... 14 more
+[22Dec2026 01:57:33.091] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: Stopping server",
+        );
+        assert!(broken);
+        assert_eq!(trouble.title, "Java no pudo abrir su conexión interna");
+    }
+
+    #[test]
+    fn sabe_cuando_ya_guardo_todo() {
+        let game = builtin().unwrap().remove(0);
+        let signs = |kind| {
+            let mut fall = Fall::default();
+            let texts = ["ThreadedAnvilChunkStorage: All dimensions are saved", "Stopping server", "Saving worlds"];
+            let heard = |text: &str| log::parse(&game.log.line, &format!("[21:46:05] [Server thread/INFO]: {text}"));
+            texts.iter().chain([&texts[0]]).map(|text| fall.learn(&game, kind, &heard(text))).collect::<Vec<_>>()
+        };
+        // La primera es de una copia de seguridad, con el servidor en marcha.
+        assert_eq!(signs("forge"), [None, Some(Sign::Closing), None, Some(Sign::Saved)]);
+        assert_eq!(signs("paper"), [None, Some(Sign::Closing), None, None]);
+    }
+
+    #[test]
+    fn cuenta_el_origen_con_sus_palabras() {
+        let (_, trouble) = after(
+            "[21:46:05] [Server thread/ERROR]: Encountered an unexpected exception
+net.minecraft.ReportedException: Ticking entity
+\tat net.minecraft.server.MinecraftServer.run(MinecraftServer.java:1)
+Caused by: java.lang.NullPointerException: Cannot invoke \"Oveja.pastar()\"
+\t... 5 more
+[21:46:05] [Server thread/ERROR]: This crash report has been saved to: x.txt
+[21:46:06] [Server thread/ERROR]: Exception stopping the server
+java.lang.IllegalStateException: esto ya da igual",
+        );
+        assert_eq!(trouble.help, "Dio este error: java.lang.NullPointerException: Cannot invoke \"Oveja.pastar()\"");
+    }
+
+    #[test]
+    fn lo_de_antes_vale_si_despues_no_hay_nada_mejor() {
+        // Minecraft dice primero lo del puerto y luego se rompe por eso.
+        let (_, trouble) = after(
+            "[21:46:05 WARN]: **** FAILED TO BIND TO PORT!
+[21:46:05 ERROR]: Encountered an unexpected exception
+java.lang.IllegalStateException: Failed to initialize server
+\tat net.minecraft.server.MinecraftServer.run(MinecraftServer.java:1)",
+        );
+        assert_eq!(trouble.title, "Otro programa usa el puerto");
+        let (broken, trouble) = after("[21:46:05 INFO]: <Ana> FAILED TO BIND TO PORT\n[21:46:06 ERROR]: algo raro");
+        assert!(!broken);
+        assert_eq!(trouble.help, "Lo último que dijo fue: lo último");
+    }
+}

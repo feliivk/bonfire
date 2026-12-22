@@ -1,9 +1,12 @@
 //! El dibujo de la fogata, en píxeles. Se genera aquí para que la ventana, el
 //! icono del servidor dentro del juego y el del programa sean el mismo fuego.
 
-use image::{Rgba, RgbaImage, imageops};
+use crate::drawings::DRAWINGS;
+use anyhow::{Context, Result};
+use image::{DynamicImage, ImageFormat, ImageReader, Limits, Rgba, RgbaImage, imageops};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
+use std::io::Cursor;
 
 /// El color del fuego de cada servidor.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -59,6 +62,20 @@ impl Flame {
         }
         .map(rgb)
     }
+}
+
+/// Lo que distingue a un servidor en la lista y dentro del juego.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Icon {
+    /// Su propio fuego.
+    #[default]
+    Fire,
+    /// Uno de los dibujos de [`DRAWINGS`], con los colores de su fuego.
+    Drawing(String),
+    /// Una imagen del usuario, guardada en `icono.png`. El número cambia con
+    /// cada imagen, para que la ventana no enseñe la anterior.
+    Picture(u64),
 }
 
 type Rgb = [u8; 3];
@@ -411,4 +428,122 @@ pub fn server_icon(color: Flame) -> RgbaImage {
 
 pub fn scale(img: &RgbaImage, times: u32) -> RgbaImage {
     imageops::resize(img, img.width() * times, img.height() * times, imageops::FilterType::Nearest)
+}
+
+/// Uno de los dibujos, a su tamaño de 16×16.
+pub fn drawing(id: &str, color: Flame) -> Option<RgbaImage> {
+    let found = DRAWINGS.iter().find(|d| d.id == id)?;
+    let tones = color.tones();
+    let mut img = RgbaImage::new(16, 16);
+    for (y, row) in found.rows.iter().enumerate() {
+        for (x, mark) in row.chars().enumerate() {
+            let tone = match mark {
+                // Más oscuro que el borde del fuego, para que se recorte bien.
+                '#' => mix(tones[0], rgb(0x12181c), 0.45),
+                'o' => tones[1],
+                '+' => tones[2],
+                '*' => tones[3],
+                _ => continue,
+            };
+            put(&mut img, x as i32, y as i32, tone);
+        }
+    }
+    Some(img)
+}
+
+/// El icono de 64×64 de un servidor. `picture` es la imagen del usuario.
+pub fn icon(icon: &Icon, color: Flame, picture: Option<&[u8]>) -> RgbaImage {
+    match icon {
+        Icon::Fire => None,
+        Icon::Drawing(id) => drawing(id, color).map(|d| scale(&d, 4)),
+        Icon::Picture(_) => picture.and_then(|raw| Some(image::load_from_memory(raw).ok()?.to_rgba8())),
+    }
+    .filter(|img| img.dimensions() == (64, 64))
+    .unwrap_or_else(|| server_icon(color))
+}
+
+pub fn png(image: &RgbaImage) -> Result<Vec<u8>> {
+    let mut out = Cursor::new(vec![]);
+    image.write_to(&mut out, ImageFormat::Png)?;
+    Ok(out.into_inner())
+}
+
+/// Un .ico es una lista de PNG con sus tamaños delante.
+pub fn ico(images: &[RgbaImage]) -> Result<Vec<u8>> {
+    let pngs = images.iter().map(png).collect::<Result<Vec<_>>>()?;
+    let mut out = vec![0, 0, 1, 0];
+    out.extend((images.len() as u16).to_le_bytes());
+    let mut at = 6 + 16 * images.len() as u32;
+    for (image, png) in images.iter().zip(&pngs) {
+        // 256 se escribe como 0.
+        let side = image.width() as u8;
+        out.extend([side, side, 0, 0, 1, 0, 32, 0]);
+        out.extend((png.len() as u32).to_le_bytes());
+        out.extend(at.to_le_bytes());
+        at += png.len() as u32;
+    }
+    out.extend(pngs.concat());
+    Ok(out)
+}
+
+/// Una imagen de fuera, que puede venir enorme o rota.
+fn decode(raw: &[u8]) -> Result<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(raw)).with_guessed_format()?;
+    let mut limits = Limits::default();
+    (limits.max_image_width, limits.max_image_height) = (Some(8192), Some(8192));
+    reader.limits(limits);
+    reader.decode().context("Esa imagen no se puede leer. Prueba con un PNG o un JPG.")
+}
+
+/// Los dibujos en píxeles se agrandan sin emborronarlos.
+fn resize(img: &RgbaImage, w: u32, h: u32) -> RgbaImage {
+    let grows = w > img.width() || h > img.height();
+    imageops::resize(img, w.max(1), h.max(1), if grows { imageops::FilterType::Nearest } else { imageops::FilterType::Lanczos3 })
+}
+
+/// La imagen entera dentro de un cuadrado, en PNG. Para los dibujos de los mods.
+pub fn thumbnail(raw: &[u8], side: u32) -> Result<Vec<u8>> {
+    let img = decode(raw)?.to_rgba8();
+    let most = img.width().max(img.height()).max(1);
+    let small = resize(&img, img.width() * side / most, img.height() * side / most);
+    let mut out = RgbaImage::new(side, side);
+    imageops::overlay(&mut out, &small, i64::from(side - small.width()) / 2, i64::from(side - small.height()) / 2);
+    png(&out)
+}
+
+/// El centro de la imagen, recortado en un cuadrado, en PNG. Para el icono de un
+/// servidor, que se ve pequeño y no debe llevar bordes vacíos.
+pub fn square(raw: &[u8], side: u32) -> Result<Vec<u8>> {
+    let img = decode(raw)?.to_rgba8();
+    let least = img.width().min(img.height());
+    let (x, y) = ((img.width() - least) / 2, (img.height() - least) / 2);
+    png(&resize(&imageops::crop_imm(&img, x, y, least, least).to_image(), side, side))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn las_imagenes_de_fuera_acaban_cuadradas() {
+        let mut wide = RgbaImage::from_pixel(200, 100, Rgba([10, 20, 30, 255]));
+        wide.put_pixel(100, 50, Rgba([200, 0, 0, 255]));
+        let raw = png(&wide).unwrap();
+        let small = image::load_from_memory(&thumbnail(&raw, 64).unwrap()).unwrap().to_rgba8();
+        assert_eq!((small.dimensions(), small.get_pixel(0, 0)[3], small.get_pixel(32, 32)[3]), ((64, 64), 0, 255));
+        let cut = image::load_from_memory(&square(&raw, 64).unwrap()).unwrap().to_rgba8();
+        assert_eq!((cut.dimensions(), cut.get_pixel(0, 0)[3]), ((64, 64), 255));
+        assert!(thumbnail(b"no es una imagen", 64).is_err());
+    }
+
+    #[test]
+    fn un_icono_que_falta_cae_en_el_fuego() {
+        let fire = server_icon(Flame::Alma);
+        for odd in [Icon::Fire, Icon::Drawing("no existe".into()), Icon::Picture(3)] {
+            assert_eq!(icon(&odd, Flame::Alma, Some(b"rota")), fire, "{odd:?}");
+        }
+        for d in &DRAWINGS {
+            assert_ne!(icon(&Icon::Drawing(d.id.into()), Flame::Alma, None), fire, "{}", d.id);
+        }
+    }
 }

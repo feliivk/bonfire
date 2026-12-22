@@ -1,0 +1,500 @@
+//! Montar un servidor: desde cero, con un modpack o trayendo uno que ya existía.
+
+use crate::addons;
+use crate::art::{self, Flame, Icon};
+use crate::backup::Reason;
+use crate::detect::{self, Found, Shape};
+use crate::engine::{Engine, check_name};
+use crate::files;
+use crate::java;
+use crate::loaders;
+use crate::log::Level;
+use crate::packs;
+use crate::profile::{Import, Profile, Source, Value};
+use crate::providers::{Project, Upload};
+use crate::server::{BuildInfo, Launched, PackInfo, Phase, Record, Server, Task, Trouble, What, usual_start};
+use crate::sources::{Build, Release};
+use crate::tree::Tree;
+use crate::version::Version;
+use crate::worlds::{self, World};
+use anyhow::{Context, Result, ensure};
+use chrono::Local;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+use tunel::Port;
+
+/// Lo que se espera por los nombres de los mods antes de seguir sin ellos.
+const NAMING: Duration = Duration::from_secs(30);
+
+pub struct NewServer {
+    pub name: String,
+    pub flame: Flame,
+    pub group: String,
+    pub game: String,
+    pub memory: u32,
+    /// El usuario aceptó él mismo las condiciones del juego.
+    pub terms: bool,
+    pub way: NewWay,
+}
+
+pub enum NewWay {
+    Scratch { kind: String, version: String, settings: BTreeMap<String, Value>, world: Option<PathBuf> },
+    Pack { project: Project, upload: Upload },
+    /// Lo que averiguó [`Engine::look`], quizá corregido por el usuario.
+    Import(Box<Found>),
+}
+
+impl Found {
+    /// Lo que pasa al servidor nuevo, menos lo que se eligió en la ventana.
+    fn fill(&self, record: &mut Record) {
+        record.kind = self.kind.clone();
+        record.version = self.version.clone();
+        record.loader = self.loader.clone();
+        record.build = self.build.clone();
+        record.advanced = self.advanced.clone();
+        record.world = self.world.clone();
+        record.settings = self.settings.clone();
+        record.applied = self.applied.clone();
+        record.lan = self.lan;
+    }
+}
+
+/// Las carpetas de un mundo. Paper guarda aparte el Nether y el End.
+pub(crate) fn is_world(name: &str, world: &str) -> bool {
+    let first = name.split('/').next().unwrap_or_default();
+    first.strip_prefix(world).is_some_and(|rest| ["", "_nether", "_the_end"].contains(&rest))
+}
+
+/// De los bytes de cada archivo a los que van en total.
+fn adding(on: impl Fn(u64)) -> impl Fn(u64) {
+    let sum = AtomicU64::new(0);
+    move |more| on(sum.fetch_add(more, Ordering::Relaxed) + more)
+}
+
+impl Engine {
+    /// Las versiones que se pueden instalar, de nueva a vieja.
+    pub async fn releases(&self, game: &str, kind: &str) -> Result<Vec<Release>> {
+        let kind = self.game(game)?.kind(kind)?;
+        if let Some(known) = self.0.releases.lock().unwrap().get(&kind.source) {
+            return Ok(known.clone());
+        }
+        let found = self.0.sources.releases(kind.source, &kind.oldest).await?;
+        self.0.releases.lock().unwrap().insert(kind.source, found.clone());
+        Ok(found)
+    }
+
+    /// Lo que habría que descargar: nombre y tamaño.
+    pub async fn downloads(&self, game: &str, kind: &str, version: &str) -> Result<Vec<(String, Option<u64>)>> {
+        let kind = self.game(game)?.kind(kind)?;
+        let build = self.0.sources.build(kind.source, version, None).await?;
+        let mut list = vec![(build.file.name, build.file.size)];
+        let major = java::choose(build.java);
+        if java::find(&self.0.dirs, major, self.0.system_java).is_none() {
+            let package = self.0.sources.java(major).await?;
+            list.push((package.name, package.size));
+        }
+        Ok(list)
+    }
+
+    pub fn worlds(&self, game: &str) -> Vec<World> {
+        match self.game(game).map(|g| g.import) {
+            Ok(Some(Import::Minecraft)) => worlds::list(),
+            _ => vec![],
+        }
+    }
+
+    /// Averigua qué es una carpeta o un archivo, sin tocarlo.
+    pub async fn look(&self, game: &str, path: &Path) -> Result<Found> {
+        let (game, path) = (self.game(game)?.clone(), path.to_path_buf());
+        tokio::task::spawn_blocking(move || detect::inspect(&path, &game)).await?
+    }
+
+    /// Los servidores que ya hay en este PC y todavía no son de bonfire.
+    pub async fn nearby(&self, game: &str) -> Vec<Found> {
+        let Ok(game) = self.game(game).cloned() else { return vec![] };
+        let (own, places) = (self.0.dirs.root.clone(), self.0.places.clone());
+        let search = move || {
+            let found = match places {
+                Some(places) => detect::nearby(None, &places),
+                None => detect::nearby(std::env::home_dir().as_deref(), &detect::drives()),
+            };
+            found.iter().filter(|p| !p.starts_with(&own)).filter_map(|p| detect::inspect(p, &game).ok()).collect()
+        };
+        tokio::task::spawn_blocking(search).await.unwrap_or_default()
+    }
+
+    /// Registra el servidor y lo monta por detrás. Devuelve su identificador.
+    pub fn create(&self, new: NewServer) -> Result<String> {
+        let game = self.game(&new.game)?;
+        let accepted = matches!(&new.way, NewWay::Import(found) if found.accepted);
+        ensure!(new.terms || accepted || game.terms.is_none(), "Falta aceptar las condiciones de uso de {}.", game.name);
+        let (mut record, picture, what) = match &new.way {
+            NewWay::Scratch { kind, version, settings, world } => {
+                (scratch(game, kind, version, settings, world.as_deref())?, None, What::Created)
+            }
+            NewWay::Pack { project, upload } => (with_pack(game, project, upload), None, What::Created),
+            NewWay::Import(found) => (import(game, found)?, found.icon.as_deref(), What::Imported),
+        };
+        record.name = check_name(&new.name)?;
+        record.group = check_group(&new.group)?;
+        (record.flame, record.memory) = (new.flame, new.memory);
+        self.register(record, picture, what)
+    }
+
+    /// Le da carpeta y puerto y empieza a montarlo.
+    pub(crate) fn register(&self, mut record: Record, picture: Option<&[u8]>, what: What) -> Result<String> {
+        let game = self.game(&record.game)?;
+        let wanted = if record.port == 0 { game.ports[0].number } else { record.port };
+        record.port = self.pick_port(None, game, wanted)?;
+        let picture = picture.and_then(|raw| art::square(raw, 64).ok());
+        if picture.is_some() {
+            record.icon = Icon::Picture(1);
+        }
+
+        let slug = files::slug(&record.name);
+        let taken = |id: &str| {
+            let dirs = &self.0.dirs;
+            dirs.servers().join(id).exists() || dirs.backups(id).exists()
+        };
+        let id = (1..).map(|n| if n == 1 { slug.clone() } else { format!("{slug}-{n}") }).find(|id| !taken(id));
+        let id = id.context("No se pudo elegir una carpeta.")?;
+        let dir = self.0.dirs.servers().join(&id);
+        Server::save_new(&dir, &record)?;
+        let server = Arc::new(Server::load(id.clone(), dir, &self.0.dirs)?);
+        if let Some(raw) = picture {
+            files::save(&server.picture(), &raw)?;
+        }
+        server.event(what);
+        server.state().phase = Phase::Installing;
+        self.0.servers.lock().unwrap().insert(id.clone(), server.clone());
+        self.touch();
+        let engine = self.clone();
+        tokio::spawn(async move { engine.build_or_explain(&server).await });
+        Ok(id)
+    }
+
+    /// Vuelve a intentar una instalación que falló, por donde iba.
+    pub async fn retry(&self, id: &str) -> Result<()> {
+        let server = self.server(id)?;
+        {
+            let mut state = server.state();
+            ensure!(matches!(state.phase, Phase::NotInstalled(_)), "Este servidor ya está instalado.");
+            state.phase = Phase::Installing;
+        }
+        self.build_or_explain(&server).await;
+        Ok(())
+    }
+
+    async fn build_or_explain(&self, server: &Arc<Server>) {
+        let _busy = server.busy.lock().await;
+        let result = self.build(server).await;
+        self.refresh_addons(server);
+        server.state().phase = match result {
+            Ok(()) => Phase::Off,
+            Err(e) => Phase::NotInstalled(Trouble { title: "No se pudo instalar".into(), help: format!("{e:#}") }),
+        };
+        self.changed(server);
+    }
+
+    /// Hace los pasos apuntados, instala lo que falte y firma las condiciones.
+    async fn build(&self, server: &Arc<Server>) -> Result<()> {
+        while let Some(task) = server.record().todo.first().cloned() {
+            match &task {
+                Task::World(from) => self.copy_world(server, from).await?,
+                Task::Folder { from, world } => self.copy_folder(server, from, *world).await?,
+                Task::Archive(path) => self.mount(server, path, false).await?,
+                Task::Pack => {
+                    let archive = self.fetch_pack(server).await?;
+                    self.mount(server, &archive, true).await?;
+                    let _ = std::fs::remove_file(archive);
+                }
+            }
+            server.edit(|r| _ = r.todo.remove(0))?;
+        }
+        let record = server.record();
+        match &record.build {
+            Some(build) => _ = self.java_for(server, build).await?,
+            None => self.install(server, &record.version, record.loader.as_deref()).await?,
+        }
+        // Lo aceptó al crearlo, y lo copiado podía traer otra cosa.
+        if let Some(terms) = &self.game(&record.game)?.terms {
+            files::save(&server.files().join(&terms.file), terms.content.as_bytes())?;
+        }
+        self.name_addons(server).await;
+        Ok(())
+    }
+
+    /// Busca la página de los mods que venían en el modpack o en la carpeta. Si
+    /// no hay internet no pasa nada: se puede pedir después.
+    pub(crate) async fn name_addons(&self, server: &Arc<Server>) {
+        self.refresh_addons(server);
+        if self.unnamed(&server.id) > 0 {
+            let _working = self.work(server, "Buscando cómo se llaman sus mods");
+            let _ = tokio::time::timeout(NAMING, self.identify(&server.id)).await;
+        }
+    }
+
+    async fn copy_world(&self, server: &Arc<Server>, from: &Path) -> Result<()> {
+        let (from, to) = (from.to_path_buf(), server.files().join(&server.record().world));
+        let progress = self.progress(server, "Copiando tu mundo");
+        let copy = move || {
+            let skip = |p: &Path| p.ends_with("session.lock");
+            let total = files::weigh(&from, &skip);
+            files::check_room(&to, total)?;
+            files::copy_dir(&from, &to, &skip, &adding(|done| progress(done, Some(total))))
+        };
+        tokio::task::spawn_blocking(copy).await?.context("No se pudo copiar tu mundo")
+    }
+
+    async fn copy_folder(&self, server: &Arc<Server>, from: &Path, world: bool) -> Result<()> {
+        // Si es otro de bonfire, no se puede encender mientras se copia.
+        let source = self.servers().into_iter().find(|s| s.files() == from);
+        let _still = match &source {
+            Some(source) => {
+                let busy = source.busy.lock().await;
+                ensure!(!source.state().phase.alive(), "Apaga «{}» para poder copiarlo.", source.record().name);
+                Some(busy)
+            }
+            None => None,
+        };
+        let from = from.to_path_buf();
+        let tree = tokio::task::spawn_blocking(move || Tree::open(&from)).await??;
+        self.copy_tree(server, tree, Shape::Server, world).await
+    }
+
+    async fn copy_tree(&self, server: &Arc<Server>, tree: Tree, shape: Shape, world: bool) -> Result<()> {
+        let (to, name) = (server.files(), server.record().world.clone());
+        let progress = self.progress(server, "Copiando los archivos");
+        let copy = move || {
+            let place = |file: &str| shape.place(file).filter(|to| world || !is_world(to, &name));
+            let total = tree.files.iter().filter(|(file, _)| place(file).is_some()).map(|(_, size)| size).sum();
+            files::check_room(&to, total)?;
+            tree.copy(&to, &place, &adding(|done| progress(done, Some(total))))
+        };
+        tokio::task::spawn_blocking(copy).await?.context("No se pudieron copiar los archivos")
+    }
+
+    /// Monta lo que trae un archivo. Con `adopt`, lo que diga manda sobre lo que
+    /// se suponía antes de abrirlo.
+    async fn mount(&self, server: &Arc<Server>, path: &Path, adopt: bool) -> Result<()> {
+        let (tree, pack, found) = {
+            let _working = self.work(server, "Abriendo el archivo");
+            let (path, game) = (path.to_path_buf(), self.game(&server.record().game)?.clone());
+            let open = move || -> Result<_> {
+                let tree = Tree::open(&path)?;
+                Ok((packs::read(&tree)?, detect::inspect(&path, &game)?, tree))
+            };
+            let (pack, found, tree) = tokio::task::spawn_blocking(open).await??;
+            (tree, pack, found)
+        };
+        if adopt {
+            server.edit(|r| found.fill(r))?;
+        }
+        match pack {
+            Some(pack) => self.unpack(server, tree, pack).await,
+            None => self.copy_tree(server, tree, found.shape, true).await,
+        }
+    }
+
+    /// Descarga lo que falte de esa versión y la deja lista. Hasta el final no
+    /// se toca lo que hubiera.
+    async fn install(&self, server: &Arc<Server>, version: &str, loader: Option<&str>) -> Result<()> {
+        let source = self.kind(&server.record())?.source;
+        ensure!(source != Source::Own, "Este servidor se importó con su propio programa, y bonfire no sabe descargarlo.");
+        let Build { label, java, jvm, file, installer } = {
+            let _working = self.work(server, "Buscando la versión");
+            self.0.sources.build(source, version, loader).await?
+        };
+        let program = self.java_ready(server, java).await?;
+        let http = &self.0.sources.http;
+        let progress = self.progress(server, &format!("Descargando {}", file.name));
+        let start = if installer {
+            let kind = &server.record().kind;
+            let archive = self.0.dirs.downloads().join(format!("{kind}-{version}-{label}.jar"));
+            http.download_all(vec![(file, archive.clone())], &progress).await?;
+            let _working = self.work(server, &format!("Montando {}", self.kind(&server.record())?.name));
+            let hear = |line: &str| server.state().push(Level::Info, line);
+            loaders::install(&program, &archive, &server.files(), &hear).await?;
+            let _ = std::fs::remove_file(&archive);
+            loaders::start(&server.files(), source, version, &label)
+                .context("El instalador terminó, pero no dejó el servidor donde se esperaba.")?
+        } else {
+            http.download(&file, &server.files().join("server.jar"), &progress).await?;
+            usual_start()
+        };
+        server.edit(|r| {
+            r.version = version.to_string();
+            r.build = Some(BuildInfo { label, java, jvm, start });
+        })
+    }
+
+    /// El Java con el que se arranca: el que eligió el usuario, si todavía
+    /// sirve, o el de bonfire.
+    pub(crate) async fn java_for(&self, server: &Arc<Server>, build: &BuildInfo) -> Result<PathBuf> {
+        let own = server.record().advanced.java.clone();
+        match own.filter(|p| p.is_file() && java::version_of(p).is_none_or(|v| v >= build.java)) {
+            Some(own) => Ok(own),
+            None => self.java_ready(server, build.java).await,
+        }
+    }
+
+    async fn java_ready(&self, server: &Arc<Server>, minimum: u32) -> Result<PathBuf> {
+        let major = java::choose(minimum);
+        let _one = self.0.java.lock().await;
+        if let Some(found) = java::find(&self.0.dirs, major, self.0.system_java) {
+            return Ok(found);
+        }
+        let package = self.0.sources.java(major).await?;
+        let progress = self.progress(server, &format!("Descargando {}", package.name));
+        java::install(&self.0.sources.http, &self.0.dirs, major, &package, &progress).await
+    }
+
+    /// El puerto pedido si está libre o el siguiente que nadie use.
+    pub(crate) fn pick_port(&self, server: Option<&str>, game: &Profile, wanted: u16) -> Result<u16> {
+        let first = game.ports[0];
+        let others: Vec<u16> = self.servers().iter().filter(|s| server != Some(s.id.as_str())).map(|s| s.record().port).collect();
+        [wanted]
+            .into_iter()
+            .chain(first.number..=first.number.saturating_add(100))
+            .find(|n| !others.contains(n) && tunel::port_is_free(Port { proto: first.proto, number: *n }))
+            .context("No queda ningún puerto libre para el servidor.")
+    }
+
+    /// Escribe el archivo de propiedades y el icono justo antes de arrancar.
+    pub(crate) fn write_files(&self, server: &Server) -> Result<Launched> {
+        self.refresh_addons(server);
+        let (facts, record) = {
+            let state = server.state();
+            (self.launch_facts(&state), state.record.clone())
+        };
+        let game = self.game(&record.game)?;
+        if let Some(rules) = &game.properties {
+            let path = server.files().join(&rules.file);
+            let before = files::read(&path)?.map(|raw| String::from_utf8_lossy(&raw).into_owned()).unwrap_or_default();
+            files::save(&path, crate::properties::edit(&before, &facts.properties).as_bytes())?;
+        }
+        if let Some(icon) = &game.icon {
+            files::save(&server.files().join(icon), &self.icon_of(server)?)?;
+        }
+        Ok(facts)
+    }
+
+    /// Cambia de versión, o vuelve a bajar la misma si salió otra compilación.
+    /// Antes guarda una copia, y después pone al día lo añadido; lo que no tenga
+    /// versión nueva se apaga. Devuelve esos nombres.
+    pub async fn update(&self, id: &str, version: &str) -> Result<Vec<String>> {
+        let server = self.server(id)?;
+        let _busy = self.reserve(&server)?;
+        let record = server.record();
+        ensure!(server.state().phase.idle(), "Apaga el servidor antes de cambiar de versión.");
+        ensure!(record.pack.is_none(), "Este servidor sigue a su modpack, que es quien decide la versión.");
+        ensure!(
+            Version::parse(version) >= Version::parse(&record.version),
+            "Minecraft no puede volver a una versión anterior sin dañar el mundo."
+        );
+        if server.files().join(&record.world).exists() {
+            self.make_backup(&server, Reason::Safety, None).await?;
+        }
+        // Un Java elegido a mano puede ser viejo para la nueva; `java_for` lo ve.
+        self.install(&server, version, None).await?;
+        let moved = version != record.version;
+        server.edit(|r| {
+            r.loader = None;
+            // Lo que abría la versión anterior ya no existe.
+            if moved {
+                r.advanced.start = None;
+            }
+        })?;
+        if moved {
+            server.event(What::Updated(version.into()));
+        }
+
+        let mut left_out = vec![];
+        for old in &server.record().addons {
+            if let Ok(Some(_)) = self.renew(&server, old).await {
+                continue;
+            }
+            // Con uno hecho para otra versión, el servidor puede no arrancar.
+            let dir = self.addon_folder(&server)?;
+            if moved && (old.waiting || addons::is_on(&dir, &old.file)) {
+                addons::enable(&dir, &old.file, false)?;
+                server.edit(|r| r.addons.iter_mut().filter(|a| a.file == old.file).for_each(|a| a.waiting = true))?;
+                left_out.push(old.title.clone());
+            }
+        }
+        self.refresh_addons(&server);
+        self.changed(&server);
+        Ok(left_out)
+    }
+}
+
+pub(crate) fn check_group(group: &str) -> Result<String> {
+    if group.trim().is_empty() { Ok(String::new()) } else { check_name(group) }
+}
+
+fn scratch(
+    game: &Profile,
+    kind: &str,
+    version: &str,
+    settings: &BTreeMap<String, Value>,
+    world: Option<&Path>,
+) -> Result<Record> {
+    game.kind(kind)?;
+    ensure!(Version::parse(version).is_some(), "Elige una versión.");
+    for (key, value) in settings {
+        game.setting(key).with_context(|| format!("No existe el ajuste «{key}»."))?.check(value)?;
+    }
+    let mut record = Record::new(String::new(), &game.id, kind, version);
+    record.settings = settings.clone();
+    if let Some(folder) = world {
+        let world = worlds::read(folder).context("No se pudo leer ese mundo")?;
+        ensure!(
+            world.fits(version),
+            "«{}» es de la versión {}. Elige esa o una más nueva.",
+            world.name,
+            world.version.unwrap_or_default()
+        );
+        record.todo.push(Task::World(folder.to_path_buf()));
+    }
+    Ok(record)
+}
+
+fn with_pack(game: &Profile, project: &Project, upload: &Upload) -> Record {
+    // Al abrir el modpack se sabrá seguro; mientras, lo que dice su página.
+    let version = upload.games.iter().filter(|g| Version::parse(g).is_some()).max_by_key(|g| Version::parse(g));
+    let kind = packs::guess(game, &upload.loaders);
+    let mut record = Record::new(String::new(), &game.id, &kind, version.map_or("", String::as_str));
+    record.pack = Some(PackInfo {
+        provider: project.provider,
+        project: project.id.clone(),
+        slug: project.slug.clone(),
+        title: project.title.clone(),
+        upload: upload.id.clone(),
+        version: upload.name.clone(),
+        missing: vec![],
+    });
+    record.todo.push(Task::Pack);
+    record
+}
+
+fn import(game: &Profile, found: &Found) -> Result<Record> {
+    ensure!(!found.running, "Ese servidor está encendido. Apágalo para poder copiarlo entero.");
+    game.kind(&found.kind)?;
+    ensure!(Version::parse(&found.version).is_some(), "Elige la versión de {} de ese servidor.", game.name);
+    let mut record = match &found.record {
+        Some(record) => record.detached(),
+        None => Record::new(String::new(), &game.id, &found.kind, &found.version),
+    };
+    found.fill(&mut record);
+    record.port = found.port.unwrap_or_default();
+    record.created = Local::now().naive_local();
+    record.todo = vec![match found.shape {
+        Shape::Server if found.path.is_dir() => Task::Folder { from: found.path.clone(), world: true },
+        Shape::Export if found.path.is_dir() => Task::Folder { from: found.path.join("servidor"), world: true },
+        _ => Task::Archive(found.path.clone()),
+    }];
+    Ok(record)
+}

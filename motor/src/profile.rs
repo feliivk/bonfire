@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use tunel::Port;
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub id: String,
@@ -64,6 +64,13 @@ pub struct Kind {
     /// Por debajo de esta versión no se ofrece.
     pub oldest: String,
     pub addons: Option<Addons>,
+    /// Con esto en la consola ya guardó todo. Algunos mods dejan el programa
+    /// abierto para siempre; si después se calla, bonfire lo cierra. No se pone
+    /// en los que siguen escribiendo en el disco más tarde, como Paper.
+    pub saved: Option<Pattern>,
+    /// No se ofrece al crear uno nuevo; solo sale al importar.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -72,6 +79,10 @@ pub enum Source {
     Paper,
     Mojang,
     Fabric,
+    Forge,
+    NeoForge,
+    /// Lo trajo el usuario: no se descarga ni se actualiza.
+    Own,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]
@@ -81,14 +92,26 @@ pub struct Addons {
     pub title: String,
     pub one: String,
     pub folder: String,
+    /// Cómo se llama esto en Modrinth.
     pub project_type: String,
     pub loaders: Vec<String>,
+    pub curseforge: Option<CurseForge>,
+    /// La plataforma en Hangar.
+    pub hangar: Option<String>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CurseForge {
+    pub class: u32,
+    pub loader: Option<u32>,
+}
+
+#[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Launch {
-    /// `{java}`, `{memory}` y `{jvm}` se sustituyen al arrancar.
+    /// Al arrancar se sustituyen `{java}`, `{memory}`, `{temp}`, `{jvm}`,
+    /// `{start}` y `{args}`. Las tres últimas pueden ser varias palabras.
     pub command: Vec<String>,
     pub stop: String,
     pub stop_seconds: u64,
@@ -99,7 +122,7 @@ pub struct Launch {
     pub strip: String,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct LogRules {
     /// Separa la hora y el nivel del texto.
@@ -107,24 +130,61 @@ pub struct LogRules {
     pub ready: Pattern,
     pub joined: Pattern,
     pub left: Pattern,
+    /// Dice que se rompió y ya no va a seguir.
+    pub broken: Pattern,
+    /// Lo que rompió, en las líneas de después: su texto va en `cause`.
+    pub cause: Pattern,
+    /// Empieza a cerrarse.
+    pub closing: Pattern,
     #[serde(default)]
     pub steps: Vec<Step>,
 }
 
 /// Lo que se muestra mientras arranca.
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     pub pattern: Pattern,
     pub text: String,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Properties {
     pub file: String,
-    /// Lo que Fogata escribe siempre: `{port}`, `{address}` y `{name}`.
+    /// Lo que bonfire escribe siempre: `{port}`, `{address}` y `{name}`.
     pub fixed: BTreeMap<String, String>,
+    /// Las que se saben explicar. El resto se muestra con su nombre.
+    #[serde(default)]
+    pub known: Vec<Known>,
+}
+
+/// Una propiedad del archivo que no tiene ajuste propio.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct Known {
+    pub key: String,
+    pub label: String,
+    #[serde(default)]
+    pub help: String,
+    #[serde(flatten)]
+    pub input: Input,
+    pub default: Value,
+    /// Una contraseña: no se enseña.
+    #[serde(default)]
+    pub secret: bool,
+    pub from: Option<String>,
+    pub until: Option<String>,
+}
+
+/// Una línea del archivo de propiedades, lista para dibujarla.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Property {
+    pub key: String,
+    pub label: Option<String>,
+    pub help: String,
+    pub input: Input,
+    pub value: Value,
+    pub secret: bool,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -138,7 +198,7 @@ pub struct BackupRules {
     pub after: Vec<String>,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Operator {
     pub grant: String,
@@ -239,6 +299,12 @@ impl fmt::Display for Value {
 #[derive(Clone, Debug)]
 pub struct Pattern(pub Regex);
 
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_str() == other.0.as_str()
+    }
+}
+
 impl<'de> Deserialize<'de> for Pattern {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Regex::new(&String::deserialize(d)?).map(Pattern).map_err(D::Error::custom)
@@ -249,10 +315,47 @@ fn ports<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Port>, D::Error> {
     Vec::<String>::deserialize(d)?.iter().map(|t| t.parse().map_err(D::Error::custom)).collect()
 }
 
+impl Input {
+    pub fn accepts(&self, value: &Value) -> bool {
+        match (self, value) {
+            (Input::Toggle, Value::Bool(_)) => true,
+            (Input::Choice { options }, Value::Text(v)) => options.iter().any(|(id, _)| id == v),
+            (Input::Number { min, max, .. }, Value::Int(v)) => (min..=max).contains(&v),
+            // Un salto de línea colaría otra orden en la consola del servidor.
+            (Input::Text { max }, Value::Text(v)) => v.chars().count() <= *max && !v.contains(char::is_control),
+            _ => false,
+        }
+    }
+
+    /// Entiende un valor escrito en un archivo. `None` si no encaja.
+    pub fn read(&self, text: &str) -> Option<Value> {
+        let value = match self {
+            Input::Toggle => Value::Bool(text.trim().to_ascii_lowercase().parse().ok()?),
+            Input::Number { .. } => Value::Int(text.trim().parse().ok()?),
+            Input::Choice { .. } | Input::Text { .. } => Value::Text(text.into()),
+        };
+        self.accepts(&value).then_some(value)
+    }
+
+    /// El control que mejor le va a un valor del que no se sabe nada.
+    fn guess(text: &str) -> Input {
+        match text {
+            "true" | "false" => Input::Toggle,
+            _ if text.parse::<i64>().is_ok() => Input::Number { min: i64::MIN, max: i64::MAX, unit: String::new() },
+            _ => Input::Text { max: 2000 },
+        }
+    }
+}
+
 impl Target {
     fn text(&self, value: &Value) -> String {
         let plain = value.to_string();
         self.values.get(&plain).cloned().unwrap_or(plain)
+    }
+
+    /// Lo contrario de [`Target::text`].
+    fn plain<'a>(&'a self, text: &'a str) -> &'a str {
+        self.values.iter().find(|(_, v)| *v == text).map_or(text, |(plain, _)| plain)
     }
 
     pub fn command(&self, value: &Value) -> Option<String> {
@@ -267,15 +370,7 @@ impl Setting {
     }
 
     pub fn check(&self, value: &Value) -> Result<()> {
-        let ok = match (&self.input, value) {
-            (Input::Toggle, Value::Bool(_)) => true,
-            (Input::Choice { options }, Value::Text(v)) => options.iter().any(|(id, _)| id == v),
-            (Input::Number { min, max, .. }, Value::Int(v)) => (min..=max).contains(&v),
-            // Un salto de línea colaría otra orden en la consola del servidor.
-            (Input::Text { max }, Value::Text(v)) => v.chars().count() <= *max && !v.contains(char::is_control),
-            _ => false,
-        };
-        ensure!(ok, "«{}» no vale para {}.", value, self.label);
+        ensure!(self.input.accepts(value), "«{value}» no vale para {}.", self.label);
         Ok(())
     }
 }
@@ -324,20 +419,103 @@ impl Profile {
         chosen.get(&setting.key).filter(|v| setting.check(v).is_ok()).unwrap_or(&setting.default)
     }
 
-    /// Lo que debe decir el archivo de propiedades del servidor.
-    pub fn properties(&self, version: &str, chosen: &BTreeMap<String, Value>, facts: &Facts) -> BTreeMap<String, String> {
-        let mut out = BTreeMap::new();
-        for setting in &self.settings {
-            if let Some(target) = setting.target(version)
-                && let Some(property) = &target.property
-            {
-                out.insert(property.clone(), target.text(self.value(setting, chosen)));
-            }
-        }
+    /// Los ajustes que en esa versión son una línea del archivo.
+    fn lined<'a, 'v>(&'a self, version: &'v str) -> impl Iterator<Item = (&'a Setting, &'a Target, &'a String)> + use<'a, 'v> {
+        self.settings.iter().filter_map(move |s| {
+            let target = s.target(version)?;
+            Some((s, target, target.property.as_ref()?))
+        })
+    }
+
+    /// Lo que debe decir el archivo de propiedades del servidor. `own` es lo
+    /// que el usuario cambió a mano y gana a los ajustes.
+    pub fn properties(
+        &self,
+        version: &str,
+        chosen: &BTreeMap<String, Value>,
+        own: &BTreeMap<String, String>,
+        facts: &Facts,
+    ) -> BTreeMap<String, String> {
+        let mut out: BTreeMap<String, String> =
+            self.lined(version).map(|(s, t, key)| (key.clone(), t.text(self.value(s, chosen)))).collect();
+        out.extend(own.clone());
         for (key, value) in self.properties.iter().flat_map(|p| &p.fixed) {
             out.insert(key.clone(), facts.fill(value));
         }
         out
+    }
+
+    /// Reparte lo que ya decía un archivo: lo que tiene ajuste, a su ajuste; lo
+    /// que no encaja en él, a las propiedades tal como estaba.
+    pub fn adopt(&self, version: &str, lines: &[(String, String)]) -> (BTreeMap<String, Value>, BTreeMap<String, String>) {
+        let (mut settings, mut own) = (BTreeMap::new(), BTreeMap::new());
+        for (setting, target, key) in self.lined(version) {
+            let Some((_, text)) = lines.iter().find(|(k, _)| k == key) else { continue };
+            match setting.input.read(target.plain(text)) {
+                Some(value) => _ = settings.insert(setting.key.clone(), value),
+                None => _ = own.insert(key.clone(), text.clone()),
+            }
+        }
+        (settings, own)
+    }
+
+    /// Las reglas que un mundo ya tenía, para no enseñar las de fábrica.
+    pub fn adopt_rules(&self, version: &str, rules: &BTreeMap<String, String>) -> BTreeMap<String, Value> {
+        let find = |s: &Setting| {
+            let target = s.target(version).filter(|t| t.property.is_none())?;
+            let rule = target.command.as_ref()?.strip_prefix("gamerule ")?.strip_suffix(" {}")?;
+            s.input.read(target.plain(rules.get(rule)?))
+        };
+        self.settings.iter().filter_map(|s| Some((s.key.clone(), find(s)?))).collect()
+    }
+
+    /// El ajuste que escribe esa línea, si hay uno, y su valor para ese texto.
+    pub fn owner_of(&self, version: &str, key: &str) -> Option<&Setting> {
+        self.lined(version).find(|(_, _, k)| *k == key).map(|(s, ..)| s)
+    }
+
+    /// El archivo entero para editarlo: lo que ya tiene, lo que escriben los
+    /// ajustes y lo que se sabe que existe en esa versión.
+    pub fn listing(&self, version: &str, file: &[(String, String)], now: &BTreeMap<String, String>) -> Vec<Property> {
+        let Some(rules) = &self.properties else { return vec![] };
+        let fits = |k: &Known| Version::parse(version).is_some_and(|v| v.within(k.from.as_deref(), k.until.as_deref()));
+        let mut keys: Vec<&String> = file.iter().map(|(k, _)| k).chain(now.keys()).collect();
+        keys.extend(rules.known.iter().filter(|k| fits(k)).map(|k| &k.key));
+        keys.sort();
+        keys.dedup();
+        let one = |key: &String| {
+            let written = now.get(key).or_else(|| file.iter().find(|(k, _)| k == key).map(|(_, v)| v));
+            let known = rules.known.iter().find(|k| k.key == *key);
+            let owner = self.owner_of(version, key);
+            let (label, help, input) = match (owner, known) {
+                (Some(s), _) => (Some(&s.label), s.help.as_str(), Some(&s.input)),
+                (_, Some(k)) => (Some(&k.label), k.help.as_str(), Some(&k.input)),
+                _ => (None, "", None),
+            };
+            let text = written.cloned().or_else(|| known.map(|k| k.default.to_string())).unwrap_or_default();
+            // Un valor que no encaja en su control se enseña como está.
+            let read = |i: &Input| {
+                let plain = match owner.and_then(|s| s.target(version)) {
+                    Some(target) => target.plain(&text),
+                    None => text.as_str(),
+                };
+                Some((i.clone(), i.read(plain)?))
+            };
+            let (input, value) = input.and_then(read).unwrap_or_else(|| {
+                let input = Input::guess(&text);
+                let value = input.read(&text).unwrap_or(Value::Text(text.clone()));
+                (input, value)
+            });
+            Property {
+                key: key.clone(),
+                label: label.cloned(),
+                help: help.into(),
+                input,
+                value,
+                secret: known.is_some_and(|k| k.secret),
+            }
+        };
+        keys.into_iter().filter(|k| !rules.fixed.contains_key(*k)).map(one).collect()
     }
 
     /// Órdenes para los ajustes que no están en el archivo de propiedades y

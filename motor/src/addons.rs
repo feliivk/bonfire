@@ -1,160 +1,121 @@
-//! Plugins y mods: se buscan en Modrinth y se guardan en su carpeta.
+//! Plugins y mods: los archivos de la carpeta y lo que se sabe de cada uno.
 
-use crate::http::{Hash, Http};
+use crate::http::{Download, Progress};
+use crate::jar::{self, JarInfo};
 use crate::profile::Addons;
-use crate::sources::Endpoints;
+use crate::providers::{Project, Provider, Shop, Upload, best};
 use anyhow::{Context, Result, ensure};
+use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
 
-/// Un resultado de la búsqueda.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Hit {
-    pub project_id: String,
+/// Lo que bonfire recuerda de un archivo cuya página conoce.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Installed {
+    pub provider: Provider,
+    pub project: String,
     pub slug: String,
     pub title: String,
-    pub description: String,
+    pub summary: String,
     pub author: String,
-    pub downloads: u64,
-    #[serde(default)]
-    client_side: String,
-}
-
-impl Hit {
-    /// Los amigos también lo tienen que instalar.
-    pub fn needed_by_friends(&self) -> bool {
-        self.client_side == "required"
-    }
-}
-
-/// Lo que Fogata recuerda de algo que instaló.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Installed {
-    pub project: String,
-    pub title: String,
+    pub icon: Option<String>,
+    pub page: String,
+    /// La versión publicada que es este archivo.
+    pub upload: String,
     pub version: String,
+    pub date: Option<NaiveDateTime>,
     pub file: String,
     /// Lo instaló otro que lo necesita.
-    #[serde(default)]
     pub dependency: bool,
-    #[serde(default)]
+    /// Los amigos también lo tienen que instalar.
     pub friends: bool,
-    /// Lo apagó Fogata porque no lo encontró para este Minecraft.
-    #[serde(default)]
+    /// Lo apagó bonfire porque no lo encontró para este Minecraft.
     pub waiting: bool,
 }
 
-#[derive(Deserialize)]
-struct Release {
-    id: String,
-    project_id: String,
-    version_number: String,
-    version_type: String,
-    files: Vec<ReleaseFile>,
-    #[serde(default)]
-    dependencies: Vec<Dependency>,
-}
+impl Installed {
+    pub fn new(project: &Project, upload: &Upload, file: &str) -> Installed {
+        Installed {
+            provider: project.provider,
+            project: project.id.clone(),
+            slug: project.slug.clone(),
+            title: project.title.clone(),
+            summary: project.summary.clone(),
+            author: project.author.clone(),
+            icon: project.icon.clone(),
+            page: project.page.clone(),
+            upload: upload.id.clone(),
+            version: upload.name.clone(),
+            date: upload.date,
+            file: file.into(),
+            dependency: false,
+            friends: project.friends,
+            waiting: false,
+        }
+    }
 
-#[derive(Deserialize)]
-struct ReleaseFile {
-    url: String,
-    filename: String,
-    primary: bool,
-    hashes: Hashes,
-}
+    /// Lo justo para volver a buscarlo en su sitio.
+    pub fn project(&self) -> Project {
+        Project {
+            provider: self.provider,
+            id: self.project.clone(),
+            slug: self.slug.clone(),
+            title: self.title.clone(),
+            summary: self.summary.clone(),
+            author: self.author.clone(),
+            downloads: 0,
+            icon: self.icon.clone(),
+            updated: self.date,
+            friends: self.friends,
+            page: self.page.clone(),
+        }
+    }
 
-#[derive(Deserialize)]
-struct Hashes {
-    sha512: String,
-}
-
-#[derive(Deserialize)]
-struct Dependency {
-    project_id: Option<String>,
-    dependency_type: String,
+    /// El mismo proyecto, aunque venga de otro sitio.
+    pub fn is(&self, project: &Project) -> bool {
+        let same = |a: &str, b: &str| !a.is_empty() && a.eq_ignore_ascii_case(b);
+        self.provider == project.provider && self.project == project.id
+            || same(&self.slug, &project.slug)
+            || same(&self.title, &project.title)
+    }
 }
 
 /// Lo que hace falta descargar para añadir algo.
 #[derive(Debug, Clone)]
 pub struct Pick {
     pub record: Installed,
-    url: String,
-    hash: Hash,
-    release: String,
+    download: Download,
 }
 
+/// Elige versiones para un servidor concreto.
 pub struct Store<'a> {
-    pub http: &'a Http,
-    pub at: &'a Endpoints,
+    pub shop: Shop<'a>,
     pub rules: &'a Addons,
     pub version: &'a str,
 }
 
-/// Solo lo que puede ir en una dirección sin cambiarla.
-fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 impl Store<'_> {
-    /// Sin texto devuelve lo más descargado.
-    pub async fn search(&self, text: &str) -> Result<Vec<Hit>> {
-        #[derive(Deserialize)]
-        struct Answer {
-            hits: Vec<Hit>,
-        }
-        let any = |field: &str, values: &[String]| values.iter().map(|v| format!("{field}:{v}")).collect::<Vec<_>>();
-        let facets = serde_json::to_string(&[
-            vec![format!("project_type:{}", self.rules.project_type)],
-            any("categories", &self.rules.loaders),
-            vec![format!("versions:{}", self.version)],
-            vec!["server_side:required".into(), "server_side:optional".into()],
-        ])?;
-        let order = if text.trim().is_empty() { "downloads" } else { "relevance" };
-        let url = format!(
-            "{}/v2/search?limit=20&index={order}&query={}&facets={}",
-            self.at.modrinth,
-            encode(text.trim()),
-            encode(&facets)
-        );
-        Ok(self.http.json::<Answer>(&url).await?.hits)
-    }
-
-    async fn newest(&self, project: &str) -> Result<Option<Release>> {
-        let list = |values: &[String]| serde_json::to_string(values).map(|t| encode(&t));
-        let url = format!(
-            "{}/v2/project/{}/version?loaders={}&game_versions={}",
-            self.at.modrinth,
-            encode(project),
-            list(&self.rules.loaders)?,
-            list(&[self.version.to_string()])?
-        );
-        let mut all: Vec<Release> = self.http.json(&url).await?;
-        let index = all.iter().position(|r| r.version_type == "release").unwrap_or(0);
-        Ok((index < all.len()).then(|| all.swap_remove(index)))
-    }
-
-    /// Lo último para este Minecraft y lo que necesita. `None` si no hay nada.
-    async fn pick(&self, project: &str, title: &str, dependency: bool, friends: bool) -> Result<Option<(Pick, Vec<Dependency>)>> {
-        let Some(release) = self.newest(project).await? else { return Ok(None) };
-        let index = release.files.iter().position(|f| f.primary).unwrap_or(0);
-        let file = release.files.into_iter().nth(index).with_context(|| format!("{title} no tiene archivo."))?;
-        ensure!(safe_name(&file.filename), "{title} trae un nombre de archivo que no es seguro.");
-        let record = Installed {
-            project: release.project_id,
-            title: title.into(),
-            version: release.version_number,
-            file: file.filename,
-            dependency,
-            friends,
-            waiting: false,
+    /// `upload` es la versión que pidió el usuario; sin ella, la mejor.
+    /// `None` si no hay nada para este Minecraft.
+    async fn pick(&self, project: &Project, upload: Option<&Upload>, dependency: bool) -> Result<Option<(Pick, Vec<String>)>> {
+        let upload = match upload {
+            Some(upload) => upload.clone(),
+            None => {
+                let all = self.shop.uploads(project.provider, &project.id, self.rules, self.version).await?;
+                let Some(found) = best(&all) else { return Ok(None) };
+                found.clone()
+            }
         };
-        let pick = Pick { record, url: file.url, hash: Hash::Sha512(file.hashes.sha512), release: release.id };
-        Ok(Some((pick, release.dependencies)))
+        let title = &project.title;
+        let download = upload.file.clone().with_context(|| {
+            format!("El autor de {title} solo deja descargarlo desde su página. Descárgalo allí y añádelo con «Desde un archivo».")
+        })?;
+        ensure!(safe_name(&download.name), "{title} trae un nombre de archivo que no es seguro.");
+        let record = Installed { dependency, ..Installed::new(project, &upload, &download.name) };
+        Ok(Some((Pick { record, download }, upload.needs)))
     }
 
     fn missing(&self, title: &str) -> String {
@@ -162,43 +123,45 @@ impl Store<'_> {
     }
 
     /// Lo pedido y todo lo que necesita y todavía no está en `have`.
-    pub async fn resolve(&self, hit: &Hit, have: &[Installed]) -> Result<Vec<Pick>> {
-        let found = self.pick(&hit.project_id, &hit.title, false, hit.needed_by_friends()).await?;
-        let (first, needs) = found.with_context(|| self.missing(&hit.title))?;
+    pub async fn resolve(&self, project: &Project, upload: Option<&Upload>, have: &[Installed]) -> Result<Vec<Pick>> {
+        let found = self.pick(project, upload, false).await?;
+        let (first, needs) = found.with_context(|| self.missing(&project.title))?;
         self.complete(first, needs, have).await
     }
 
     /// Qué descargar para ponerlo al día, con lo nuevo que necesite: nada si ya
     /// lo está. `None` si no existe para este Minecraft.
     pub async fn update(&self, old: &Installed, have: &[Installed]) -> Result<Option<Vec<Pick>>> {
-        let Some((first, needs)) = self.pick(&old.project, &old.title, old.dependency, old.friends).await? else {
-            return Ok(None);
-        };
-        if first.record.version == old.version {
+        let Some((first, needs)) = self.pick(&old.project(), None, old.dependency).await? else { return Ok(None) };
+        // Los de la 0.1 no recordaban cuál era, solo cómo se llamaba.
+        let same = if old.upload.is_empty() { first.record.version == old.version } else { first.record.upload == old.upload };
+        if same {
             return Ok(Some(vec![]));
         }
         self.complete(first, needs, have).await.map(Some)
     }
 
-    async fn complete(&self, first: Pick, mut pending: Vec<Dependency>, have: &[Installed]) -> Result<Vec<Pick>> {
-        #[derive(Deserialize)]
-        struct Project {
-            title: String,
-            #[serde(default)]
-            client_side: String,
-        }
+    /// Qué descargar para cambiarlo por la versión que pide el usuario.
+    pub async fn switch(&self, old: &Installed, upload: &Upload, have: &[Installed]) -> Result<Vec<Pick>> {
+        let found = self.pick(&old.project(), Some(upload), old.dependency).await?;
+        let (first, needs) = found.with_context(|| self.missing(&old.title))?;
+        self.complete(first, needs, have).await
+    }
+
+    async fn complete(&self, first: Pick, mut pending: Vec<String>, have: &[Installed]) -> Result<Vec<Pick>> {
+        let site = first.record.provider;
         let mut picks = vec![first];
-        while let Some(dependency) = pending.pop() {
-            let Some(id) = dependency.project_id.filter(|_| dependency.dependency_type == "required") else {
-                continue;
-            };
-            if picks.iter().any(|p| p.record.project == id) || have.iter().any(|i| i.project == id) {
+        while let Some(id) = pending.pop() {
+            if picks.iter().any(|p| p.record.project == id) || have.iter().any(|i| i.provider == site && i.project == id) {
                 continue;
             }
             ensure!(picks.len() < 30, "{} necesita demasiadas cosas.", picks[0].record.title);
-            let info: Project = self.http.json(&format!("{}/v2/project/{}", self.at.modrinth, encode(&id))).await?;
-            let found = self.pick(&id, &info.title, true, info.client_side == "required").await?;
-            let (pick, more) = found.with_context(|| self.missing(&info.title))?;
+            let project = self.shop.project(site, &id).await?;
+            // Quizá ya está, descargado de otro sitio.
+            if have.iter().any(|i| i.is(&project)) {
+                continue;
+            }
+            let (pick, more) = self.pick(&project, None, true).await?.with_context(|| self.missing(&project.title))?;
             picks.push(pick);
             pending.extend(more);
         }
@@ -207,13 +170,12 @@ impl Store<'_> {
 
     /// Pone cada archivo en su sitio cuando ya llegaron todos: o entra completo
     /// o no entra nada.
-    pub async fn download(&self, picks: &[Pick], dir: &Path) -> Result<()> {
-        let part = |pick: &Pick| dir.join(format!("{}.{}", pick.record.file, pick.release));
-        for pick in picks {
-            if let Err(e) = self.http.download(&pick.url, &part(pick), &pick.hash, &|_, _| {}).await {
-                picks.iter().for_each(|p| _ = std::fs::remove_file(part(p)));
-                return Err(e);
-            }
+    pub async fn download(&self, picks: &[Pick], dir: &Path, progress: Progress<'_>) -> Result<()> {
+        let part = |pick: &Pick| dir.join(format!("{}.{}", pick.record.file, pick.record.upload));
+        let items = picks.iter().map(|p| (p.download.clone(), part(p))).collect();
+        if let Err(e) = self.shop.http.download_all(items, progress).await {
+            picks.iter().for_each(|p| _ = std::fs::remove_file(part(p)));
+            return Err(e);
         }
         for pick in picks {
             tokio::fs::rename(part(pick), dir.join(&pick.record.file)).await?;
@@ -222,47 +184,91 @@ impl Store<'_> {
     }
 }
 
-fn safe_name(name: &str) -> bool {
+pub fn safe_name(name: &str) -> bool {
     name.ends_with(".jar") && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0']) && name.len() < 200
 }
 
 const OFF: &str = ".apagado";
+/// Cómo los apagan otros programas.
+const OFF_TOO: &str = ".disabled";
 
-/// Un archivo de la carpeta, lo pusiera Fogata o el usuario.
+/// Un archivo de la carpeta, lo pusiera bonfire o el usuario.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Addon {
     /// Sin el `.apagado` del final.
     pub file: String,
     pub enabled: bool,
+    pub size: u64,
+    pub changed: Option<SystemTime>,
+    /// Lo que dice su página, si se encontró.
     pub record: Option<Installed>,
+    /// Lo que dice él mismo por dentro.
+    pub info: Arc<JarInfo>,
 }
 
 impl Addon {
     pub fn title(&self) -> &str {
-        self.record.as_ref().map_or_else(|| self.file.trim_end_matches(".jar"), |r| &r.title)
+        let told = self.record.as_ref().map(|r| r.title.as_str()).filter(|t| !t.is_empty());
+        told.or(self.info.name.as_deref()).unwrap_or_else(|| self.file.trim_end_matches(".jar"))
+    }
+
+    pub fn version(&self) -> Option<&str> {
+        let told = self.record.as_ref().map(|r| r.version.as_str()).filter(|t| !t.is_empty());
+        self.info.version.as_deref().or(told)
+    }
+
+    /// Cuándo salió, según su página o según él mismo.
+    pub fn date(&self) -> Option<NaiveDateTime> {
+        self.record.as_ref().and_then(|r| r.date).or(self.info.built)
+    }
+
+    pub fn summary(&self) -> &str {
+        let told = self.record.as_ref().map(|r| r.summary.as_str()).filter(|t| !t.is_empty());
+        told.unwrap_or(&self.info.summary)
+    }
+
+    pub fn author(&self) -> &str {
+        let told = self.record.as_ref().map(|r| r.author.as_str()).filter(|t| !t.is_empty());
+        told.unwrap_or(&self.info.author)
     }
 }
 
-pub fn list(dir: &Path, records: &[Installed]) -> Vec<Addon> {
+/// Lo que hay en la carpeta. `before` es la lista anterior: lo que no cambió no
+/// se vuelve a abrir, que con doscientos mods se nota.
+pub fn list(dir: &Path, records: &[Installed], before: &[Addon]) -> Vec<Addon> {
     let mut all: Vec<Addon> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            let file = name.strip_suffix(OFF).unwrap_or(&name).to_string();
-            let record = records.iter().find(|r| r.file == file).cloned();
-            file.ends_with(".jar").then_some(Addon { enabled: file == name, file, record })
+            let file = name.strip_suffix(OFF).or(name.strip_suffix(OFF_TOO)).unwrap_or(&name).to_string();
+            let info = e.metadata().ok()?;
+            if !file.ends_with(".jar") || !info.is_file() {
+                return None;
+            }
+            let (size, changed) = (info.len(), info.modified().ok());
+            let known = before.iter().find(|a| a.file == file && a.size == size && a.changed == changed);
+            Some(Addon {
+                enabled: file == name,
+                size,
+                changed,
+                record: records.iter().find(|r| r.file == file).cloned(),
+                info: known.map_or_else(|| Arc::new(jar::read(&e.path()).unwrap_or_default()), |a| a.info.clone()),
+                file,
+            })
         })
         .collect();
-    all.sort_by_key(|a| a.title().to_lowercase());
+    all.sort_by_cached_key(|a| (a.title().to_lowercase(), a.file.clone()));
+    // El mismo archivo encendido y apagado a la vez cuenta una sola.
+    all.dedup_by(|a, b| a.file == b.file && { b.enabled |= a.enabled; true });
     all
 }
 
-fn find(dir: &Path, file: &str) -> Result<PathBuf> {
+pub fn find(dir: &Path, file: &str) -> Result<PathBuf> {
     ensure!(safe_name(file), "Ese archivo no existe.");
-    let on = dir.join(file);
-    Ok(if on.exists() { on } else { dir.join(format!("{file}{OFF}")) })
+    let ways = ["", OFF, OFF_TOO].map(|end| dir.join(format!("{file}{end}")));
+    ways.into_iter().find(|p| p.exists()).with_context(|| format!("Ya no está {file}."))
 }
 
 pub fn is_on(dir: &Path, file: &str) -> bool {
@@ -271,14 +277,13 @@ pub fn is_on(dir: &Path, file: &str) -> bool {
 
 /// Quita el archivo viejo cuando ya está el nuevo, que puede llamarse igual.
 pub fn replace(dir: &Path, old: &str, new: &str) -> Result<()> {
-    let off = dir.join(format!("{old}{OFF}"));
-    if off.exists() {
-        std::fs::remove_file(off).with_context(|| format!("No se pudo quitar {old}"))
-    } else if old != new {
-        remove(dir, old)
-    } else {
-        Ok(())
+    for end in [OFF, OFF_TOO] {
+        let off = dir.join(format!("{old}{end}"));
+        if off.exists() {
+            return std::fs::remove_file(off).with_context(|| format!("No se pudo quitar {old}"));
+        }
     }
+    if old != new { remove(dir, old) } else { Ok(()) }
 }
 
 pub fn enable(dir: &Path, file: &str, enabled: bool) -> Result<()> {
@@ -294,21 +299,41 @@ pub fn remove(dir: &Path, file: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::tests::{put, temp, zip};
 
     #[test]
     fn se_apagan_sin_borrarlos() {
-        let dir = std::env::temp_dir().join(format!("fogata-mods-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("chunky.jar"), "x").unwrap();
-        std::fs::write(dir.join("config.yml"), "x").unwrap();
+        let dir = temp("mods");
+        put(&dir, "chunky.jar", "x");
+        put(&dir, "config.yml", "x");
+        put(&dir, "viejo.jar.disabled", "x");
+        let state = |dir: &Path| list(dir, &[], &[]).iter().map(|a| (a.file.clone(), a.enabled)).collect::<Vec<_>>();
         enable(&dir, "chunky.jar", false).unwrap();
-        let state = |dir: &Path| list(dir, &[]).iter().map(|a| (a.file.clone(), a.enabled)).collect::<Vec<_>>();
-        assert_eq!(state(&dir), [("chunky.jar".into(), false)]);
+        assert_eq!(state(&dir), [("chunky.jar".into(), false), ("viejo.jar".into(), false)]);
         enable(&dir, "chunky.jar", true).unwrap();
-        assert_eq!(state(&dir), [("chunky.jar".into(), true)]);
+        enable(&dir, "viejo.jar", true).unwrap();
+        assert_eq!(state(&dir), [("chunky.jar".into(), true), ("viejo.jar".into(), true)]);
         assert!(remove(&dir, "../chunky.jar").is_err());
         remove(&dir, "chunky.jar").unwrap();
+        remove(&dir, "viejo.jar").unwrap();
         assert_eq!(state(&dir), []);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn el_nombre_de_verdad_sale_de_la_pagina_o_del_archivo() {
+        let dir = temp("nombres");
+        let toml = "[[mods]]\nmodId=\"tacz\"\ndisplayName=\"Timeless and Classics Zero\"\nversion=\"1.1.4\"\n";
+        put(&dir, "tacz-1.20.1-1.1.4.jar", zip(&[("META-INF/mods.toml", toml.as_bytes())]));
+        put(&dir, "raro.jar", "no es un zip");
+        put(&dir, "jei-1.20.1.jar", "x");
+        let record = Installed { title: "Just Enough Items (JEI)".into(), version: "15.2".into(), file: "jei-1.20.1.jar".into(), ..Default::default() };
+        let all = list(&dir, &[record], &[]);
+        let seen: Vec<(&str, Option<&str>)> = all.iter().map(|a| (a.title(), a.version())).collect();
+        assert_eq!(seen, [("Just Enough Items (JEI)", Some("15.2")), ("raro", None), ("Timeless and Classics Zero", Some("1.1.4"))]);
+        // La segunda vez no se abre lo que no cambió.
+        let again = list(&dir, &[], &all);
+        assert!(again.iter().all(|a| all.iter().any(|b| Arc::ptr_eq(&a.info, &b.info))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -318,6 +343,5 @@ mod tests {
         for malo in ["../x.jar", "a/b.jar", "a\\b.jar", "C:x.jar", "x.exe", ".jar", ""] {
             assert!(!safe_name(malo), "{malo}");
         }
-        assert_eq!(encode("[\"a b\"]"), "%5B%22a%20b%22%5D");
     }
 }

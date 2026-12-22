@@ -1,6 +1,6 @@
 [package]
 name = "motor"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 description = "Crea, arranca y cuida los servidores de juegos"
 
@@ -25,7 +25,16 @@ tunel = { path = "../tunel" }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }
+socket2 = "0.6"
+windows = { version = "0.61.3", features = ["Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["signal"] }

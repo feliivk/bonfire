@@ -7,7 +7,7 @@ pub enum Level {
     Info,
     Warn,
     Error,
-    /// Lo que escribió el usuario en Fogata.
+    /// Lo que escribió el usuario en bonfire.
     Typed,
 }
 
@@ -35,20 +35,27 @@ fn plain(raw: &str) -> String {
     out
 }
 
-/// Devuelve el nivel y el texto sin el prefijo.
-pub fn parse(rule: &Pattern, raw: &str) -> (Level, String) {
+/// Una línea ya entendida, sin la hora ni el nivel delante.
+pub struct Heard {
+    pub level: Level,
+    pub text: String,
+    /// Sigue a la anterior: un error de Java ocupa muchas líneas.
+    pub more: bool,
+}
+
+pub fn parse(rule: &Pattern, raw: &str) -> Heard {
     let raw = plain(raw);
     let Some(found) = rule.0.captures(&raw) else {
         // Las trazas de Java llegan sin prefijo.
         let broken = raw.starts_with("\tat ") || raw.starts_with("Caused by:") || raw.contains("Exception");
-        return (if broken { Level::Error } else { Level::Info }, raw);
+        return Heard { level: if broken { Level::Error } else { Level::Info }, text: raw, more: true };
     };
     let level = match found.name("level").map(|m| m.as_str()) {
         Some("WARN") => Level::Warn,
         Some("ERROR" | "FATAL") => Level::Error,
         _ => Level::Info,
     };
-    (level, found.name("text").map_or("", |m| m.as_str()).to_string())
+    Heard { level, text: found.name("text").map_or("", |m| m.as_str()).to_string(), more: false }
 }
 
 #[cfg(test)]
@@ -65,18 +72,19 @@ mod tests {
             ("[21:46:05] [Server thread/WARN] (Minecraft) Done (5,1s)! For help, type \"help\"", Level::Warn),
             ("\u{1b}[32m[21:46:05 ERROR]: Done (0.9s)! For help\u{1b}[m", Level::Error),
         ] {
-            let (found, text) = parse(&game.log.line, raw);
-            assert_eq!(found, level, "{raw}");
+            let Heard { level: found, text, more } = parse(&game.log.line, raw);
+            assert_eq!((found, more), (level, false), "{raw}");
             assert!(game.log.ready.0.is_match(&text), "{text}");
         }
-        assert_eq!(parse(&game.log.line, "\tat java.lang.Thread.run(Thread.java)").0, Level::Error);
+        let trace = parse(&game.log.line, "\tat java.lang.Thread.run(Thread.java)");
+        assert!(trace.level == Level::Error && trace.more);
     }
 
     #[test]
     fn el_chat_no_puede_fingir_una_entrada() {
         let game = builtin().unwrap().remove(0);
         let joined = |raw: &str| {
-            let (_, text) = parse(&game.log.line, raw);
+            let text = parse(&game.log.line, raw).text;
             let found = game.log.joined.0.captures(&text)?;
             Some((found["player"].to_string(), found["ip"].to_string()))
         };

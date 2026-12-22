@@ -1,22 +1,50 @@
 //! La ventana del sistema: su aspecto, lo que carga y lo que pasa al cerrarla.
 
 use crate::{engine, pics};
+use motor::shortcut::Order;
 use dioxus::desktop::tao::dpi::{LogicalSize, PhysicalPosition};
 use dioxus::desktop::tao::window::Window;
 use dioxus::desktop::{Config, WindowBuilder, WindowCloseBehaviour, icon_from_memory, window};
 use dioxus::prelude::*;
+use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
-const TITLE: &str = "Fogata";
+const TITLE: &str = "bonfire";
 /// El color de `--color-night`, para lo que se ve antes de que cargue la página.
 const NIGHT: (u8, u8, u8) = (11, 20, 27);
 
-/// Con el que otra Fogata encuentra esta ventana. Por el título no vale: una
+/// Con el que otro bonfire encuentra esta ventana. Por el título no vale: una
 /// carpeta abierta en el Explorador puede llamarse igual.
-const CLASS: &str = "FogataVentana";
+const CLASS: &str = "BonfireVentana";
+
+/// Va delante del número del programa al que este releva.
+pub const AFTER: &str = "--tras";
+/// Con qué se vuelve a abrir al actualizar. Solo hace falta en los ensayos.
+pub static AGAIN: OnceLock<Vec<String>> = OnceLock::new();
+
+/// Lo que pidieron los accesos directos y la ventana todavía no hizo.
+static ORDERS: Mutex<VecDeque<Order>> = Mutex::new(VecDeque::new());
+static ORDERED: Notify = Notify::const_new();
+
+pub fn give(order: Order) {
+    ORDERS.lock().unwrap().push_back(order);
+    ORDERED.notify_one();
+}
+
+/// Espera a que pidan algo desde fuera.
+pub async fn next_order() -> Order {
+    loop {
+        if let Some(order) = ORDERS.lock().unwrap().pop_front() {
+            return order;
+        }
+        ORDERED.notified().await;
+    }
+}
 
 /// Avisa cuando alguien pulsa la X.
 pub static CLOSING: Notify = Notify::const_new();
@@ -32,6 +60,26 @@ for (const kind of ['dragover', 'drop']) addEventListener(kind, e => e.preventDe
 addEventListener('keydown', e => {
   if (e.key === 'F5' || e.key === 'F7' || ((e.ctrlKey || e.metaKey) && 'rpjgu'.includes(e.key.toLowerCase()))) e.preventDefault();
 }, true);
+// Un dibujo que no llega deja ver el que tiene detrás.
+for (const kind of ['error', 'load']) addEventListener(kind, e => {
+  if (e.target.tagName === 'IMG') e.target.toggleAttribute('data-broken', kind === 'error');
+}, true);
+// Los menús se recorren con las flechas, y al cerrarlos se vuelve a donde se estaba.
+window.menu = {
+  items: () => [...document.querySelectorAll('.menu [role=menuitem]:not(:disabled)')],
+  open() { this.from = document.activeElement; this.items()[0]?.focus({ preventScroll: true }); },
+  close() { this.from?.focus({ preventScroll: true }); this.from = null; },
+};
+addEventListener('keydown', e => {
+  const veil = document.querySelector('.menu-veil');
+  if (!veil) return;
+  const all = menu.items(), at = all.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, Home: 0, End: -1 }[e.key];
+  if (to !== undefined) all.at(to % all.length)?.focus();
+  else if (e.key === 'Escape' || e.key === 'Tab') veil.click();
+  else return;
+  e.preventDefault();
+}, true);
 "#;
 
 fn head() -> String {
@@ -45,7 +93,7 @@ fn head() -> String {
 
 /// Lo que se apaga es lo mismo que apaga wry. Lo que se enciende son barras de
 /// desplazamiento por encima: las otras quitan sitio y mueven la escena.
-/// El idioma es el de los textos de Fogata, no el de Windows: así los campos de
+/// El idioma es el de los textos de bonfire, no el de Windows: así los campos de
 /// hora van de 0 a 24, como todas las horas que se muestran.
 const BROWSER_ARGS: &str = "--lang=es --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --enable-features=OverlayScrollbar,FluentOverlayScrollbar,FluentScrollbar";
@@ -71,7 +119,7 @@ pub fn launch(root: fn() -> Element, rehearsal: Option<String>) -> ! {
     let config = Config::new()
         .with_window(window)
         .with_menu(None)
-        .with_icon(icon_from_memory(include_bytes!("../assets/fogata.png")).expect("el icono es un PNG"))
+        .with_icon(icon_from_memory(include_bytes!("../assets/bonfire.png")).expect("el icono es un PNG"))
         .with_custom_head(head())
         .with_background_color((NIGHT.0, NIGHT.1, NIGHT.2, 255))
         .with_data_directory(engine().folder().join("ventana"))
@@ -120,10 +168,17 @@ pub fn show() {
     window().set_visible(true);
 }
 
-/// Apaga lo que quede y cierra el programa.
-pub async fn leave() {
+/// Apaga lo que quede y cierra el programa. Con `next`, lo releva ese otro.
+pub async fn leave(next: Option<&Path>) {
     // Cada servidor tiene su propio límite; este es por si algo se atasca.
     let _ = timeout(Duration::from_secs(120), tokio::spawn(engine().shutdown())).await;
+    if let Some(program) = next {
+        let mut start = std::process::Command::new(program);
+        start.args(AGAIN.get().into_iter().flatten()).args([AFTER, &std::process::id().to_string()]);
+        if let Err(e) = start.spawn() {
+            complain(&format!("La versión nueva ya está puesta, pero no se pudo abrir. Ábrela tú.\n\n{e}"));
+        }
+    }
     LEAVING.store(true, Ordering::Relaxed);
     let window = window();
     window.set_close_behavior(WindowCloseBehaviour::WindowCloses);
@@ -135,12 +190,16 @@ pub fn complain(text: &str) {
     rfd::MessageDialog::new().set_title(TITLE).set_description(text).show();
 }
 
-/// Trae al frente la Fogata que ya estaba abierta.
-pub fn bring_to_front() -> bool {
+/// Trae al frente el bonfire que ya estaba abierto con esa carpeta y le pasa lo
+/// que se pidió.
+pub fn bring_to_front(folder: &Path, order: Option<&Order>) -> bool {
     #[cfg(windows)]
-    return native::bring_to_front();
+    return native::bring_to_front(folder, order);
     #[cfg(not(windows))]
-    false
+    {
+        let _ = (folder, order);
+        false
+    }
 }
 
 #[cfg(windows)]
@@ -149,10 +208,17 @@ mod native {
     use dioxus::desktop::tao::platform::windows::WindowExtWindows;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow, WM_CLOSE,
+        FindWindowExW, IsIconic, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, WM_CLOSE,
+        WM_COPYDATA,
     };
+
+    /// Distingue nuestros mensajes de los de otros programas.
+    const OURS: usize = 0xB0F1_4E01;
+    /// Una ruta larga de Windows y el nombre de un servidor caben de sobra.
+    const LONGEST: u32 = 4096;
 
     /// Barra de título del color de la noche, y aviso al pulsar la X.
     pub fn dress(window: &Window) {
@@ -175,23 +241,69 @@ mod native {
             CLOSING.notify_one();
             return 0;
         }
+        if message == WM_COPYDATA {
+            // SAFETY: con este mensaje, `l` apunta a una estructura que Windows
+            // mantiene viva mientras se atiende.
+            if let Some(text) = unsafe { (l as *const COPYDATASTRUCT).as_ref().and_then(|data| words(data)) } {
+                return LRESULT::from(hear(text));
+            }
+        }
         // SAFETY: es la llamada que Windows pide para lo que no se atiende aquí.
         unsafe { DefSubclassProc(hwnd, message, w, l) }
     }
 
-    pub fn bring_to_front() -> bool {
+    /// El texto de uno de nuestros mensajes. Lo puede mandar cualquiera, así que
+    /// no se da nada por bueno.
+    ///
+    /// # Safety
+    /// `data` tiene que venir de un `WM_COPYDATA` que se está atendiendo.
+    unsafe fn words(data: &COPYDATASTRUCT) -> Option<&str> {
+        if data.dwData != OURS || data.lpData.is_null() || data.cbData > LONGEST {
+            return None;
+        }
+        // SAFETY: Windows copió `cbData` bytes en `lpData` para este proceso.
+        let raw = unsafe { std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize) };
+        std::str::from_utf8(raw).ok()
+    }
+
+    /// La primera línea es la carpeta que busca quien pregunta; el resto, lo que
+    /// pide. Contesta si esa carpeta es la de esta ventana.
+    fn hear(text: &str) -> bool {
+        let mut lines = text.split('\n');
+        let ours = lines.next().is_some_and(|folder| Path::new(folder) == engine().folder());
+        if let Some(order) = Order::read(lines.map(String::from)).filter(|_| ours) {
+            give(order);
+        }
+        ours
+    }
+
+    pub fn bring_to_front(folder: &Path, order: Option<&Order>) -> bool {
         let class: Vec<u16> = CLASS.encode_utf16().chain([0]).collect();
-        // SAFETY: el nombre termina en cero y sigue vivo durante la llamada.
-        unsafe {
-            let hwnd = FindWindowW(class.as_ptr(), std::ptr::null());
-            if hwnd.is_null() {
-                return false;
+        let mut text = folder.to_string_lossy().into_owned();
+        for word in order.iter().flat_map(|o| o.words()) {
+            text = format!("{text}\n{word}");
+        }
+        let data = COPYDATASTRUCT { dwData: OURS, cbData: text.len() as u32, lpData: text.as_ptr() as *mut _ };
+        let mut hwnd = std::ptr::null_mut();
+        loop {
+            let mut ours = 0;
+            // SAFETY: el nombre termina en cero, y tanto él como el mensaje
+            // siguen vivos durante las llamadas, que esperan la respuesta.
+            unsafe {
+                hwnd = FindWindowExW(std::ptr::null_mut(), hwnd, class.as_ptr(), std::ptr::null());
+                if hwnd.is_null() {
+                    return false;
+                }
+                SendMessageTimeoutW(hwnd, WM_COPYDATA, 0, (&raw const data) as LPARAM, SMTO_ABORTIFHUNG, 3000, &mut ours);
+                if ours == 1 {
+                    // Solo si está minimizada: si no, dejaría de estar maximizada.
+                    if IsIconic(hwnd) != 0 {
+                        ShowWindow(hwnd, SW_RESTORE);
+                    }
+                    SetForegroundWindow(hwnd);
+                    return true;
+                }
             }
-            // Solo si está minimizada: si no, dejaría de estar maximizada.
-            if IsIconic(hwnd) != 0 {
-                ShowWindow(hwnd, SW_RESTORE);
-            }
-            SetForegroundWindow(hwnd) != 0
         }
     }
 }

@@ -1,7 +1,7 @@
 //! Cómo se cuenta cada cosa: estados, fechas, tamaños y listas de nombres.
 
 use chrono::{Datelike, NaiveDateTime};
-use motor::{GuestPhase, GuestView, HostState, Phase, Player, ServerView, What, Who};
+use motor::{GuestPhase, GuestView, HostState, Phase, Player, Record, ServerView, What, Who};
 
 /// El color del punto que acompaña a un estado.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -56,8 +56,41 @@ fn playing<S: AsRef<str>>(players: &[S]) -> String {
     }
 }
 
+/// Los nombres largos usan letra más pequeña: `algo` si la ventana es estrecha
+/// y `mucho` siempre.
+pub fn length(name: &str) -> Option<&'static str> {
+    match name.chars().count() {
+        0..=18 => None,
+        19..=24 => Some("algo"),
+        _ => Some("mucho"),
+    }
+}
+
+/// El resumen de la portada: «2 encendidos, 3 jugando».
+pub fn overview(on: usize, players: usize) -> String {
+    let servers = match on {
+        0 => return "Todo apagado".into(),
+        1 => "Uno encendido".into(),
+        n => format!("{n} encendidos"),
+    };
+    if players == 0 { format!("{servers}, sin nadie jugando") } else { format!("{servers}, {players} jugando") }
+}
+
 fn how_many(players: usize) -> String {
     if players == 0 { "Nadie jugando".into() } else { format!("{players} jugando") }
+}
+
+/// Un modpack con su versión, que a veces ya lleva el nombre dentro.
+pub fn pack(title: &str, version: &str) -> String {
+    let version = version.trim_end_matches(".zip");
+    if version.to_lowercase().contains(&title.to_lowercase()) { version.into() } else { format!("{title} {version}") }
+}
+
+/// Qué servidor es: «Forge 1.20.1».
+pub fn flavour(record: &Record) -> String {
+    let engine = crate::engine();
+    let name = engine.game(&record.game).and_then(|g| g.kind(&record.kind)).map(|k| k.name.clone()).unwrap_or_default();
+    format!("{name} {}", record.version)
 }
 
 /// El estado en la página del servidor.
@@ -108,6 +141,8 @@ pub fn guest(view: &GuestView, short: bool) -> (Tone, String) {
 pub fn event(what: &What) -> String {
     match what {
         What::Created => "Servidor creado".into(),
+        What::Imported => "Servidor importado".into(),
+        What::CopiedFrom(other) => format!("Copiado de {other}"),
         What::On => "Encendido".into(),
         What::OnBy(friend) => format!("Lo encendió {friend}"),
         What::Off => "Apagado".into(),
@@ -138,6 +173,11 @@ pub fn day(at: NaiveDateTime, now: NaiveDateTime) -> String {
         _ if at.year() == now.year() => format!("{} {month}", at.day()),
         _ => format!("{} {month} {}", at.day(), at.year()),
     }
+}
+
+/// Un día, contado desde hoy.
+pub fn date(at: NaiveDateTime) -> String {
+    day(at, chrono::Local::now().naive_local())
 }
 
 /// Lo mismo con la hora.

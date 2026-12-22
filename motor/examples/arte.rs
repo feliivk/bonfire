@@ -3,6 +3,7 @@
 
 use image::{Rgba, RgbaImage, imageops};
 use motor::art::{self, CAMPER, FLAME, Flame, HEARTH, SCENE, SPARK};
+use motor::drawings::DRAWINGS;
 
 fn camp(light: Option<Flame>, names: &[&str]) -> RgbaImage {
     let mut img = art::scene(light);
@@ -39,24 +40,6 @@ fn icon(side: u32) -> RgbaImage {
     out
 }
 
-/// Un .ico es una lista de PNG con sus tamaños delante.
-fn ico(images: &[RgbaImage]) -> Vec<u8> {
-    let pngs: Vec<Vec<u8>> = images.iter().map(|i| motor::png(i).unwrap()).collect();
-    let mut out = vec![0, 0, 1, 0];
-    out.extend((images.len() as u16).to_le_bytes());
-    let mut at = 6 + 16 * images.len() as u32;
-    for (image, png) in images.iter().zip(&pngs) {
-        // 256 se escribe como 0.
-        let side = image.width() as u8;
-        out.extend([side, side, 0, 0, 1, 0, 32, 0]);
-        out.extend((png.len() as u32).to_le_bytes());
-        out.extend(at.to_le_bytes());
-        at += png.len() as u32;
-    }
-    out.extend(pngs.concat());
-    out
-}
-
 fn main() {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("carpeta"));
     let names = ["Ana", "Luis", "Marta", "Steve", "Nico", "Valentina"];
@@ -77,8 +60,8 @@ fn main() {
         imageops::overlay(&mut board, &one, 222 + (i as i64 % 3) * 16, foot + (i as i64 / 3) * 17);
     }
     art::scale(&board, 4).save(dir.join("escena.png")).unwrap();
-    std::fs::write(dir.join("fogata.ico"), ico(&[16, 32, 48, 64, 128, 256].map(icon))).unwrap();
-    icon(64).save(dir.join("fogata.png")).unwrap();
+    std::fs::write(dir.join("bonfire.ico"), art::ico(&[16, 32, 48, 64, 128, 256].map(icon)).unwrap()).unwrap();
+    icon(64).save(dir.join("bonfire.png")).unwrap();
     // Todos juntos y agrandados, para mirarlos.
     let mut sizes = RgbaImage::from_pixel(560, 260, Rgba([32, 32, 32, 255]));
     let mut x = 2;
@@ -87,4 +70,14 @@ fn main() {
         x += i64::from(side) + 2;
     }
     sizes.save(dir.join("iconos.png")).unwrap();
+    // Los dibujos que se pueden elegir, cada fila con un fuego distinto.
+    let side = DRAWINGS.len() as u32 * 18 + 2;
+    let mut all = RgbaImage::from_pixel(side, Flame::ALL.len() as u32 * 18 + 2, Rgba([24, 36, 40, 255]));
+    for (y, color) in Flame::ALL.into_iter().enumerate() {
+        for (x, d) in DRAWINGS.iter().enumerate() {
+            let one = art::drawing(d.id, color).unwrap();
+            imageops::overlay(&mut all, &one, x as i64 * 18 + 2, y as i64 * 18 + 2);
+        }
+    }
+    art::scale(&all, 5).save(dir.join("dibujos.png")).unwrap();
 }

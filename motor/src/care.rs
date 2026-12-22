@@ -1,7 +1,8 @@
-//! Lo que Fogata hace sola: medir, seguir el horario y guardar copias.
+//! Lo que bonfire hace solo: medir, seguir el horario y guardar copias.
 
 use crate::backup::{self, Reason};
-use crate::engine::{Engine, Phase, Server, Usage, What};
+use crate::engine::Engine;
+use crate::server::{Phase, Server, Usage, What};
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{Local, NaiveDateTime};
@@ -172,11 +173,9 @@ impl Engine {
         }
         let progress = self.progress(server, "Haciendo una copia");
         let (root, dir, now) = (server.files(), self.0.dirs.backups(&server.id), Local::now().naive_local());
-        let target = dir.clone();
+        let (target, version) = (dir.clone(), record.version.clone());
         let result = tokio::task::spawn_blocking(move || {
-            backup::create(&root, &target, &rules.exclude, now, reason, &record.version, &|done, total| {
-                progress(done, Some(total))
-            })
+            backup::create(&root, &target, &rules.exclude, now, reason, &version, &|done, total| progress(done, Some(total)))
         })
         .await;
         if on {

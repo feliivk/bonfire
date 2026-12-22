@@ -5,5 +5,5 @@ fn main() {
     if motor::interrupt_if_asked() {
         return;
     }
-    fogata::run(fogata::usual(), None)
+    bonfire::run(bonfire::usual(), None)
 }

@@ -1,9 +1,13 @@
 //! Arrancar, escuchar y apagar el programa del servidor.
 
-use crate::engine::{Engine, Phase, Player, Process, Server, Trouble, What, Who};
+use crate::command;
+use crate::engine::Engine;
+use crate::fall::{Fall, Sign};
 use crate::log::{self, Level};
+use crate::server::{Phase, Player, Process, Server, Trouble, What, Who};
 use anyhow::{Context, Result, bail};
 use chrono::Local;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -17,16 +21,26 @@ use tunel::{Host, Port, Store};
 /// Más caídas que estas en una hora y deja de encenderlo solo.
 const FALLS: usize = 3;
 
+/// Con este silencio, uno que ya no tiene nada que guardar está colgado.
+const SILENCE: Duration = Duration::from_secs(15);
+
 /// Cuándo empezó ese proceso. Windows reutiliza los números, así que con el
 /// número solo no basta para saber si es el mismo.
-fn started(pid: u32) -> Option<u64> {
+pub(crate) fn started(pid: u32) -> Option<u64> {
     let mut system = System::new().ok()?;
     let pid = Pid::from_u32(pid);
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
     system.process(pid).map(|p| p.start_time())
 }
 
-fn quiet(command: &mut Command) {
+/// La dirección que enseña la consola: `127.0.0.1`, `[::1]`, `[fe80::1%5]`…
+fn address(text: &str) -> Option<IpAddr> {
+    let text = text.trim_matches(['[', ']']);
+    let ip: IpAddr = text.split('%').next()?.parse().ok()?;
+    Some(ip.to_canonical())
+}
+
+pub(crate) fn quiet(command: &mut Command) {
     // CREATE_NO_WINDOW: sin esto se abriría una ventana negra.
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
@@ -50,7 +64,7 @@ impl Engine {
                 Phase::Starting(_) | Phase::On | Phase::Stopping => return Ok(()),
             }
             state.phase = Phase::Starting("Preparando".into());
-            state.trouble = None;
+            state.fall = Fall::default();
         }
         self.changed(server);
         let result = self.launch(server).await;
@@ -64,10 +78,10 @@ impl Engine {
     async fn launch(&self, server: &Arc<Server>) -> Result<()> {
         let record = server.record();
         let game = self.game(&record.game)?;
-        let build = record.build.context("Todavía no está instalado.")?;
+        let build = record.build.as_ref().context("Todavía no está instalado.")?;
         let java = {
             let _working = self.work(server, "Preparando");
-            self.java_ready(server, build.java).await?
+            self.java_for(server, build).await?
         };
         let port = self.pick_port(Some(&server.id), game, record.port)?;
         if port != record.port {
@@ -78,15 +92,8 @@ impl Engine {
         }
         let launched = self.write_files(server)?;
 
-        let mut args = vec![];
-        for part in &game.launch.command {
-            match part.as_str() {
-                "{jvm}" => args.extend(build.jvm.iter().cloned()),
-                "{java}" => args.push(java.to_string_lossy().into_owned()),
-                part => args.push(part.replace("{memory}", &record.memory.to_string())),
-            }
-        }
-        let (program, args) = args.split_first().context("El perfil del juego no dice cómo arrancarlo.")?;
+        let line = command::build(&game.launch, &record, build, &java, self.temp())?;
+        let (program, args) = line.split_first().context("El perfil del juego no dice cómo arrancarlo.")?;
         let mut command = Command::new(program);
         command.args(args).current_dir(server.files());
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -139,34 +146,54 @@ impl Engine {
 
     /// Entiende cada línea de la consola: si ya abrió, quién entró, qué falló.
     fn hear(&self, server: &Arc<Server>, raw: &str) {
-        let game = server.state().record.game.clone();
-        let Ok(game) = self.game(&game) else { return };
-        let (level, text) = log::parse(&game.log.line, raw);
+        let record = server.record();
+        let Ok(game) = self.game(&record.game) else { return };
+        let heard = log::parse(&game.log.line, raw);
+        let text = &heard.text;
         if text.trim().is_empty() {
             return;
         }
-        let joined = game.log.joined.0.captures(&text).map(|found| Player {
-            who: match &found["ip"] {
-                "127.0.0.1" => Who::Owner,
-                ip => server.friend_at(ip).map_or(Who::Unknown, Who::Friend),
+        let joined = game.log.joined.0.captures(text).map(|found| Player {
+            // Cada amigo llega por el túnel con su propia dirección.
+            who: match address(&found["ip"]) {
+                Some(IpAddr::V4(Ipv4Addr::LOCALHOST) | IpAddr::V6(Ipv6Addr::LOCALHOST)) => Who::Owner,
+                Some(ip) => server.friend_at(&ip.to_string()).map_or(Who::Unknown, Who::Friend),
+                None => Who::Unknown,
             },
             name: found["player"].to_string(),
         });
-        let left = game.log.left.0.captures(&text).map(|found| found["player"].to_string());
+        let left = game.log.left.0.captures(text).map(|found| found["player"].to_string());
 
         let mut ready = false;
         let mut gone = false;
+        let limit = Duration::from_secs(game.launch.stop_seconds);
+        let mut quiet = None;
         {
             let mut state = server.state();
-            state.push(level, &text);
-            if let Phase::Starting(step) = &mut state.phase {
-                if game.log.ready.0.is_match(&text) {
+            state.push(heard.level, text);
+            let sign = state.fall.learn(game, &record.kind, &heard);
+            let broken = state.fall.broken;
+            match &mut state.phase {
+                _ if sign == Some(Sign::Saved) => quiet = Some(SILENCE),
+                Phase::Starting(step) if sign == Some(Sign::Breaks) => {
+                    *step = "Algo falló. Cerrando".into();
+                    quiet = Some(SILENCE);
+                }
+                // Con un mundo abierto puede pasar mucho rato guardando callado.
+                Phase::On if sign == Some(Sign::Closing) && broken => quiet = Some(limit),
+                Phase::Starting(_) if game.log.ready.0.is_match(text) => {
                     ready = true;
                     state.phase = Phase::On;
                     state.since = Some(Local::now().naive_local());
-                } else if let Some(found) = game.log.steps.iter().find(|s| s.pattern.0.is_match(&text)) {
-                    *step = found.text.clone();
+                    // Si llegó hasta aquí, lo que se quejó no lo paraba.
+                    state.fall = Fall::default();
                 }
+                Phase::Starting(step) if !broken => {
+                    if let Some(found) = game.log.steps.iter().find(|s| s.pattern.0.is_match(text)) {
+                        *step = found.text.clone();
+                    }
+                }
+                _ => {}
             }
             if let Some(player) = &joined {
                 state.players.retain(|p| p.name != player.name);
@@ -178,14 +205,11 @@ impl Engine {
                 state.players.retain(|p| p.name != *name);
                 gone = state.players.len() != before;
             }
-            // Lo que escriben los jugadores empieza así y no es un fallo.
-            let chat = ["<", "[Not Secure]", "* "].iter().any(|start| text.starts_with(start));
-            if state.trouble.is_none() && !chat {
-                let known = game.problems.iter().find(|p| p.pattern.0.is_match(&text));
-                state.trouble = known.map(|p| Trouble { title: p.title.clone(), help: p.help.clone() });
-            }
         }
-        if game.backup.saved.0.is_match(&text) {
+        if let Some(quiet) = quiet {
+            close_if_stuck(server, quiet, limit);
+        }
+        if game.backup.saved.0.is_match(text) {
             server.saved.notify_waiters();
         }
         let notable = ready || joined.is_some() || gone;
@@ -262,22 +286,16 @@ impl Engine {
     }
 
     fn finished(&self, server: &Arc<Server>, status: Option<ExitStatus>) {
-        let clean = status.is_some_and(|s| s.success());
         let (crash, again) = {
             let mut state = server.state();
+            let clean = state.fall.saved || status.is_some_and(|s| s.success());
             let was_on = state.phase == Phase::On;
+            let fall = std::mem::take(&mut state.fall);
             // Encendido y con salida limpia: alguien escribió «stop» en el juego.
-            let crash = state.phase != Phase::Stopping && !(was_on && clean);
-            let trouble = state.trouble.take().unwrap_or_else(|| {
-                let last = state.lines.iter().rev().find(|l| l.level == Level::Error).map(|l| l.text.trim());
-                Trouble {
-                    title: "Se cerró solo".into(),
-                    help: match last {
-                        Some(last) => format!("Lo último que dijo fue: {last}"),
-                        None => "No explicó por qué. Mira la Consola.".into(),
-                    },
-                }
-            });
+            // Minecraft sale igual de limpio cuando se rompe, pero antes lo dice.
+            let crash = state.phase != Phase::Stopping && (fall.broken || !(was_on && clean));
+            let last = state.lines.iter().rev().find(|l| l.level == Level::Error);
+            let trouble = fall.explain(last.map(|l| l.text.trim()));
             state.falls.retain(|t| t.elapsed() < Duration::from_secs(3600));
             let again = crash && was_on && state.record.restart && state.falls.len() < FALLS;
             if again {
@@ -478,7 +496,7 @@ impl Engine {
     fn answer(&self, server: &Arc<Server>, friend: &str, text: &str) -> String {
         let allowed = server.record().friends.get(friend).is_some_and(|a| a.can_start);
         if text != "encender" {
-            return "Tu amigo tiene otra versión de Fogata y no entiende ese pedido.".into();
+            return "Tu amigo tiene otra versión de bonfire y no entiende ese pedido.".into();
         }
         if !allowed {
             return "Tu amigo no te dio permiso para encenderlo.".into();
@@ -497,6 +515,25 @@ impl Engine {
     }
 }
 
+/// Con algunos mods, el programa sigue abierto aunque el juego haya terminado.
+/// Se cierra cuando lleva `quiet` sin decir nada o, como mucho, en `limit`.
+fn close_if_stuck(server: &Arc<Server>, quiet: Duration, limit: Duration) {
+    let server = server.clone();
+    tokio::spawn(async move {
+        let (since, mut running) = (Instant::now(), server.running.subscribe());
+        let mut last = (server.state().count, since);
+        while timeout(Duration::from_secs(1), running.wait_for(|r| !r)).await.is_err() {
+            let lines = server.state().count;
+            if lines != last.0 {
+                last = (lines, Instant::now());
+            }
+            if last.1.elapsed() >= quiet || since.elapsed() >= limit {
+                return server.kill.notify_waiters();
+            }
+        }
+    });
+}
+
 async fn write(mut stdin: ChildStdin, mut inbox: mpsc::UnboundedReceiver<String>) {
     while let Some(line) = inbox.recv().await {
         let sent = async {
@@ -507,5 +544,23 @@ async fn write(mut stdin: ChildStdin, mut inbox: mpsc::UnboundedReceiver<String>
         if sent.await.is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entiende_las_direcciones_de_la_consola() {
+        let read = |text| address(text).map(|ip| ip.to_string());
+        assert_eq!(read("127.77.0.3").as_deref(), Some("127.77.0.3"));
+        for own in ["127.0.0.1", "[::ffff:127.0.0.1]"] {
+            assert_eq!(read(own).as_deref(), Some("127.0.0.1"));
+        }
+        for own in ["[::1]", "[0:0:0:0:0:0:0:1%0]"] {
+            assert_eq!(read(own).as_deref(), Some("::1"));
+        }
+        assert_eq!(read("raro"), None);
     }
 }

@@ -2,8 +2,8 @@
 //! tocar el del sistema.
 
 use crate::files::Dirs;
-use crate::http::Http;
-use crate::sources::Download;
+use crate::http::{Download, Http, Progress};
+use crate::version::Version;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -17,7 +17,45 @@ pub fn choose(minimum: u32) -> u32 {
     LONG_TERM.into_iter().find(|v| *v >= minimum).unwrap_or(minimum)
 }
 
+/// Lo que pide cada Minecraft, para cuando no se le puede preguntar a Mojang.
+pub fn needed(version: &str) -> u32 {
+    let Some(version) = Version::parse(version) else { return 21 };
+    let steps = [("1.17", 8), ("1.18", 16), ("1.20.5", 17), ("26.1", 21)];
+    steps.into_iter().find(|(until, _)| Some(&version) < Version::parse(until).as_ref()).map_or(25, |(_, java)| java)
+}
+
+/// La versión de un programa de Java, si su carpeta lo dice.
+pub fn version_of(program: &Path) -> Option<u32> {
+    major(program.parent()?.parent()?)
+}
+
 /// La versión que declara una instalación en su archivo `release`.
+/// Java hace una conexión consigo mismo con un archivo de paso. En algunas
+/// carpetas Windows deja crearlo pero no conectarse a él, y entonces ningún
+/// servidor arranca. Aquí se hace lo mismo antes, para saberlo.
+#[cfg(windows)]
+pub(crate) fn can_meet_in(dir: &Path) -> bool {
+    use socket2::{Domain, SockAddr, Socket, Type};
+    // Tan largo como los que pone Java, que también tienen que caber.
+    let file = dir.join(format!("socket_{:010}", std::process::id()));
+    let meet = || {
+        let at = SockAddr::unix(&file)?;
+        let door = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+        door.bind(&at)?;
+        door.listen(1)?;
+        Socket::new(Domain::UNIX, Type::STREAM, None)?.connect(&at)
+    };
+    let met = meet().is_ok();
+    let _ = std::fs::remove_file(&file);
+    met
+}
+
+/// Fuera de Windows no usa archivos para esto.
+#[cfg(not(windows))]
+pub(crate) fn can_meet_in(_: &Path) -> bool {
+    true
+}
+
 fn major(home: &Path) -> Option<u32> {
     let text = std::fs::read_to_string(home.join("release")).ok()?;
     let version = text.lines().find_map(|l| l.strip_prefix("JAVA_VERSION=\""))?.trim_end_matches('"');
@@ -61,11 +99,11 @@ pub async fn install(
     dirs: &Dirs,
     wanted: u32,
     package: &Download,
-    progress: &(dyn Fn(u64, Option<u64>) + Sync),
+    progress: Progress<'_>,
 ) -> Result<PathBuf> {
     let zip = package.url.ends_with(".zip");
     let archive = dirs.downloads().join(if zip { format!("java-{wanted}.zip") } else { format!("java-{wanted}.tar.gz") });
-    http.download(&package.url, &archive, &package.hash, progress).await?;
+    http.download(package, &archive, progress).await?;
 
     let target = dirs.java().join(wanted.to_string());
     let fresh = dirs.java().join(format!("{wanted}.nuevo"));
@@ -104,7 +142,7 @@ mod tests {
     #[test]
     fn elige_y_reconoce_la_version() {
         assert_eq!([8, 16, 17, 21, 25, 30].map(choose), [8, 17, 17, 21, 25, 30]);
-        let dir = std::env::temp_dir().join(format!("fogata-java-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bonfire-java-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (line, expected) in [("1.8.0_392", 8), ("21.0.5", 21), ("25", 25), ("17.0.9+9", 17)] {
             std::fs::write(dir.join("release"), format!("IMPLEMENTOR=\"X\"\nJAVA_VERSION=\"{line}\"\n")).unwrap();
@@ -112,5 +150,7 @@ mod tests {
         }
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(major(&dir), None);
+        let games = ["1.12.2", "1.16.5", "1.17.1", "1.20.1", "1.20.4", "1.20.5", "1.21.11", "26.1", "26.4.1"];
+        assert_eq!(games.map(needed), [8, 8, 16, 17, 17, 21, 21, 25, 25]);
     }
 }

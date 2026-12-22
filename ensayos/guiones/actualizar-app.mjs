@@ -13,8 +13,10 @@ mkdirSync(join(home, 'examples'), { recursive: true });
 copyFileSync(program, exe);
 copyFileSync(join(target, 'debug', 'examples', 'falso.exe'), join(home, 'examples', 'falso.exe'));
 const mark = Buffer.from('la nueva'), fresh = Buffer.concat([readFileSync(program), mark]);
+// Con lo que se cuenta de verdad se ve si cabe.
+const notes = readFileSync(join(import.meta.dirname, '../../CHANGELOG.md'), 'utf8').split(/^## /m)[1].match(/^- .+$/gm).map(line => line.slice(2));
 const notice = (extra = {}) => writeFileSync(join(home, 'novedades.json'), JSON.stringify({
-  version: '9.9.9', notes: ['El fuego calienta más.', 'Los amigos llegan antes.'], file: 'bonfire-9.9.9.exe', size: fresh.length,
+  version: '9.9.9', notes, file: 'bonfire-9.9.9.exe', size: fresh.length,
   sha256: createHash('sha256').update(fresh).digest('hex'), ...extra,
 }));
 const isNew = () => readFileSync(exe).subarray(-mark.length).equals(mark);
@@ -34,6 +36,12 @@ try {
     await p.text('Ya está la versión 9.9.9');
     await p.wait(200);
     await p.shot('141-hay-novedad');
+    await p.resize(320, 640);
+    await p.wait(300);
+    await p.shot('141-hay-novedad-320');
+    await p.resize(1180, 740);
+    await p.wait(300);
+    ok(await p.js(`document.querySelector('.dialog').getBoundingClientRect().bottom - document.querySelector('.dialog .btn-main').getBoundingClientRect().bottom`) >= 16, 'el botón se ve entero y sin tocar el borde');
     await p.click('css:.dialog .btn-main');
     await p.text('está dañado');
     ok(!isNew(), 'dañada, no se cambia');

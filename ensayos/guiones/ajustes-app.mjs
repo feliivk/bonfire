@@ -43,6 +43,13 @@ await run({}, async (p, ok) => {
   await p.until(`getComputedStyle(document.querySelector('.spark div')).animationName === 'none'`, 'el fuego quieto');
   ok(saved(p).fire_moves === false, 'se guarda el fuego quieto');
 
+  await p.click('Que no se duerma');
+  await p.wait(200);
+  ok(saved(p).stay_awake === false, 'se guarda que el PC pueda dormirse');
+  await p.click('Que no se duerma');
+  await p.wait(200);
+  ok(saved(p).stay_awake !== false, 'y que no');
+
   await p.click('Abrir al encender el PC');
   await p.until(`[...document.querySelectorAll('.setting')].some(s => s.innerText.startsWith('Abrir al encender el PC') && s.querySelector('.switch').checked)`, 'el interruptor puesto');
   ok(existsSync(join(p.dir, 'Inicio/bonfire.lnk')), 'deja el acceso donde Windows lo abre');

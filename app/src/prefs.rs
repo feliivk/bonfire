@@ -111,6 +111,14 @@ pub fn Prefs() -> Element {
                 }
                 section {
                     h2 { "En este PC" }
+                    if cfg!(windows) {
+                        Switch {
+                            label: "Que no se duerma",
+                            help: "Mientras haya un servidor encendido. La pantalla se apaga igual, y puedes dormirlo tú cuando quieras.",
+                            on: now.stay_awake,
+                            onchange: move |on| _ = change(|p| p.stay_awake = on),
+                        }
+                    }
                     Setting { label: "Tu carpeta", help: "Los servidores, sus copias y estos ajustes.", code: engine().folder().display().to_string(),
                         button { r#type: "button", class: "btn", onclick: move |_| reveal(engine().folder()),
                             Icon { svg: icon::FOLDER }

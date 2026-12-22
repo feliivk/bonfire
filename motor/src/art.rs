@@ -78,6 +78,16 @@ pub enum Icon {
     Picture(u64),
 }
 
+impl Icon {
+    /// El nombre de un dibujo puede venir en un archivo de cualquiera.
+    pub fn exists(&self) -> bool {
+        match self {
+            Icon::Drawing(id) => DRAWINGS.iter().any(|d| d.id == id),
+            Icon::Fire | Icon::Picture(_) => true,
+        }
+    }
+}
+
 pub(crate) type Rgb = [u8; 3];
 
 pub(crate) const fn rgb(hex: u32) -> Rgb {

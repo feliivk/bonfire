@@ -14,6 +14,14 @@ use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// De dónde salen los dibujos de mods y modpacks. Su dirección puede venir en un
+/// archivo de cualquiera, y la ventana no se la pide a nadie más.
+pub const PICTURES: [&str; 3] = ["cdn.modrinth.com", "hangarcdn.papermc.io", "media.forgecdn.net"];
+
+pub fn is_picture(url: &str) -> bool {
+    url.strip_prefix("https://").and_then(|rest| rest.split_once('/')).is_some_and(|(host, _)| PICTURES.contains(&host))
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {

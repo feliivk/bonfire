@@ -8,6 +8,7 @@ use dioxus::desktop::wry::http::Response;
 use image::RgbaImage;
 use motor::art::{self, FLAME, Flame, Icon, SPARK};
 use motor::land::{self, Land};
+use motor::providers::{PICTURES, is_picture};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -31,11 +32,18 @@ fn picture(image: &RgbaImage) -> String {
 const OWN: [&str; 7] = ["icono", "dibujo", "paisaje", "postal", "aire", "mod", "bajado"];
 
 /// Si se puede enseñar una imagen. Algunas direcciones vienen en archivos de otra
-/// gente, y de esas solo valen las de internet: lo demás Dioxus lo busca en el
-/// disco, o en otro PC, y si no lo entiende cierra el programa.
+/// gente, y de esas solo valen las de los sitios de mods: lo demás Dioxus lo busca
+/// en el disco, o en otro PC, y si no lo entiende cierra el programa. Otra página
+/// podría mandar justo a una de esas.
 pub fn safe(src: &str) -> bool {
     let kind = src.strip_prefix('/').and_then(|rest| rest.split('/').next()).unwrap_or_default();
-    src.starts_with("https://") || src.starts_with("data:image/") || OWN.contains(&kind)
+    is_picture(src) || src.starts_with("data:image/") || OWN.contains(&kind)
+}
+
+/// Lo mismo, dicho al navegador, por si alguna se escapa.
+pub fn policy() -> String {
+    let sites: String = PICTURES.iter().map(|host| format!(" https://{host}")).collect();
+    format!("img-src 'self' data:{sites}; object-src 'none'; frame-src 'none'")
 }
 
 /// Lo que cambia, o es mucho, no va en la hoja de estilos: la página lo pide
@@ -91,8 +99,8 @@ fn serve(name: &'static str, draw: fn(&[&str]) -> Result<Vec<u8>>) {
 /// El icono de un servidor. La dirección cambia cuando cambia el dibujo.
 pub fn server_icon(id: &str, record: &motor::Record) -> String {
     let look = match &record.icon {
-        Icon::Fire => "fuego".into(),
-        Icon::Drawing(drawing) => drawing.clone(),
+        Icon::Drawing(drawing) if record.icon.exists() => drawing.clone(),
+        Icon::Fire | Icon::Drawing(_) => "fuego".into(),
         // El estilo distingue las fotos por esta dirección: se reducen suaves.
         Icon::Picture(when) => format!("foto-{when}"),
     };
@@ -194,6 +202,23 @@ mod tests {
             ["", "/", "//equipo/c/x.png", "/%FF", "http://dioxus.index.html/%FF", "file:///C:/x.png", "data:text/html,x", "a.png"]
         {
             assert!(!safe(bad), "{bad}");
+        }
+        // Podrían mandar a cualquiera de las de antes.
+        for other in ["https://de-otro.com/a.png", "https://cdn.modrinth.com.de-otro.com/a", "https://yo@cdn.modrinth.com/a"] {
+            assert!(!safe(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn un_dibujo_que_no_existe_se_ve_como_el_fuego() {
+        let mut record: motor::Record = serde_json::from_value(serde_json::json!({
+            "name": "De otro", "flame": "brasa", "game": "minecraft", "kind": "paper", "version": "26.3", "build": null,
+            "port": 25565, "memory": 4096, "backups": { "hours": null, "keep": 5 }, "created": "2026-12-22T10:00:00",
+        }))
+        .unwrap();
+        for (drawing, seen) in [("espada", "espada"), ("../../%FF", "fuego"), ("//equipo/c", "fuego")] {
+            record.icon = Icon::Drawing(drawing.into());
+            assert!(server_icon("isla", &record).starts_with(&format!("/icono/isla/{seen}-")), "{drawing}");
         }
     }
 }

@@ -51,7 +51,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.right('css:.tile-open');
   await p.wait(200);
   await look('menu', [320]);
-  await p.click('Nombre, icono y grupo…');
+  await p.click('Nombre, aspecto y grupo…');
   await p.wait(400);
   await look('estilo', [320]);
   await p.type('css:#grupo', 'Los del trabajo, la familia y los vecinos');

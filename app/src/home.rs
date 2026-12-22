@@ -9,6 +9,7 @@ use crate::ui::{Dialog, Icon, Wait, check, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
 use motor::art::{Flame, Icon as Look};
+use motor::land::Land;
 use motor::{GuestPhase, GuestView, HostState, Phase, ServerView, Snapshot};
 use std::collections::BTreeMap;
 
@@ -27,17 +28,20 @@ pub fn grouped(snap: &Snapshot) -> Vec<(String, Vec<ServerView>)> {
     groups
 }
 
-/// El claro con el fuego que esté encendido y quienes jueguen, sean del servidor
-/// que sean.
+/// El campamento que esté encendido y quienes jueguen, sean del servidor que sean.
 #[component]
 pub fn Scene(children: Element) -> Element {
     let snap = SNAP.read();
-    let lights: Vec<(Light, Flame)> = snap.servers.iter().map(|s| (Light::of(s), s.record.flame)).collect();
-    let best = |wanted| lights.iter().find(|(light, _)| *light == wanted).copied();
-    let (light, flame) = best(Light::High).or(best(Light::Low)).unwrap_or((Light::Out, Flame::Brasa));
+    let camps: Vec<(Light, Flame, Land)> = snap.servers.iter().map(|s| (Light::of(s), s.record.flame, s.record.land)).collect();
+    let best = |wanted| camps.iter().find(|camp| camp.0 == wanted).copied();
+    let (light, flame, land) = [Light::High, Light::Low, Light::Out].into_iter().find_map(best).unwrap_or((
+        Light::Out,
+        Flame::default(),
+        Land::default(),
+    ));
     let campers: Vec<String> = snap.servers.iter().flat_map(|s| s.players.iter().map(|p| words::who(p).to_string())).collect();
     rsx! {
-        Camp { flame, light, campers, {children} }
+        Camp { land, flame, light, campers, {children} }
     }
 }
 
@@ -195,6 +199,7 @@ fn Tile(view: ServerView) -> Element {
         li { class: "tile", "data-flame": record.flame.id(), oncontextmenu: move |e| menu_here(here.clone(), &e),
             button { r#type: "button", class: "tile-open", onclick: move |_| open(Page::Server(id.clone())),
                 Den {
+                    land: record.land,
                     flame: record.flame,
                     light: Light::of(&view),
                     icon: if record.icon == Look::Fire { String::new() } else { pics::server_icon(&view.id, record) },
@@ -238,7 +243,7 @@ fn GuestTile(view: GuestView) -> Element {
     rsx! {
         li { class: "tile", "data-flame": view.flame.id(), oncontextmenu: move |e| menu_here(Target::Guest(id), &e),
             button { r#type: "button", class: "tile-open", onclick: move |_| open(Page::Guest(id)),
-                Den { flame: view.flame, light, campers: news.map(|n| n.players.clone()).unwrap_or_default() }
+                Den { land: view.land, flame: view.flame, light, campers: news.map(|n| n.players.clone()).unwrap_or_default() }
                 strong { title: "{view.name}", "{view.name}" }
                 span { class: "small muted", if view.version.is_empty() { "De un amigo" } else { "{game} {view.version}" } }
             }

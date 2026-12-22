@@ -18,6 +18,7 @@ mod instances;
 pub mod jar;
 pub mod java;
 mod kit;
+pub mod land;
 mod launchers;
 pub mod loaders;
 pub mod log;

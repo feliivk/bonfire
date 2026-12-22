@@ -225,7 +225,7 @@ fn General(view: ServerView) -> Element {
             Setting { label: "Color del fuego",
                 Flames { value: record.flame, onchange: move |flame| _ = check(engine().edit(&flame_id, |r| r.flame = flame)) }
             }
-            Setting { label: "Icono y grupo", help: shown,
+            Setting { label: "Icono, paisaje y grupo", help: shown,
                 button { class: "btn", onclick: move |_| ask(Ask::Style(id.clone())), Icon { svg: icon::EDIT } "Cambiar" }
             }
             Setting { label: "Memoria", help: "Lo que puede gastar como máximo. Deja sitio para tu propio juego.",

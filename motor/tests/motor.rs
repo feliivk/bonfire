@@ -7,6 +7,7 @@ use comun::origen::{Origin, put};
 use comun::*;
 use motor::art::Flame;
 use motor::backup::Reason;
+use motor::land::Land;
 use motor::profile::Value;
 use motor::providers::{Provider, Query};
 use motor::schedule::Schedule;
@@ -67,7 +68,8 @@ async fn de_crear_a_jugar_con_un_amigo() {
     let guest = friend.join_at(&code, engine.host_addr(&id)).unwrap();
     let ready = |s: &Snapshot| s.guests.first().is_some_and(|g| g.news.as_ref().is_some_and(|n| n.players == ["Steve"]));
     let seen = until(&friend, "las noticias del anfitrión", ready).await.guests.remove(0);
-    assert_eq!((seen.name.as_str(), seen.flame, seen.version.as_str()), ("Isla de Ñandú", Flame::Alma, "26.3"));
+    assert_eq!((seen.name.as_str(), seen.version.as_str()), ("Isla de Ñandú", "26.3"));
+    assert_eq!((seen.flame, seen.land), (Flame::Alma, Land::Costa), "ve el mismo sitio que su amigo");
     let address = seen.address.unwrap();
     assert_ne!(address, on.address, "en un solo PC no pueden usar el mismo puerto");
     let her = play(&address, "AnaMC").await;
@@ -166,10 +168,11 @@ async fn a_quien_deja_fuera_la_lista_blanca_se_le_abre() {
     let there = until(&friend, "la dirección", |s| s.guests.first().is_some_and(|g| g.address.is_some())).await;
     let address = there.guests[0].address.clone().unwrap();
     knock(&address, "Steve_1").await;
-    let shut = until(&engine, "quién se quedó fuera", |s| !s.servers[0].refused.is_empty()).await.servers.remove(0);
-    assert_eq!(shut.refused, [Player { name: "Steve_1".into(), who: Who::Friend("Ana".into()) }]);
     let first = What::Refused { player: "Steve_1".into(), friend: Some("Ana".into()) };
-    assert_eq!(shut.events[0].what, first);
+    // El diario es lo último que se escribe: con él, lo demás ya está.
+    let told = |s: &Snapshot| s.servers[0].events.first().is_some_and(|e| e.what == first);
+    let shut = until(&engine, "quién se quedó fuera", told).await.servers.remove(0);
+    assert_eq!(shut.refused, [Player { name: "Steve_1".into(), who: Who::Friend("Ana".into()) }]);
     // Insistir no llena el diario.
     knock(&address, "Steve_1").await;
     tokio::time::sleep(Duration::from_millis(100)).await;

@@ -7,6 +7,7 @@ use dioxus::desktop::use_asset_handler;
 use dioxus::desktop::wry::http::Response;
 use image::RgbaImage;
 use motor::art::{self, FLAME, Flame, Icon, SPARK};
+use motor::land::{self, Land};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -35,11 +36,26 @@ pub fn use_pictures() {
         let drawn = art::icon(&Icon::Drawing(id.to_string()), flame.unwrap_or_default(), None);
         art::png(&drawn)
     });
+    serve("paisaje", |parts| {
+        let (land, light) = place(parts)?;
+        art::png(&land::scene(land, light))
+    });
+    serve("postal", |parts| {
+        let (land, light) = place(parts)?;
+        art::png(&land::postcard(land, light.unwrap_or_default()))
+    });
+    serve("aire", |parts| art::png(&land::air(place(parts)?.0).context("ahí no cae nada")?));
     serve("mod", |parts| {
         let [id, file] = parts else { anyhow::bail!("falta el archivo") };
         engine().addon_picture(id, &unfold(file)?)
     });
     serve("bajado", |parts| engine().arrived_picture(&unfold(parts.first().context("falta el archivo")?)?));
+}
+
+/// El paisaje y el fuego de una dirección.
+fn place(parts: &[&str]) -> Result<(Land, Option<Flame>)> {
+    let land = parts.first().and_then(|id| Land::from_id(id)).context("no hay ningún paisaje que se llame así")?;
+    Ok((land, parts.get(1).and_then(|id| Flame::from_id(id))))
 }
 
 /// Contesta aparte, porque leer un archivo por dentro frenaría la ventana. Cada
@@ -76,6 +92,23 @@ pub fn drawing(id: &str, flame: Flame) -> String {
     format!("/dibujo/{id}/{}", flame.id())
 }
 
+/// Los dibujos grandes pueden cambiar con cada versión, y así también su dirección.
+const EDITION: &str = env!("CARGO_PKG_VERSION");
+
+/// Un paisaje a oscuras o a la luz de un fuego.
+pub fn land(land: Land, light: Option<Flame>) -> String {
+    format!("/paisaje/{}/{}?{EDITION}", land.id(), light.map_or("noche", Flame::id))
+}
+
+pub fn postcard(land: Land, light: Flame) -> String {
+    format!("/postal/{}/{}?{EDITION}", land.id(), light.id())
+}
+
+/// Lo que cae en un paisaje, si cae algo.
+pub fn air(land: Land) -> Option<String> {
+    matches!(land, Land::Nieve | Land::Cerezos).then(|| format!("/aire/{}?{EDITION}", land.id()))
+}
+
 /// El dibujo que trae un mod por dentro.
 pub fn addon(server: &str, file: &str) -> String {
     format!("/mod/{server}/{}", BASE64URL_NOPAD.encode(file.as_bytes()))
@@ -106,18 +139,12 @@ pub fn css() -> String {
     }
     // Como imagen no hereda el color del texto: hay que decírselo.
     let chevron = include_str!("../assets/iconos/chevron-down.svg").replace("currentColor", "#bccdc3");
-    let _ = write!(
-        css,
-        ":root{{--pic-night:url({});--pic-chevron:url({})}}",
-        picture(&art::scene(None)),
-        link("image/svg+xml", chevron.as_bytes())
-    );
+    let _ = write!(css, ":root{{--pic-chevron:url({})}}", link("image/svg+xml", chevron.as_bytes()));
     for flame in Flame::ALL {
         let _ = write!(
             css,
-            "[data-flame=\"{}\"]{{--pic-scene:url({});--pic-fire:url({});--pic-ember:url({});--pic-spark:url({})}}",
+            "[data-flame=\"{}\"]{{--pic-fire:url({});--pic-ember:url({});--pic-spark:url({})}}",
             flame.id(),
-            picture(&art::scene(Some(flame))),
             picture(&art::flame_sheet(flame, 0.9, FLAME)),
             picture(&art::flame_sheet(flame, 0.45, FLAME)),
             picture(&art::flame_sheet(flame, 0.95, SPARK)),

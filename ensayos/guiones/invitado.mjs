@@ -14,6 +14,7 @@ await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok
   await p.click('css:.tile-open');
   await p.until(`${state} === 'Apagado'`);
   await p.shot('21-invitado-apagado');
+  ok(await p.js(`document.querySelector('.camp-lit').style.backgroundImage.includes('/cerezos/lavanda')`), 'se ve el mismo sitio que ve Marta');
   ok(!(await p.js(`!!document.querySelector('.camp-head .btn-main')`)), 'sin permiso no hay botón de encender');
   amigo('voz');
   await p.wait(300);

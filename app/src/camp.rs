@@ -1,8 +1,9 @@
-//! La escena: el claro del bosque con el fuego y quienes están jugando.
+//! La escena: el sitio donde acampa un servidor, con el fuego y quienes están jugando.
 
 use crate::pics;
 use dioxus::prelude::*;
-use motor::art::{CAMPER, Flame, HEARTH};
+use motor::art::{CAMPER, Flame};
+use motor::land::{HEARTH, Land};
 use motor::{Phase, ServerView};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -43,16 +44,19 @@ fn seat(i: usize) -> (i32, i32, bool) {
 }
 
 #[component]
-fn Land(flame: Flame, light: Light, campers: Vec<String>, children: Element) -> Element {
+fn Clearing(land: Land, flame: Flame, light: Light, campers: Vec<String>, children: Element) -> Element {
     let lit = (light == Light::High).then_some(flame);
+    // Dos pueden llamarse igual, cada uno en un servidor o con dos cuentas.
+    let twin = |i: usize| campers[..i].iter().filter(|name| **name == campers[i]).count();
     rsx! {
         div { class: "camp-land", aria_hidden: "true",
-            div { class: "camp-dark" }
-            div { class: "camp-lit" }
+            div { class: "camp-dark", style: "background-image:url({pics::land(land, None)})" }
+            div { class: "camp-lit", style: "background-image:url({pics::land(land, Some(flame))})" }
+            div { class: "camp-shade" }
             {children}
             for (i, name) in campers.iter().enumerate() {
                 div {
-                    key: "{name}",
+                    key: "{name}/{twin(i)}",
                     class: "camper",
                     "data-side": if seat(i).2 { "right" } else { "left" },
                     "data-row": if i / 2 % 2 == 1 { "back" } else { "front" },
@@ -61,6 +65,9 @@ fn Land(flame: Flame, light: Light, campers: Vec<String>, children: Element) -> 
                     span { "{name}" }
                 }
             }
+            if let Some(air) = pics::air(land) {
+                div { class: "camp-air", "data-land": land.id(), style: "background-image:url({air})" }
+            }
         }
     }
 }
@@ -68,6 +75,7 @@ fn Land(flame: Flame, light: Light, campers: Vec<String>, children: Element) -> 
 /// `small` lo deja en una tira baja, para cuando lo que importa está debajo.
 #[component]
 pub fn Camp(
+    #[props(default)] land: Land,
     flame: Flame,
     light: Light,
     #[props(default)] campers: Vec<String>,
@@ -78,7 +86,7 @@ pub fn Camp(
     let seated: Vec<String> = campers.into_iter().take(SEATS).collect();
     rsx! {
         header { class: "camp", "data-flame": flame.id(), "data-light": light.id(), "data-small": if small { "" },
-            Land { flame, light, campers: seated,
+            Clearing { land, flame, light, campers: seated,
                 if light != Light::Out {
                     div { class: "fire", div {} }
                 }
@@ -91,13 +99,19 @@ pub fn Camp(
     }
 }
 
-/// El mismo claro en pequeño, para la portada.
+/// El mismo sitio en pequeño, para la portada.
 #[component]
-pub fn Den(flame: Flame, light: Light, #[props(default)] icon: String, #[props(default)] campers: Vec<String>) -> Element {
+pub fn Den(
+    land: Land,
+    flame: Flame,
+    light: Light,
+    #[props(default)] icon: String,
+    #[props(default)] campers: Vec<String>,
+) -> Element {
     let seated: Vec<String> = campers.into_iter().take(2).collect();
     rsx! {
         div { class: "den", "data-light": light.id(),
-            Land { flame, light, campers: seated,
+            Clearing { land, flame, light, campers: seated,
                 if light != Light::Out {
                     div { class: "fire", div {} }
                 }

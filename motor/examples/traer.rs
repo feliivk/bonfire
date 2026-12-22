@@ -9,6 +9,7 @@
 
 use anyhow::{Context, Result, ensure};
 use motor::art::Flame;
+use motor::land::Land;
 use motor::log::Level;
 use motor::sources::Endpoints;
 use motor::*;
@@ -109,6 +110,7 @@ async fn main() -> Result<()> {
     let id = engine.create(NewServer {
         name: found.name.clone(),
         flame: Flame::Alma,
+        land: Land::Bosque,
         group: String::new(),
         game: "minecraft".into(),
         memory: memory.or(found.memory).unwrap_or(4096),

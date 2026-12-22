@@ -51,7 +51,7 @@ impl Flame {
     }
 
     /// De fuera hacia dentro: borde, cuerpo, corazón y punta de luz.
-    fn tones(self) -> [Rgb; 4] {
+    pub(crate) fn tones(self) -> [Rgb; 4] {
         match self {
             Flame::Brasa => [0xb8331f, 0xf0692a, 0xffb347, 0xfff0c2],
             Flame::Sol => [0xb5661a, 0xf0a51f, 0xffd75a, 0xfff7d0],
@@ -78,24 +78,24 @@ pub enum Icon {
     Picture(u64),
 }
 
-type Rgb = [u8; 3];
+pub(crate) type Rgb = [u8; 3];
 
-const fn rgb(hex: u32) -> Rgb {
+pub(crate) const fn rgb(hex: u32) -> Rgb {
     [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8]
 }
 
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+pub(crate) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     std::array::from_fn(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
 }
 
-fn put(img: &mut RgbaImage, x: i32, y: i32, c: Rgb) {
+pub(crate) fn put(img: &mut RgbaImage, x: i32, y: i32, c: Rgb) {
     if x >= 0 && y >= 0 && (x as u32) < img.width() && (y as u32) < img.height() {
         img.put_pixel(x as u32, y as u32, Rgba([c[0], c[1], c[2], 255]));
     }
 }
 
 /// Azar fijo: el mismo sitio da siempre el mismo número entre 0 y 1.
-fn hash(x: i32, y: i32, seed: u32) -> f32 {
+pub(crate) fn hash(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
@@ -104,7 +104,7 @@ fn hash(x: i32, y: i32, seed: u32) -> f32 {
 
 /// Ruido suave que se repite cada `period` hacia arriba, para que la
 /// animación vuelva al principio sin que se note.
-fn noise(x: f32, y: f32, period: i32, seed: u32) -> f32 {
+pub(crate) fn noise(x: f32, y: f32, period: i32, seed: u32) -> f32 {
     let (x0, y0) = (x.floor(), y.floor());
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let (tx, ty) = (ease(x - x0), ease(y - y0));
@@ -165,7 +165,7 @@ const BARK: [Rgb; 3] = [rgb(0x3a2420), rgb(0x5d3a2b), rgb(0x86573a)];
 const CUT: Rgb = rgb(0xc9935e);
 
 /// Dos leños cruzados y piedras. `glow` los tiñe si hay fuego encima.
-fn logs(img: &mut RgbaImage, cx: i32, base: i32, glow: Option<Flame>) {
+pub(crate) fn logs(img: &mut RgbaImage, cx: i32, base: i32, glow: Option<Flame>) {
     let warm = |c: Rgb, t: f32| glow.map_or(c, |f| mix(c, f.tones()[1], t));
     for i in 0..23 {
         let x = cx - 11 + i;
@@ -204,165 +204,6 @@ pub fn flame_sheet(color: Flame, strength: f32, (w, h): (u32, u32)) -> RgbaImage
         imageops::replace(&mut sheet, &one, i64::from(frame * w), 0);
     }
     sheet
-}
-
-pub const SCENE: (u32, u32) = (960, 84);
-/// Dónde se apoyan los leños en la escena.
-pub const HEARTH: (i32, i32) = (480, 67);
-/// Lo del centro se coloca contando desde aquí. Los lados, que solo se ven en
-/// una ventana ancha, se alargan sin moverlo.
-const EDGE: i32 = 240;
-/// El ancho de cada tramo donde se reparte lo que cae al azar.
-const STRETCH: i32 = 480;
-
-/// El claro del bosque. `light` es el fuego que lo ilumina, si está encendido.
-pub fn scene(light: Option<Flame>) -> RgbaImage {
-    let (w, h) = (SCENE.0 as i32, SCENE.1 as i32);
-    let (first, last) = (-EDGE, w - EDGE);
-    let mut img = RgbaImage::new(SCENE.0, SCENE.1);
-    let sky = [rgb(0x0d1821), rgb(0x101f29), rgb(0x142831), rgb(0x193339), rgb(0x1f3f42)];
-    for y in 0..h {
-        for x in 0..w {
-            let level = y as f32 / 46.0 * 4.0;
-            put(&mut img, x, y, sky[dither(level, x, y).min(4)]);
-        }
-    }
-    for (i, start, salt) in scattered(110) {
-        let (x, y) =
-            (EDGE + start + (hash(i, 1, 41 + salt) * STRETCH as f32) as i32, (hash(i, 2, 41 + salt).powf(1.3) * 40.0) as i32);
-        // Sobre la izquierda va el nombre del servidor: ahí, apenas se ven.
-        let tone = if x < HEARTH.0 - 25 && y < 30 {
-            0x263d46
-        } else if hash(i, 3, 41 + salt) > 0.75 {
-            0xdfe9d8
-        } else {
-            0x56737a
-        };
-        put(&mut img, x, y, rgb(tone));
-    }
-    // Una luna creciente a la derecha del fuego.
-    for y in -6..=6i32 {
-        for x in -6..=6i32 {
-            let (full, bite) = (x * x + y * y, (x + 3) * (x + 3) + (y + 1) * (y + 1));
-            if full <= 38 && bite > 34 {
-                put(&mut img, HEARTH.0 + 51 + x, 12 + y, if full > 26 { rgb(0xc9cfae) } else { rgb(0xf2edcf) });
-            }
-        }
-    }
-
-    // De lejos a cerca: cada fila es más alta, más oscura y deja más hueco.
-    let rows = [
-        (rgb(0x1a3437), 5, 7.0, 6.0, 47, 0, 61),
-        (rgb(0x142a2e), 8, 14.0, 9.0, 54, 26, 62),
-        (rgb(0x0f2024), 13, 25.0, 11.0, 61, 62, 63),
-        (rgb(0x0a171a), 21, 41.0, 14.0, 70, 108, 64),
-    ];
-    for (tone, step, tall, extra, foot, gap, seed) in rows {
-        if gap == 0 {
-            for x in first..last {
-                let ridge = foot - (noise(x as f32 * 0.03, 0.5, 9, seed) * 9.0) as i32;
-                (ridge..h).for_each(|y| put(&mut img, EDGE + x, y, tone));
-            }
-        }
-        for i in first / step - 1..=last / step {
-            let x = EDGE + i * step + (hash(i, 4, seed) * step as f32) as i32;
-            let away = (x - HEARTH.0).abs();
-            if away < gap {
-                continue;
-            }
-            // Los del borde del claro son más bajos, para que respire.
-            let grow = ((away - gap) as f32 / 60.0).min(1.0) * 0.4 + 0.6;
-            pine(&mut img, x, foot + 2, ((tall + hash(i, 5, seed) * extra) * grow) as i32, tone);
-        }
-    }
-
-    let ground = [rgb(0x0f2023), rgb(0x142a2b), rgb(0x193331)];
-    for x in first..last {
-        let edge = 60 - (noise(x as f32 * 0.05, 0.5, 9, 71) * 4.0) as i32;
-        for y in edge..h {
-            let far = 1.0 - (y - edge) as f32 / (h - edge) as f32;
-            let tone = far * 1.7 + noise(x as f32 * 0.09, y as f32 * 0.3, 90, 72) * 0.7 - 0.2;
-            put(&mut img, EDGE + x, y, ground[dither(tone.max(0.0), x, y).min(2)]);
-        }
-    }
-    for (i, start, salt) in scattered(260) {
-        let (x, y) = (EDGE + start + (hash(i, 6, 73 + salt) * STRETCH as f32) as i32, 62 + (hash(i, 7, 73 + salt) * 22.0) as i32);
-        put(&mut img, x, y, rgb(0x22423b));
-        put(&mut img, x, y - 1, rgb(0x1c3835));
-    }
-    tent(&mut img, HEARTH.0 + 118, 67);
-    if let Some(light) = light {
-        glow(&mut img, light);
-    }
-    logs(&mut img, HEARTH.0, HEARTH.1, light);
-    img
-}
-
-/// Reparte `each` cosas en cada tramo: cuál es, dónde empieza su tramo y qué
-/// sumar al azar para que no salgan todos iguales.
-fn scattered(each: i32) -> impl Iterator<Item = (i32, i32, u32)> {
-    [(0, 0), (-STRETCH, 500), (STRETCH, 900)].into_iter().flat_map(move |(start, salt)| (0..each).map(move |i| (i, start, salt)))
-}
-
-/// Convierte un nivel con decimales en uno entero con una trama de puntos.
-fn dither(level: f32, x: i32, y: i32) -> usize {
-    const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-    let limit = (f32::from(BAYER[y.rem_euclid(4) as usize][x.rem_euclid(4) as usize]) + 0.5) / 16.0;
-    level.floor() as usize + usize::from(level.fract() > limit)
-}
-
-fn pine(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, tone: Rgb) {
-    for i in 0..tall {
-        // Las ramas se abren y se recogen en pisos.
-        let half = if i < 2 { 0 } else { (i as f32 * 0.24 + ((i % 5) as f32 - 2.0) * 0.55).max(1.0) as i32 };
-        for dx in -half..=half {
-            put(img, x + dx, foot - tall + i, tone);
-        }
-    }
-}
-
-fn tent(img: &mut RgbaImage, x: i32, foot: i32) {
-    let (canvas, shade, dark, pole) = (rgb(0x5f6a4f), rgb(0x434e40), rgb(0x141d1d), rgb(0x8a7350));
-    for i in 0..18 {
-        let y = foot - 17 + i;
-        for dx in -i..=i / 3 {
-            put(img, x + dx, y, canvas);
-        }
-        for dx in i / 3..=i / 3 + 13 - i / 5 {
-            put(img, x + dx, y, shade);
-        }
-        // La entrada mira al fuego.
-        for dx in -(i * 2 / 3)..=-(i / 4) {
-            if i > 5 {
-                put(img, x + dx, y, dark);
-            }
-        }
-    }
-    put(img, x, foot - 18, pole);
-    put(img, x + 13, foot - 18, pole);
-}
-
-/// Ilumina lo que ya está dibujado, más cuanto más cerca del fuego.
-fn glow(img: &mut RgbaImage, light: Flame) {
-    let [_, body, heart, _] = light.tones();
-    for (px, py, pixel) in img.enumerate_pixels_mut() {
-        let (x, y) = (px as i32, py as i32);
-        let dx = (x - HEARTH.0) as f32;
-        let floor = y >= 60;
-        let far =
-            if floor { (dx / 92.0).hypot((y - HEARTH.1 - 2) as f32 / 17.0) } else { (dx / 120.0).hypot((y - 52) as f32 / 44.0) };
-        // Anillos planos con el borde punteado: con trama entera, el suelo vibra.
-        let level = ((1.0 - far) * if floor { 4.0 } else { 2.2 }).max(0.0);
-        let level = dither(level.floor() + ((level.fract() - 0.32) / 0.36).clamp(0.0, 1.0), x, y);
-        let [r, g, b, _] = pixel.0;
-        let (tone, amount) = if floor {
-            (if level > 2 { heart } else { body }, [0.0, 0.10, 0.20, 0.30, 0.42][level.min(4)])
-        } else {
-            (body, [0.0, 0.05, 0.11, 0.17, 0.17][level.min(4)])
-        };
-        let [r, g, b] = mix([r, g, b], tone, amount);
-        pixel.0 = [r, g, b, 255];
-    }
 }
 
 pub const CAMPER: (u32, u32) = (15, 16);

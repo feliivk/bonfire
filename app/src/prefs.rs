@@ -103,8 +103,8 @@ pub fn Prefs() -> Element {
                         }
                     }
                     Switch {
-                        label: "Fuego en movimiento",
-                        help: "Quieto gasta un poco menos de batería.",
+                        label: "Dibujos en movimiento",
+                        help: "El fuego, la nieve y los pétalos. Quietos gastan un poco menos de batería.",
                         on: now.fire_moves,
                         onchange: move |on| _ = change(|p| p.fire_moves = on),
                     }

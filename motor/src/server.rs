@@ -5,6 +5,7 @@ use crate::art::{Flame, Icon};
 use crate::backup::{self, Backup};
 use crate::fall::Fall;
 use crate::files::{self, Dirs};
+use crate::land::Land;
 use crate::log::{Level, Line};
 use crate::mend::Fix;
 use crate::play::Played;
@@ -30,6 +31,8 @@ const EVENTS: usize = 100;
 pub struct Record {
     pub name: String,
     pub flame: Flame,
+    #[serde(default)]
+    pub land: Land,
     #[serde(default)]
     pub icon: Icon,
     /// Vacío si no está en ningún grupo.
@@ -141,6 +144,7 @@ impl Record {
         Record {
             name,
             flame: Flame::default(),
+            land: Land::default(),
             icon: Icon::default(),
             group: String::new(),
             game: game.into(),
@@ -642,6 +646,7 @@ mod tests {
         let server = Server::load("isla".into(), dir.clone(), &Dirs { root: root.clone() }).unwrap();
         let record = server.record();
         assert_eq!((record.name.as_str(), record.world.as_str(), &record.icon), ("Isla", "world", &Icon::Fire));
+        assert_eq!(record.land, Land::Bosque, "los de antes siguen donde estaban");
         assert_eq!(record.build.as_ref().unwrap().start, ["-jar", "server.jar"]);
         assert_eq!((record.addons[0].provider, record.addons[0].title.as_str()), (Provider::Modrinth, "Chunky"));
         assert!(record.friends["Ana"].can_start && server.state().phase == Phase::Off);

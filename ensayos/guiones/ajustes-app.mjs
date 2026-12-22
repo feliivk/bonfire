@@ -39,7 +39,7 @@ await run({}, async (p, ok) => {
   ok(saved(p).zoom === 125, 'se guarda el tamaño');
   await p.shot('182-ajustes-grande');
 
-  await p.click('Fuego en movimiento');
+  await p.click('Dibujos en movimiento');
   await p.until(`getComputedStyle(document.querySelector('.spark div')).animationName === 'none'`, 'el fuego quieto');
   ok(saved(p).fire_moves === false, 'se guarda el fuego quieto');
 

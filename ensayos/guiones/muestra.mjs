@@ -19,15 +19,15 @@ await run({}, async (p, ok) => {
   const style = async (name, look, group) => {
     await p.click('Servidores');
     await p.click('Opciones de ' + name);
-    await p.click('Nombre, icono y grupo…');
+    await p.click('Nombre, aspecto y grupo…');
     await p.wait(300);
     await p.click(`css:.looks label:nth-child(${look})`);
     await p.type('css:#grupo', group);
     await p.click('Guardar');
     await p.until(`!document.querySelector('.dialog')`, 'guardado');
   };
-  await crear(p, 'Mundo de los viernes', { flame: 'alma' });
-  await crear(p, 'Mineral y vapor', { flame: 'lavanda', kind: 'Fabric', version: '26.3' });
+  await crear(p, 'Mundo de los viernes', { flame: 'alma', land: 'nieve' });
+  await crear(p, 'Mineral y vapor', { flame: 'lavanda', land: 'cueva', kind: 'Fabric', version: '26.3' });
   await p.click('Mods');
   for (const name of ['Create', 'Lithium', 'Sodium']) {
     if (name !== 'Create') await p.click('Añadir');
@@ -42,10 +42,10 @@ await run({}, async (p, ok) => {
   }
   await p.click('Instalados');
   await big('151-mods');
-  await crear(p, 'Pruebas de Nico', { flame: 'musgo' });
+  await crear(p, 'Pruebas de Nico', { flame: 'sol', land: 'desierto' });
   await style('Mundo de los viernes', 4, 'Con los de siempre');
   await style('Mineral y vapor', 13, 'Con los de siempre');
-  await p.click('css:.tile-open[title="Mundo de los viernes"], .tile-open');
+  await p.click('Mundo de los viernes');
   await encender(p);
   const address = await puerto(p), people = [];
   for (const n of ['Marta', 'Nico', 'Steve']) people.push(await jugar(address, n));

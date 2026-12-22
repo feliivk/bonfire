@@ -2,11 +2,12 @@
 //! `cargo run -p motor --example arte -- carpeta`
 
 use image::{Rgba, RgbaImage, imageops};
-use motor::art::{self, CAMPER, FLAME, Flame, HEARTH, SCENE, SPARK};
+use motor::art::{self, CAMPER, FLAME, Flame, SPARK};
 use motor::drawings::DRAWINGS;
+use motor::land::{HEARTH, Land, SCENE, scene};
 
-fn camp(light: Option<Flame>, names: &[&str]) -> RgbaImage {
-    let mut img = art::scene(light);
+fn camp(land: Land, light: Option<Flame>, names: &[&str]) -> RgbaImage {
+    let mut img = scene(land, light);
     if let Some(color) = light {
         let one = imageops::crop_imm(&art::flame_sheet(color, 0.9, FLAME), FLAME.0 * 3, 0, FLAME.0, FLAME.1).to_image();
         imageops::overlay(&mut img, &one, i64::from(HEARTH.0) - 13, i64::from(HEARTH.1) - 37);
@@ -44,8 +45,10 @@ fn main() {
     let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("carpeta"));
     let names = ["Ana", "Luis", "Marta", "Steve", "Nico", "Valentina"];
     let mut board = RgbaImage::from_pixel(300, (SCENE.1 + 4) * 3 + 44, Rgba([12, 20, 23, 255]));
-    for (row, img) in
-        [camp(Some(Flame::Brasa), &names), camp(None, &names[..2]), camp(Some(Flame::Alma), &names[..3])].into_iter().enumerate()
+    for (row, img) in [(Some(Flame::Brasa), 6), (None, 2), (Some(Flame::Alma), 3)]
+        .map(|(f, n)| camp(Land::Bosque, f, &names[..n]))
+        .into_iter()
+        .enumerate()
     {
         let middle = imageops::crop_imm(&img, HEARTH.0 as u32 - 150, 0, 300, SCENE.1).to_image();
         imageops::overlay(&mut board, &middle, 0, row as i64 * i64::from(SCENE.1 + 4));
@@ -60,8 +63,18 @@ fn main() {
         imageops::overlay(&mut board, &one, 222 + (i as i64 % 3) * 16, foot + (i as i64 / 3) * 17);
     }
     art::scale(&board, 4).save(dir.join("escena.png")).unwrap();
-    // Entera, para ver también los lados.
-    art::scale(&camp(Some(Flame::Brasa), &names), 2).save(dir.join("ancha.png")).unwrap();
+    // Cada paisaje: apagado, encendido y entero, para ver también los lados.
+    let gap = 4;
+    let mut all = RgbaImage::from_pixel(466 * 2 + gap, (SCENE.1 + gap) * Land::ALL.len() as u32, Rgba([90, 90, 90, 255]));
+    for (row, (land, flame)) in Land::ALL.into_iter().zip(Flame::ALL).enumerate() {
+        let y = row as i64 * i64::from(SCENE.1 + gap);
+        for (x, img) in [camp(land, None, &[]), camp(land, Some(Flame::Brasa), &names[..row])].into_iter().enumerate() {
+            let middle = imageops::crop_imm(&img, HEARTH.0 as u32 - 233, 0, 466, SCENE.1).to_image();
+            imageops::overlay(&mut all, &middle, x as i64 * i64::from(466 + gap), y);
+        }
+        art::scale(&camp(land, Some(flame), &names[..4]), 2).save(dir.join(format!("{}.png", land.id()))).unwrap();
+    }
+    art::scale(&all, 2).save(dir.join("paisajes.png")).unwrap();
     std::fs::write(dir.join("bonfire.ico"), art::ico(&[16, 32, 48, 64, 128, 256].map(icon)).unwrap()).unwrap();
     icon(64).save(dir.join("bonfire.png")).unwrap();
     // Todos juntos y agrandados, para mirarlos.

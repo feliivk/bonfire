@@ -104,6 +104,7 @@ pub fn GuestPage(id: u64) -> Element {
     let turn_on = move |_| go(busy, async move { engine().ask_to_start(id).await }, |()| ());
     rsx! {
         Camp {
+            land: view.land,
             flame: view.flame,
             light: match host {
                 Some(HostState::On) => Light::High,

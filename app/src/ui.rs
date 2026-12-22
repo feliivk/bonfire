@@ -1,8 +1,10 @@
 //! Las piezas que comparten todas las pantallas.
 
 use crate::camp::Spark;
+use crate::pics;
 use dioxus::prelude::*;
 use motor::art::Flame;
+use motor::land::Land;
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -482,6 +484,30 @@ pub fn Flames(value: Flame, onchange: EventHandler<Flame>) -> Element {
                         onchange: move |_| onchange.call(flame),
                     }
                     Spark { flame }
+                }
+            }
+        }
+    }
+}
+
+/// Dónde acampa el servidor. Todos se enseñan a la luz del fuego que lleva puesto.
+#[component]
+pub fn Lands(value: Land, flame: Flame, onchange: EventHandler<Land>) -> Element {
+    let group = use_hook(|| format!("paisajes-{}", next()));
+    rsx! {
+        div { class: "lands", role: "radiogroup", aria_label: "Paisaje",
+            div {
+                for land in Land::ALL {
+                    label { key: "{land.id()}", "data-land": land.id(), title: land.label(),
+                        input {
+                            r#type: "radio",
+                            name: "{group}",
+                            aria_label: land.label(),
+                            checked: land == value,
+                            onchange: move |_| onchange.call(land),
+                        }
+                        img { src: pics::postcard(land, flame), alt: "" }
+                    }
                 }
             }
         }

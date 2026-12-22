@@ -22,13 +22,13 @@ await run({}, async (p, ok) => {
   await p.wait(100);
   await p.shot('31-menu');
   await p.key('ArrowDown', 'ArrowDown', 40);
-  ok(await p.js(`document.activeElement.innerText.includes('Nombre, icono y grupo')`), 'las flechas recorren el menú: ' + await p.js('document.activeElement.innerText'));
+  ok(await p.js(`document.activeElement.innerText.includes('Nombre, aspecto y grupo')`), 'las flechas recorren el menú: ' + await p.js('document.activeElement.innerText'));
   await p.key('Escape', 'Escape', 27);
   await p.gone('Crear atajo');
 
-  // Nombre, icono y grupo.
+  // Nombre, aspecto y grupo.
   await p.right('css:.tile-open');
-  await p.click('Nombre, icono y grupo');
+  await p.click('Nombre, aspecto y grupo');
   await p.until(`!!document.querySelector('.looks')`);
   await p.wait(350);
   await p.shot('32-estilo');
@@ -45,7 +45,7 @@ await run({}, async (p, ok) => {
   // Una imagen propia.
   writeFileSync(join(p.dir, 'mia.png'), Buffer.from(await p.js(`(() => { const c = document.createElement('canvas'); c.width = 200; c.height = 120; const x = c.getContext('2d'); x.fillStyle = 'teal'; x.fillRect(0, 0, 200, 120); x.fillStyle = 'gold'; x.fillRect(70, 30, 60, 60); return c.toDataURL('image/png').split(',')[1]; })()`), 'base64'));
   await p.click('css:.tile:nth-child(1) .tile-foot .btn-quiet');
-  await p.click('Nombre, icono y grupo');
+  await p.click('Nombre, aspecto y grupo');
   elegir(p, join(p.dir, 'mia.png'));
   await p.click('css:.looks + .row .btn');
   await p.until(`!!document.querySelector('.looks img.smooth')`, 'mi imagen');

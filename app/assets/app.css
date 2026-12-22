@@ -204,7 +204,7 @@ summary::marker { color: var(--color-muted); }
 @keyframes burn { to { transform: translateX(-100%); } }
 
 /* Quien prefiera el fuego quieto. */
-[data-still] :is(.fire, .spark) div { animation: none; }
+[data-still] :is(.fire div, .spark div, .camp-air) { animation: none; }
 
 /* ── La escena ─────────────────────────────────────────────── */
 
@@ -227,17 +227,20 @@ summary::marker { color: var(--color-muted); }
   height: calc(84 * var(--px));
   margin-left: calc(-480 * var(--px));
 }
-/* Con menos sitio se corre a la izquierda, para que los botones no tapen la luna. */
+/* Con menos sitio se corre a la izquierda, para que los botones no tapen la luna,
+ * pero sin meterse debajo del nombre. */
 .camp:has(.camp-head > *) .camp-land { left: round(min(50%, 100% - 140 * var(--px)), 1px); }
+@supports (left: anchor(--camp-row left)) {
+  .camp:has(.row) .camp-land { left: round(min(50%, max(anchor(--camp-row left, 100%) - 68 * var(--px), anchor(--camp-name right, 0%) + 18 * var(--px))), 1px); }
+}
 
 .camp-dark, .camp-lit {
   position: absolute;
   inset: 0;
-  background: var(--pic-night) 0 0 / 100% 100%;
+  background-size: 100% 100%;
   image-rendering: pixelated;
 }
 .camp-lit {
-  background-image: var(--pic-scene);
   opacity: 0;
   transition: opacity var(--dur-light) var(--ease-in-out);
 }
@@ -260,6 +263,20 @@ summary::marker { color: var(--color-muted); }
   animation: burn var(--dur-fire) steps(12) infinite;
 }
 :is(.camp, .den)[data-light="low"] .fire div { background-image: var(--pic-ember); }
+
+/* Nieve o pétalos, por delante de todo. Avanza a píxeles enteros, como el fuego,
+ * y sobra una hoja por arriba y otra al lado para que no se acabe nunca. */
+.camp-air {
+  --drift: 0;
+  position: absolute;
+  inset: calc(-84 * var(--px)) calc(var(--drift) * var(--px)) 0 0;
+  background-size: calc(960 * var(--px)) calc(84 * var(--px));
+  image-rendering: pixelated;
+}
+.camp-air[data-land="cerezos"] { --drift: -84; }
+.camp .camp-air { animation: fall var(--dur-fall) steps(84) infinite; }
+
+@keyframes fall { to { transform: translate(calc(var(--drift) * var(--px)), calc(84 * var(--px))); } }
 
 .camper {
   position: absolute;
@@ -293,19 +310,19 @@ summary::marker { color: var(--color-muted); }
 }
 
 .camp-head {
-  position: absolute;
-  inset: 0;
+  position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-md);
+  height: 100%;
   max-width: calc(var(--measure) + 2 * var(--space-xl));
   padding: var(--space-lg) var(--space-xl);
 }
-.camp-name { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; max-width: 36rem; }
+.camp-name { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; max-width: 36rem; anchor-name: --camp-name; }
 .camp-title { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .camp-title img { flex: none; width: 48px; height: 48px; }
-.camp-head > .row { flex: none; flex-wrap: nowrap; }
+.camp-head > .row { flex: none; flex-wrap: nowrap; anchor-name: --camp-row; }
 /* Sin un nombre al otro lado, el botón se queda a la derecha igual. */
 .camp-head > .btn:only-child { margin-left: auto; }
 .camp-head .btn-icon { width: var(--control); }
@@ -316,14 +333,16 @@ summary::marker { color: var(--color-muted); }
  * lo que ocupa a cada lado del fuego quien está sentado. */
 .camp[data-small] { --px: var(--px-xs); --seats: 1; --half: calc((19 + 24 * var(--seats)) * var(--px)); height: calc(48 * var(--px)); min-height: 0; }
 .camp[data-small] .camp-land { bottom: calc(-10 * var(--px)); left: 50%; }
+/* Aquí el nombre va sobre el suelo, que puede ser nieve: lo de debajo se apaga. */
+.camp-shade { display: none; position: absolute; inset: 0; background: linear-gradient(90deg, var(--color-night) 43%, transparent 47%); opacity: 0.6; }
+.camp[data-small] .camp-shade { display: block; }
 /* En el centro si cabe y, si no, en el hueco entre el nombre y los botones. */
 @supports (left: anchor(--camp-row left)) {
   .camp[data-small] .camp-land { left: round(min(max(50%, anchor(--camp-name right, 50%) + var(--half)), anchor(--camp-row left, 100%) - var(--half)), 1px); }
 }
 .camp[data-small] :is(.camper span, .camp-more), .camp[data-small] .camper:nth-child(n + 3 of .camper) { display: none; }
-.camp[data-small] .camp-head { position: relative; align-items: center; height: 100%; padding-block: 0; }
-.camp[data-small] .camp-name { gap: 0; margin-right: calc(2 * var(--half)); anchor-name: --camp-name; }
-.camp[data-small] .camp-head > .row { anchor-name: --camp-row; }
+.camp[data-small] .camp-head { align-items: center; padding-block: 0; }
+.camp[data-small] .camp-name { gap: 0; margin-right: calc(2 * var(--half)); }
 .camp[data-small] .status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .camp[data-small] .camp-title img { width: 32px; height: 32px; }
 .camp[data-small] h1 { overflow: hidden; font-size: var(--text-lg); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
@@ -397,7 +416,7 @@ summary::marker { color: var(--color-muted); }
 .tile-foot .btn[data-on] { color: var(--color-accent); }
 .tile > .track { position: absolute; inset: auto 0 0; }
 
-/* El mismo claro del bosque, visto desde lejos. */
+/* El mismo sitio, visto desde lejos. */
 .den {
   --px: var(--px-xs);
   position: relative;
@@ -719,6 +738,18 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .flames input { appearance: none; position: absolute; inset: 0; cursor: pointer; }
 .flames input:focus-visible { outline-offset: 0; }
 .flames label:has(:checked) { background: var(--color-paper-3); box-shadow: inset 0 -3px var(--color-accent); }
+
+/* Son seis: o en una fila o en dos iguales, nunca cinco y uno. */
+.lands { container-type: inline-size; }
+.lands > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2xs); }
+@container (min-width: 26rem) { .lands > div { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.lands label { position: relative; height: calc(64 * var(--px-2xs)); overflow: hidden; border-radius: var(--radius-control); corner-shape: notch; background: var(--color-night); }
+.lands input { appearance: none; position: absolute; inset: 0; z-index: 1; border-radius: var(--radius-control); cursor: pointer; }
+.lands input:focus-visible { outline-offset: -2px; }
+.lands img { width: calc(240 * var(--px-2xs)); max-width: none; margin-top: calc(-8 * var(--px-2xs)); }
+/* La raya va encima de la imagen, no debajo. */
+.lands input:checked { box-shadow: inset 0 -3px var(--color-accent); }
+.lands label:not(:has(:checked)) img { opacity: 0.72; }
 
 /* Un campo que busca mientras se escribe. */
 .search { position: relative; }
@@ -1098,7 +1129,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 
 /* ── Al pulsar ─────────────────────────────────────────────── */
 
-:is(.place, .brand, .tab, .person, .link, .option, .check, .sections button, .more summary, .flames label, .days label, .segments label, .looks label,
+:is(.place, .brand, .tab, .person, .link, .option, .check, .sections button, .more summary, .flames label, .lands label, .days label, .segments label, .looks label,
   .tile-open, .group-name, .chip, button.hit, .mod-open, .mods th button):active:not(:has(:disabled)),
 :is(.switch, .select):active:not(:disabled) { opacity: 0.8; }
 .range:active::-webkit-slider-thumb { background: var(--color-ink-2); }
@@ -1116,6 +1147,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .chip:hover:not([aria-pressed="true"]) { background: color-mix(in oklch, var(--color-paper-3), var(--color-ink) 9%); }
   .chip[aria-pressed="true"]:hover { background: color-mix(in oklch, var(--color-accent), var(--color-ink) 22%); }
   .looks label:hover { background: var(--color-paper-3); }
+  .lands label:hover img { opacity: 1; }
   .mod-open:hover strong { text-decoration: underline; text-decoration-color: var(--color-rule-2); text-underline-offset: 0.2em; }
   .mods th button:hover { color: var(--color-ink); }
   .tab:hover { color: var(--color-ink); }
@@ -1185,6 +1217,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .camp-head:has(> .btn-icon):has(.camp-name) { flex-direction: row; }
   .camp[data-small]:has(.camp-name) { height: auto; padding-top: calc(42 * var(--px)); }
   .camp[data-small]:has(.camp-name) .camp-land { left: 50%; top: calc(-29 * var(--px)); }
+  .camp[data-small]:has(.camp-name) .camp-shade { display: none; }
   .camp[data-small] .camper:nth-child(-n + 4 of .camper) { display: block; }
   .camp[data-small] .camp-head { flex-direction: row; gap: var(--space-sm); height: auto; padding-block: var(--space-xs); }
   .camp[data-small] .camp-name { margin-right: 0; }

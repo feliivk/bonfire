@@ -73,14 +73,16 @@
   --dur-dialog: 300ms;
   --dur-light: 900ms;
   --dur-fire: 1300ms;
+  --dur-fall: 14s;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
-  /* El píxel del dibujo, de 2 a 6. Se ajusta a los puntos de la pantalla para
+  /* El píxel del dibujo, de 1 a 6. Se ajusta a los puntos de la pantalla para
    * que todos midan igual; `--dot` es uno de esos puntos, y lo pone window.rs.
    * La centésima de menos es para que 4 no suba a 5 por un redondeo. */
   --dot: 1px;
+  --px-2xs: round(nearest, 0.99px, var(--dot));
   --px-xs: round(up, 1.99px, var(--dot));
   --px-s: round(up, 2.99px, var(--dot));
   --px-m: round(up, 3.99px, var(--dot));

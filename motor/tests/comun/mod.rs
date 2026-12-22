@@ -7,6 +7,7 @@
 pub mod origen;
 
 use motor::art::Flame;
+use motor::land::Land;
 use motor::*;
 use origen::Origin;
 use std::collections::BTreeMap;
@@ -76,7 +77,7 @@ pub async fn open_at(dir: &Path, origin: &Origin, places: Places) -> anyhow::Res
 
 pub fn new(name: &str, way: NewWay) -> NewServer {
     let (group, game) = (String::new(), "minecraft".into());
-    NewServer { name: name.into(), flame: Flame::Alma, group, game, memory: 1024, terms: true, way }
+    NewServer { name: name.into(), flame: Flame::Alma, land: Land::Costa, group, game, memory: 1024, terms: true, way }
 }
 
 pub fn scratch(name: &str, kind: &str, version: &str) -> NewServer {

@@ -7,12 +7,13 @@ use crate::import::{Import, Review, use_here};
 use crate::instance::GroupField;
 use crate::packs::Pack;
 use crate::scratch::Scratch;
-use crate::ui::{Flames, Icon, Memory, Segments, check, icon, js};
+use crate::ui::{Flames, Icon, Lands, Memory, Segments, check, icon, js};
 use crate::{engine, words};
 use dioxus::prelude::*;
 use motor::art::Flame;
+use motor::land::Land;
 use motor::profile::Profile;
-use motor::{Found, NewServer, NewWay};
+use motor::{Found, NewServer, NewWay, Record};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
@@ -33,6 +34,7 @@ pub struct Draft {
     /// El nombre que salió solo: se puede cambiar por otro sin preguntar.
     suggested: Signal<String>,
     pub flame: Signal<Flame>,
+    land: Signal<Land>,
     group: Signal<String>,
     /// Vacía mientras vale la recomendada.
     pub memory: Signal<Option<u32>>,
@@ -52,7 +54,8 @@ fn use_draft(game: &str) -> Draft {
         game,
         name: use_signal(String::new),
         suggested: use_signal(String::new),
-        flame: use_signal(spare_flame),
+        flame: use_signal(|| spare(&Flame::ALL, |r| r.flame)),
+        land: use_signal(|| spare(&Land::ALL, |r| r.land)),
         group: use_signal(String::new),
         memory: use_signal(|| None),
         terms: use_signal(|| false),
@@ -68,11 +71,11 @@ const TO_MISSING: &str = r#"(function look(left) {
   else if (left) requestAnimationFrame(() => look(left - 1));
 })(30)"#;
 
-/// El primer color que no use otro servidor.
-fn spare_flame() -> Flame {
+/// El primer color o paisaje que no use otro servidor.
+fn spare<T: Copy + Default + PartialEq>(all: &[T], of: fn(&Record) -> T) -> T {
     let snap = SNAP.peek();
-    let used = |f: &Flame| snap.servers.iter().any(|s| s.record.flame == *f);
-    Flame::ALL.into_iter().find(|f| !used(f)).unwrap_or_default()
+    let used = |one: &T| snap.servers.iter().any(|s| of(&s.record) == *one);
+    all.iter().copied().find(|one| !used(one)).unwrap_or_default()
 }
 
 impl Draft {
@@ -102,6 +105,7 @@ impl Draft {
         let new = NewServer {
             name: self.name.peek().clone(),
             flame: *self.flame.peek(),
+            land: *self.land.peek(),
             group: self.group.peek().clone(),
             game: self.game.id.clone(),
             memory: self.memory(heavy),
@@ -151,7 +155,7 @@ fn Form(game: String, children: Element) -> Element {
     let name = (draft.name)();
     let now = WAYS.iter().find(|w| w.0 == way()).map_or("", |w| w.1);
     rsx! {
-        Camp { flame: (draft.flame)(), light: Light::High,
+        Camp { land: (draft.land)(), flame: (draft.flame)(), light: Light::High,
             div { class: "camp-name",
                 h1 { "data-long": words::length(&name),
                     if name.trim().is_empty() { "Un servidor nuevo" } else { "{name}" }
@@ -183,11 +187,11 @@ fn Form(game: String, children: Element) -> Element {
     }
 }
 
-/// El nombre y el color.
+/// El nombre, el color y el paisaje.
 #[component]
 pub fn Basics(draft: Draft) -> Element {
     let mut name = draft.name;
-    let mut flame = draft.flame;
+    let (mut flame, mut land) = (draft.flame, draft.land);
     let missing = draft.tried() && name().trim().is_empty();
     rsx! {
         div { class: "stack",
@@ -211,6 +215,10 @@ pub fn Basics(draft: Draft) -> Element {
             div { class: "field",
                 span { class: "label", "Color del fuego" }
                 Flames { value: flame(), onchange: move |f| flame.set(f) }
+            }
+            div { class: "field",
+                span { class: "label", "Paisaje" }
+                Lands { value: land(), flame: flame(), onchange: move |l| land.set(l) }
             }
         }
     }

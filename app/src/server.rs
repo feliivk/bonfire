@@ -60,6 +60,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
     };
     rsx! {
         Camp {
+            land: record.land,
             flame: record.flame,
             light: Light::of(&view),
             campers: view.players.iter().map(|p| words::who(p).to_string()).collect::<Vec<_>>(),

@@ -6,7 +6,8 @@ use crate::camp::Spark;
 use crate::play::{Choose, Entry};
 use crate::power::{self, Do};
 use crate::ui::{
-    Confirm, Dialog, Flames, Icon, Menu, MenuItem, Progress, Switch, Wait, attempt, check, go, icon, reveal, say, under_button,
+    Confirm, Dialog, Flames, Icon, Lands, Menu, MenuItem, Progress, Switch, Wait, attempt, check, go, icon, reveal, say,
+    under_button,
 };
 use crate::{engine, pick, pics, program, words};
 use dioxus::prelude::*;
@@ -178,7 +179,7 @@ fn ServerMenu(view: ServerView, at: (f64, f64)) -> Element {
                 onpick: move |_| pick(Ask::Play(Whose::Own(played.clone()))),
             }
             div { class: "menu-line", role: "separator" }
-            MenuItem { svg: icon::EDIT, label: "Nombre, icono y grupo…", onpick: move |_| pick(Ask::Style(style.clone())) }
+            MenuItem { svg: icon::EDIT, label: "Nombre, aspecto y grupo…", onpick: move |_| pick(Ask::Style(style.clone())) }
             MenuItem { svg: icon::COPY, label: "Hacer una copia…", locked: !ready, onpick: move |_| pick(Ask::Copy(copy.clone())) }
             MenuItem { svg: icon::UPLOAD, label: "Exportar…", locked: !ready, onpick: move |_| pick(Ask::Export(export.clone())) }
             MenuItem {
@@ -214,7 +215,7 @@ fn ServerMenu(view: ServerView, at: (f64, f64)) -> Element {
     }
 }
 
-// ── Nombre, icono y grupo ─────────────────────────────────────
+// ── Nombre, aspecto y grupo ───────────────────────────────────
 
 /// Los grupos que ya hay, para elegir uno sin escribirlo.
 pub fn groups() -> Vec<String> {
@@ -311,6 +312,7 @@ fn Style(view: ServerView) -> Element {
     let record = view.record.clone();
     let mut name = use_signal(|| record.name.clone());
     let mut flame = use_signal(|| record.flame);
+    let mut land = use_signal(|| record.land);
     let mut look = use_signal(|| record.icon.clone());
     let group = use_signal(|| record.group.clone());
     let mut error = use_signal(|| None::<String>);
@@ -342,7 +344,7 @@ fn Style(view: ServerView) -> Element {
                 (Look::Picture(_), None) => {}
                 (other, _) => engine().set_icon(&id, other)?,
             }
-            engine().edit(&id, |r| r.flame = flame())
+            engine().edit(&id, |r| (r.flame, r.land) = (flame(), land()))
         };
         match work() {
             Ok(()) => close(()),
@@ -350,7 +352,7 @@ fn Style(view: ServerView) -> Element {
         }
     };
     rsx! {
-        Dialog { title: "Nombre, icono y grupo", wide: true, onclose: close,
+        Dialog { title: "Nombre, aspecto y grupo", wide: true, onclose: close,
             form { class: "stack", onsubmit: save,
                 div { class: "field",
                     label { r#for: "nombre-nuevo", "Nombre" }
@@ -374,6 +376,10 @@ fn Style(view: ServerView) -> Element {
                 div { class: "field",
                     span { class: "label", "Fuego" }
                     Flames { value: flame(), onchange: move |new| flame.set(new) }
+                }
+                div { class: "field",
+                    span { class: "label", "Paisaje" }
+                    Lands { value: land(), flame: flame(), onchange: move |new| land.set(new) }
                 }
                 GroupField { value: group }
                 div { class: "row row-end",

@@ -7,6 +7,7 @@ use crate::detect::{self, Found, Shape};
 use crate::engine::{Engine, check_name};
 use crate::files;
 use crate::java;
+use crate::land::Land;
 use crate::launchers;
 use crate::loaders;
 use crate::log::Level;
@@ -34,6 +35,7 @@ const NAMING: Duration = Duration::from_secs(30);
 pub struct NewServer {
     pub name: String,
     pub flame: Flame,
+    pub land: Land,
     pub group: String,
     pub game: String,
     pub memory: u32,
@@ -189,7 +191,7 @@ impl Engine {
         };
         record.name = check_name(&new.name)?;
         record.group = check_group(&new.group)?;
-        (record.flame, record.memory) = (new.flame, new.memory);
+        (record.flame, record.land, record.memory) = (new.flame, new.land, new.memory);
         self.register(record, picture, what)
     }
 

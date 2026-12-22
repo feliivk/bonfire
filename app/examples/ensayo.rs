@@ -36,6 +36,7 @@ mod origen;
 
 use motor::addons::Installed;
 use motor::art::Flame;
+use motor::land::Land;
 use motor::programs::Program;
 use motor::sources::Endpoints;
 use motor::{Config, Engine, Nearby, NewServer, NewWay, Phase, Places};
@@ -246,6 +247,7 @@ async fn friend(me: Engine) {
     let new = NewServer {
         name: "La isla de Marta".into(),
         flame: Flame::Lavanda,
+        land: Land::Cerezos,
         group: String::new(),
         game: "minecraft".into(),
         memory: 1024,

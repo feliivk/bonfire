@@ -4,6 +4,7 @@ use crate::art::Flame;
 use crate::engine::{Engine, address};
 use crate::files;
 use crate::kit::Kit;
+use crate::land::Land;
 use crate::play::{self, Played};
 use crate::profile::Kind;
 use crate::providers::Provider;
@@ -22,6 +23,9 @@ use tunel::{EndpointAddr, InviteCode, JoinError, Joined, Link, LocalPort, Secret
 pub struct News {
     pub name: String,
     pub flame: String,
+    /// Dónde acampa. Vacío si el anfitrión usa una versión que no lo cuenta.
+    #[serde(default)]
+    pub land: String,
     pub game: String,
     pub kind: String,
     pub version: String,
@@ -109,6 +113,7 @@ impl News {
         let news = News {
             name: record.name.clone(),
             flame: record.flame.id().into(),
+            land: record.land.id().into(),
             game: record.game.clone(),
             kind: record.kind.clone(),
             version: record.version.clone(),
@@ -140,7 +145,7 @@ impl News {
     fn tidy(mut self) -> News {
         let cut = |text: &mut String, n| *text = text.chars().filter(|c| !c.is_control()).take(n).collect();
         cut(&mut self.name, 40);
-        for text in [&mut self.game, &mut self.kind, &mut self.version] {
+        for text in [&mut self.land, &mut self.game, &mut self.kind, &mut self.version] {
             cut(text, 24);
         }
         self.players.truncate(100);
@@ -168,6 +173,8 @@ pub struct GuestRecord {
     key: SecretKey,
     pub name: String,
     pub flame: Flame,
+    #[serde(default)]
+    pub land: Land,
     pub game: String,
     pub version: String,
     /// Los puertos de la última vez, para que la dirección no cambie.
@@ -192,6 +199,7 @@ pub struct GuestView {
     pub id: u64,
     pub name: String,
     pub flame: Flame,
+    pub land: Land,
     pub game: String,
     pub version: String,
     pub phase: GuestPhase,
@@ -242,6 +250,7 @@ impl Guest {
             id: record.id,
             name: record.name.clone(),
             flame: record.flame,
+            land: record.land,
             game: record.game.clone(),
             version: record.version.clone(),
             phase: state.phase.clone(),
@@ -331,6 +340,7 @@ impl Engine {
             key: SecretKey::generate(),
             name: "Servidor de un amigo".into(),
             flame: Flame::default(),
+            land: Land::default(),
             game: String::new(),
             version: String::new(),
             ports: vec![],
@@ -429,11 +439,11 @@ impl Engine {
                     state.record.ports = ports;
                 }
                 if let Some(news) = &told {
-                    let flame = Flame::from_id(&news.flame).unwrap_or_default();
                     let record = &mut state.record;
-                    let fresh = (&news.name, flame, &news.game, &news.version);
-                    save = (&record.name, record.flame, &record.game, &record.version) != fresh;
-                    (record.name, record.flame) = (news.name.clone(), flame);
+                    let place = (Flame::from_id(&news.flame).unwrap_or_default(), Land::from(news.land.clone()));
+                    let fresh = (&news.name, place, &news.game, &news.version);
+                    save = (&record.name, (record.flame, record.land), &record.game, &record.version) != fresh;
+                    (record.name, (record.flame, record.land)) = (news.name.clone(), place);
                     (record.game, record.version) = (news.game.clone(), news.version.clone());
                 }
                 state.news = told;

@@ -303,6 +303,15 @@ pub fn Wait() -> Element {
     }
 }
 
+/// El fuego del servidor, que se apaga y suelta humo. Junto al botón de apagar está el
+/// de los tres puntos, y los de `Wait` se confundían con él.
+#[component]
+pub fn Ebb() -> Element {
+    rsx! {
+        span { class: "ebb", aria_hidden: "true", b { i {} } i {} i {} }
+    }
+}
+
 /// Al copiar, el propio botón dice que ya está.
 #[component]
 pub fn CopyButton(text: Callback<(), String>, label: String, #[props(default)] class: String) -> Element {

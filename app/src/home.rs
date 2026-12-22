@@ -5,7 +5,7 @@ use crate::camp::{Camp, Den, Light};
 use crate::instance::{MoreButton, Target, menu_here};
 use crate::power::{self, Do};
 use crate::prefs::Gear;
-use crate::ui::{Dialog, Icon, Wait, check, icon};
+use crate::ui::{Dialog, Ebb, Icon, Wait, check, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
 use motor::art::{Flame, Icon as Look};
@@ -218,7 +218,7 @@ fn Tile(view: ServerView) -> Element {
                     title: verb,
                     disabled: busy,
                     onclick: move |_| power::ask(what, &power_id),
-                    if busy { Wait {} } else { Icon { svg } }
+                    if view.phase == Phase::Stopping { Ebb {} } else if busy { Wait {} } else { Icon { svg } }
                 }
                 MoreButton { target, name: record.name.clone(), class: "btn-s btn-quiet" }
             }

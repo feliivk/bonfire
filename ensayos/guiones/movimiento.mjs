@@ -1,5 +1,7 @@
 // El fuego y la nieve se mueven, gastan poco y se quedan quietos si Windows lo
 // pide; y cada píxel del dibujo ocupa píxeles enteros de la pantalla.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { crear, encender, jugar, puerto } from '../pasos.mjs';
 
@@ -44,4 +46,28 @@ await run({}, async (p, ok) => {
   await p.wait(200);
   await scales('.den');
   friend.destroy();
+
+  // Al apagar, la llama baja y suelta humo: así no se confunde con los tres puntos de al lado.
+  await motion('no-preference');
+  writeFileSync(join(p.dir, 'bonfire', 'servidores', 'con-brasas', 'servidor', 'lento.txt'), '6000');
+  await p.click('Con brasas');
+  await p.click('Apagar');
+  await p.until(`document.querySelector('.camp .ebb')`, 'apagándose');
+  ok(await p.js(`!document.querySelector('.camp .wait')`), 'sin los tres puntos de esperar');
+  const flame = new Set();
+  for (let i = 0; i < 24; i++) {
+    flame.add(await p.js(`new DOMMatrix(getComputedStyle(document.querySelector('.camp .ebb b')).transform).m42`));
+    if (i % 4 === 0) await p.shot(`231-apagando-${i / 4}`);
+    await p.wait(70);
+  }
+  ok([...flame].every(y => y % 2 === 0) && flame.size >= 3, 'la llama baja de píxel en píxel: ' + [...flame].join(' '));
+  await p.click('Ajustes');
+  await p.resize(360, 700);
+  await p.wait(300);
+  await p.shot('231-apagando-estrecho');
+  await p.resize(1180, 740);
+  await p.click('Servidores');
+  await p.wait(200);
+  await p.shot('231-apagando-portada');
+  ok(await p.js(`!!document.querySelector('.tile .ebb')`), 'en la portada también');
 });

@@ -13,7 +13,7 @@ use crate::play::PlayButton;
 use crate::players::Players;
 use crate::power::{Do, act, ask};
 use crate::settings::Settings;
-use crate::ui::{Confirm, Icon, Notice, Progress, Wait, go, icon};
+use crate::ui::{Confirm, Ebb, Icon, Notice, Progress, Wait, go, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
 use motor::art::Icon as Look;
@@ -109,7 +109,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                         button { class: "btn btn-main", onclick: move |_| act(Do::Stop, &id()), Icon { svg: icon::POWER } span { "Apagar" } }
                     },
                     Phase::Stopping => rsx! {
-                        button { class: "btn", aria_busy: true, span { "Apagando" } Wait {} }
+                        button { class: "btn", aria_busy: true, Ebb {} span { "Apagando" } }
                     },
                 }
                 MoreButton { target: Target::Server(id()), name: record.name.clone() }

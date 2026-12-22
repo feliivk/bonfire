@@ -175,7 +175,16 @@ async fn main() -> Result<()> {
     if up {
         println!("ENCENDIDO en {} s", clock.elapsed().as_secs());
         let port = view()?.record.port;
-        let said = timeout(Duration::from_secs(20), knock(port)).await??;
+        // Nada más decir que abrió, todavía corta a quien pregunta.
+        let said = timeout(Duration::from_secs(20), async {
+            loop {
+                match knock(port).await {
+                    Ok(said) => break said,
+                    Err(_) => sleep(Duration::from_millis(300)).await,
+                }
+            }
+        });
+        let said = said.await.unwrap_or_default();
         println!("  contesta en {port}: versión {}, sitio para {}", said["version"]["name"], said["players"]["max"]);
         let seen = engine.lines(&id, 0).last().map_or(0, |l| l.number);
         engine.command(&id, "list")?;

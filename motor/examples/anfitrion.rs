@@ -1,16 +1,20 @@
 //! Enciende un servidor que ya está en bonfire y entra en él como lo haría un
 //! amigo, por el túnel, para probarlo con un Minecraft de verdad:
 //!
-//! `cargo run --release -p motor --example anfitrion -- C:\carpeta [internet] [anunciar] [jugar «instancia»]`
+//! `cargo run --release -p motor --example anfitrion -- C:\carpeta [internet] [anunciar] [volver] [jugar «instancia»]`
 //!
 //! En la carpeta tiene que haber una `bonfire` con el servidor. Deja escrita la
-//! dirección en `direccion.txt`, manda al servidor cada línea de `orden.txt` y
-//! espera a que aparezca un archivo `fin`. La orden `admitir` mete en la lista
-//! blanca a quien se haya quedado fuera. `copia`, `cosas`, `devolver`, `echar`,
-//! `vetar` y `perdonar` hacen lo mismo que los botones de Jugadores con la última
-//! persona que entró. Si no enciende por un mod, hace lo que propone la ventana. Con `anunciar`, el servidor sale en la lista del Minecraft
-//! que esté abierto en este PC. Con `jugar`, además, abre él el de esa instancia,
-//! como el botón de la ventana.
+//! dirección del amigo en `direccion.txt` y la de quien invita en `propia.txt`,
+//! manda al servidor cada línea de `orden.txt` y espera a que aparezca un archivo
+//! `fin`. La orden `admitir` mete en la lista blanca a quien se haya quedado fuera.
+//! `copia`, `cosas`, `devolver`, `echar`, `vetar` y `perdonar` hacen lo mismo que
+//! los botones de Jugadores con la última persona que entró, y `operador` y
+//! `quitar` le dan ese permiso al amigo o se lo quitan. Si no enciende por un mod,
+//! hace lo que propone la ventana.
+//!
+//! Con `anunciar`, el servidor sale en la lista del Minecraft que esté abierto en
+//! este PC. Con `jugar`, además, abre él el de esa instancia, como el botón de la
+//! ventana. Con `volver`, al terminar vuelve a la última copia y enciende otra vez.
 
 use anyhow::{Context, Result, ensure};
 use motor::sources::Endpoints;
@@ -45,6 +49,7 @@ async fn act(host: &Engine, id: &str, who: &str, what: &str) -> Result<String> {
         "echar" => host.kick(id, who).await?,
         "vetar" => host.ban(id, who, true).await?,
         "perdonar" => host.ban(id, who, false).await?,
+        "operador" | "quitar" => host.allow(id, Some("Prueba"), |a| a.operator = what == "operador")?,
         "cosas" | "devolver" => {
             let has = host.belongings(id, who).await?;
             let last = has.kept.first();
@@ -70,6 +75,7 @@ async fn main() -> Result<()> {
     let far = words.iter().any(|a| a == "internet");
     let with = words.iter().position(|a| a == "jugar").and_then(|i| words.get(i + 1));
     let network = if far { Network::Internet } else { Network::Local };
+    let back = words.iter().any(|a| a == "volver");
     let (end, told, orders) = (dir.join("fin"), dir.join("direccion.txt"), dir.join("orden.txt"));
     let _ = (std::fs::remove_file(&end), std::fs::remove_file(&told));
     // Sin internet no podría volver a encontrar el servidor de la última vez.
@@ -141,6 +147,7 @@ async fn main() -> Result<()> {
     };
     let address = mine.address.context("sin dirección")?;
     println!("el amigo tiene la dirección {address} y también {:?}", mine.sides);
+    std::fs::write(dir.join("propia.txt"), view()?.address)?;
     std::fs::write(&told, &address)?;
     if let Some(with) = with {
         let whose = Whose::Friend(mine.id);
@@ -163,7 +170,8 @@ async fn main() -> Result<()> {
         let now = (players.len(), link.map(|l| l.direct));
         if now != before {
             let way = link.map_or("sin conexión".into(), |l| format!("{} ms, directo: {}", l.rtt.as_millis(), l.direct));
-            println!("{:>4} s  jugando: {}  túnel: {way}", clock.elapsed().as_secs(), now.0);
+            let who: Vec<_> = players.iter().map(|p| &p.who).collect();
+            println!("{:>4} s  jugando: {} {who:?}  túnel: {way}", clock.elapsed().as_secs(), now.0);
             before = now;
         }
         let refused = view()?.refused;
@@ -184,7 +192,7 @@ async fn main() -> Result<()> {
             std::fs::remove_file(&orders)?;
             for line in lines.lines().filter(|l| !l.trim().is_empty()) {
                 println!("{:>4} s  orden: {line}", clock.elapsed().as_secs());
-                if ["copia", "cosas", "devolver", "echar", "vetar", "perdonar"].contains(&line) {
+                if ["copia", "cosas", "devolver", "echar", "vetar", "perdonar", "operador", "quitar"].contains(&line) {
                     let done = act(&host, &id, &last, line).await.unwrap_or_else(|e| format!("no: {e:#}"));
                     println!("{:>4} s  {line}: {done}", clock.elapsed().as_secs());
                     continue;
@@ -211,7 +219,26 @@ async fn main() -> Result<()> {
         while view()?.phase.alive() {
             sleep(Duration::from_millis(200)).await;
         }
-        println!("apagado en {} s", clock.elapsed().as_secs());
+        println!("apagado en {} s: {:?}", clock.elapsed().as_secs(), view()?.phase);
+    }
+    if back {
+        let copy = view()?.backups.first().context("No hay ninguna copia")?.file.clone();
+        let clock = Instant::now();
+        let left = host.restore(&id, &copy, false).await?;
+        println!("vuelto a {copy} en {} s, con {} copias; aparte: {left:?}", clock.elapsed().as_secs(), view()?.backups.len());
+        let clock = Instant::now();
+        host.start(&id).await?;
+        while view()?.phase != Phase::On {
+            ensure!(!view()?.phase.idle() && clock.elapsed() < Duration::from_secs(480), "no encendió: {:?}", view()?.phase);
+            sleep(Duration::from_millis(500)).await;
+        }
+        println!("encendido otra vez en {} s", clock.elapsed().as_secs());
+        let clock = Instant::now();
+        host.stop(&id).await?;
+        while view()?.phase.alive() {
+            sleep(Duration::from_millis(200)).await;
+        }
+        println!("apagado en {} s: {:?}", clock.elapsed().as_secs(), view()?.phase);
     }
     guest.shutdown().await;
     host.shutdown().await;

@@ -9,13 +9,13 @@ export const state = `document.querySelector('.camp-name .status span')?.textCon
 /** Espera a que el servidor abierto esté apagado y listo. */
 export const apagado = (p, what = 'apagado') => p.until(`${state} === 'Apagado'`, what, 20000);
 
-export async function crear(p, name, { flame = 'brasa', kind, template, version } = {}) {
+export async function crear(p, name, { flame = 'brasa', kind = 'Paper', template, version } = {}) {
   await p.click('Crear servidor');
   await p.text('Descarga de');
   await p.type('css:#nombre', name);
   await p.click(`css:.create [data-flame=${flame}] input`);
   if (template) await p.click(template);
-  if (kind) await p.click(kind);
+  await p.click(kind);
   await p.wait(150);
   if (version) await p.choose('#version', version);
   await p.text('Descarga de');

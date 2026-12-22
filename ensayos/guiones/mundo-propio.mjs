@@ -9,12 +9,12 @@ const home = join(out, 'mundo-propio-mundos'), saves = join(home, '.minecraft', 
 rmSync(home, { recursive: true, force: true });
 mundo(saves, 'casa', { name: 'La casa del lago', version: '26.2.1', played: Date.now() - day });
 mundo(saves, 'viejo', { name: 'Mundo de 2021', version: '1.17.1', played: Date.now() - 1500 * day });
-mundo(saves, 'nuevo', { name: 'Pruebas', version: '26.4.1', played: Date.now() - 30 * day });
+mundo(saves, 'nuevo', { name: 'Pruebas', version: '99.1', played: Date.now() - 30 * day });
 
 await run({ env: { APPDATA: home } }, async (p, ok) => {
   await p.resize(1180, 740);
   await p.click('Crear servidor');
-  await p.text('Descarga de Paper');
+  await p.text('Descarga de Minecraft');
   await p.type('css:#nombre', 'La casa del lago');
   await p.click('Seguir uno que ya tengo');
   await p.text('Mundo de 2021');

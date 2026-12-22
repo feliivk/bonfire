@@ -16,7 +16,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.wait(200);
   await look('entrar-mal');
   await p.click('Crear servidor');
-  await p.text('Descarga de Paper');
+  await p.text('Descarga de Minecraft');
   await p.click('css:.more summary');
   await look('crear', [320, 768, 1680]);
   await p.click('Modpack');

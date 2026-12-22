@@ -421,6 +421,14 @@ unknown = '^That player does not exist'
 # ── Tipos de servidor ─────────────────────────────────────────
 
 [[kinds]]
+id = "vanilla"
+name = "Original"
+summary = "El servidor de Mojang, tal cual y sin añadidos."
+source = "mojang"
+oldest = "1.18.2"
+saved = '^ThreadedAnvilChunkStorage: All dimensions are saved'
+
+[[kinds]]
 id = "paper"
 name = "Paper"
 summary = "Va más fluido y admite plugins. Tus amigos entran con el Minecraft normal."
@@ -434,14 +442,6 @@ project_type = "plugin"
 loaders = ["paper", "spigot", "bukkit"]
 curseforge = { class = "bukkit-plugins" }
 hangar = "PAPER"
-
-[[kinds]]
-id = "vanilla"
-name = "Original"
-summary = "El servidor de Mojang, tal cual y sin añadidos."
-source = "mojang"
-oldest = "1.18.2"
-saved = '^ThreadedAnvilChunkStorage: All dimensions are saved'
 
 [[kinds]]
 id = "fabric"

@@ -8,7 +8,7 @@ await run({}, async (p, ok) => {
   await p.resize(1180, 740);
   writeFileSync(join(p.dir, 'rotos'), '');
   await p.click('Crear servidor');
-  await p.text('Descarga de Paper');
+  await p.text('Descarga de Minecraft');
   await p.type('css:#nombre', 'Se rompe');
   await p.click('css:.summary .btn-main');
   await p.wait(200);

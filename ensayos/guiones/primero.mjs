@@ -9,7 +9,7 @@ await run({ env: { ENSAYO_LENTO: '40' } }, async (p, ok) => {
   ok(await p.js('document.fonts.check("22px \\"Departure Mono\\"") && document.fonts.check("16px \\"Instrument Sans\\"")'), 'las letras cargan');
   await p.click('Crear servidor');
   await p.text('Cómo quieren jugar');
-  await p.text('Descarga de Paper');
+  await p.text('Descarga de Minecraft');
   await p.shot('02-crear', { full: true });
   await p.type('css:#nombre', 'Mundo de los viernes');
   await p.click('css:.create [data-flame=alma] input');

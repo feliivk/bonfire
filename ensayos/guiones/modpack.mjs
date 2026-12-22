@@ -57,6 +57,15 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.wait(300);
   await p.shot('52a-otra-version');
   await look('otra-version', [320]);
+  // Se puede dejar para otro día, con el botón o con Escape, y abrirlo otra vez.
+  for (const leave of [() => p.click('css:.dialog .row-end .btn-quiet'), () => p.key('Escape', 'Escape', 27)]) {
+    await p.click('Elegir');
+    await p.text('¿Pasar a la 3.2?');
+    await leave();
+    await p.until(`!document.querySelector('.dialog')`, 'cerrado');
+    await p.click('Cambiar de versión');
+    await p.until(`document.querySelectorAll('#version-modpack option').length === 2`, 'dos versiones');
+  }
   await p.click('Elegir');
   await p.text('¿Pasar a la 3.2?');
   await p.wait(300);
@@ -76,6 +85,7 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await apagar(p);
   // La copia de antes del cambio trae el mundo, pero no los mods de entonces.
   await p.click('Copias');
+  ok(await p.js(`document.querySelectorAll('.list .item').length`) === 1, 'el mundo no se guarda dos veces');
   await p.click('Volver a esta');
   await p.text('cuando el modpack estaba en la 3.1');
   await p.text('usa «Volver» en Mods');

@@ -190,16 +190,23 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
     let busy = use_signal(|| false);
     let id = use_hook(|| view.id.clone());
     let name = view.record.pack.as_ref().map(|p| p.title.clone());
+    // Una función propia, y la misma en los tres: para Dioxus son un solo diálogo, y al pasar de
+    // uno a otro cambia a quién llama `onclose`. Con el que llega de fuera acabaría llamándose a sí mismo.
+    let close = move |()| {
+        if !busy() {
+            onclose.call(());
+        }
+    };
     if let Some(change) = done() {
         let title = match change.version.as_str() {
             "" => "Ya tiene la otra versión".into(),
             version => format!("Ya tiene la {version}"),
         };
-        return rsx! { Dialog { title, onclose, Changed { change, onclose } } };
+        return rsx! { Dialog { title, onclose: close, Changed { change, onclose: close } } };
     }
     let Some(next) = chosen() else {
         let title = format!("Otra versión de {}", name.as_deref().unwrap_or("los mods"));
-        return rsx! { Dialog { title, onclose, Choices { view, onpick: move |next| chosen.set(Some(next)) } } };
+        return rsx! { Dialog { title, onclose: close, Choices { view, onpick: move |next| chosen.set(Some(next)) } } };
     };
     let change = {
         let (id, from) = (id.clone(), next.from.clone());
@@ -211,7 +218,7 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
     let version = that(&next.version, "esa versión");
     let moves = !next.game.is_empty() && next.game != view.record.version;
     rsx! {
-        Dialog { title: "¿Pasar a {version}?", onclose: move |()| if !busy() { onclose.call(()) },
+        Dialog { title: "¿Pasar a {version}?", onclose: close,
             Picked { src: next.picture.clone(), pixels: next.pixels, title: words::pack(name.as_deref().unwrap_or("Modpack"), &next.version), about: next.place.clone(),
                 button { r#type: "button", class: "btn btn-s", disabled: busy(), onclick: move |_| chosen.set(None), "Elegir otra" }
             }
@@ -233,7 +240,7 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
                 Progress { job }
             }
             div { class: "row row-end",
-                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| onclose.call(()), "Cancelar" }
+                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| close(()), "Cancelar" }
                 button { r#type: "button", class: "btn btn-main", aria_busy: busy(), onclick: change,
                     if busy() { "Cambiando" Wait {} } else { "Pasar a {version}" }
                 }

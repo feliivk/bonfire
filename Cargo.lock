@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "bonfire"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3513,7 +3513,7 @@ dependencies = [
 
 [[package]]
 name = "motor"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "chrono",

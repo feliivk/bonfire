@@ -2,6 +2,12 @@
 
 Cada línea sale tal cual en la ventana de actualizar.
 
+## 0.3.6 · 22 de diciembre de 2026
+
+- El botón derecho ya no trae el menú de una página web, con «Actualizar» o «Imprimir». Solo copiar y pegar, donde sirve.
+- Al pulsar con él sobre una dirección, un código o un renglón de la consola, se elige entero para copiarlo.
+- Al copiar varios renglones de la consola ya no salen líneas en blanco en medio.
+
 ## 0.3.5 · 22 de diciembre de 2026
 
 - El PC ya no se duerme solo con un servidor encendido. Se puede quitar en los ajustes de la aplicación.

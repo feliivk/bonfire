@@ -394,7 +394,7 @@ fn Changed(change: PackChange, onclose: EventHandler<()>) -> Element {
         p { {counted(&change)} }
         for (name, mods) in lists {
             if !mods.is_empty() {
-                details { key: "{name}", class: "which",
+                details { key: "{name}",
                     summary { "{name}" }
                     ul { class: "missing",
                         for (at, one) in mods.iter().enumerate() {

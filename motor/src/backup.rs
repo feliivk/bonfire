@@ -1,6 +1,6 @@
 //! Copias de seguridad: un zip por copia, con la fecha en el nombre.
 
-use crate::files::{discard, relocate};
+use crate::files::{WRITING, discard, relocate};
 use anyhow::{Context, Result, ensure};
 use chrono::{NaiveDateTime, TimeDelta};
 use std::fs::File;
@@ -122,7 +122,7 @@ pub(crate) struct Zip(ZipWriter<BufWriter<File>>);
 impl Zip {
     /// Lo escribe al lado y le pone su nombre cuando está completo.
     pub fn write(dest: &Path, fill: impl FnOnce(&mut Zip) -> Result<()>) -> Result<()> {
-        let part = dest.with_added_extension("parte");
+        let part = dest.with_added_extension(WRITING);
         let work = || -> Result<()> {
             let mut zip = Zip(ZipWriter::new(BufWriter::new(File::create(&part)?)));
             fill(&mut zip)?;

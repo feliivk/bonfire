@@ -1,5 +1,6 @@
 //! Lo que bonfire pide a internet: listas en JSON y archivos comprobados.
 
+use crate::files::WRITING;
 use anyhow::{Context, Result, bail};
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
@@ -178,7 +179,7 @@ impl Http {
         if let Some(dir) = dest.parent() {
             tokio::fs::create_dir_all(dir).await?;
         }
-        let part = dest.with_added_extension("parte");
+        let part = dest.with_added_extension(WRITING);
         let mut file =
             tokio::fs::File::create(&part).await.with_context(|| format!("No se pudo escribir en {}", part.display()))?;
         let mut hasher = what.hash.hasher();

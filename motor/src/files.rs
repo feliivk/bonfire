@@ -7,6 +7,9 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+/// Lo que se añade al nombre de un archivo mientras se escribe.
+pub(crate) const WRITING: &str = "parte";
+
 #[derive(Clone, Debug)]
 pub struct Dirs {
     pub root: PathBuf,
@@ -78,6 +81,13 @@ pub fn adopt_old(root: &Path) -> Result<()> {
         .with_context(|| format!("No se pudo cambiar el nombre de la carpeta {}. Cierra lo que la tenga abierta.", old.display()))
 }
 
+/// Otro programa lo tiene abierto, y suele ser cosa de un momento.
+fn taken(e: &io::Error) -> bool {
+    // Con una carpeta, Windows dice que no hay permiso; con un archivo, que lo
+    // tiene otro, y para eso Rust no tiene nombre.
+    e.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && e.raw_os_error() == Some(32)
+}
+
 /// Escribe en otro archivo y lo cambia al final: un corte de luz deja el
 /// archivo viejo o el nuevo, nunca medio.
 pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -91,9 +101,25 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
         // Sin esto, Windows puede apuntar el cambio de nombre antes que el texto.
         file.sync_all()?;
         drop(file);
+        for _ in 0..5 {
+            match std::fs::rename(&tmp, path) {
+                Err(e) if taken(&e) => std::thread::sleep(Duration::from_millis(40)),
+                other => return other,
+            }
+        }
         std::fs::rename(&tmp, path)
     };
     write().with_context(|| format!("No se pudo guardar {}", path.display()))
+}
+
+/// Con un corte de luz queda a medias la copia o la descarga que se estuviera
+/// escribiendo. Nadie la va a terminar, y puede ocupar tanto como el mundo.
+pub fn drop_halves(dir: &Path) {
+    for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
+        if path.extension().is_some_and(|end| end == WRITING) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Cambia algo de sitio. El antivirus puede tener abierto un momento lo que se
@@ -102,9 +128,6 @@ pub fn relocate(from: &Path, to: &Path) -> Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    // Con una carpeta, Windows dice que no hay permiso; con un archivo, que lo
-    // tiene otro, y para eso Rust no tiene nombre.
-    let taken = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && e.raw_os_error() == Some(32);
     for _ in 0..12 {
         match std::fs::rename(from, to) {
             Err(e) if taken(&e) => std::thread::sleep(Duration::from_millis(250)),
@@ -112,6 +135,16 @@ pub fn relocate(from: &Path, to: &Path) -> Result<()> {
         }
     }
     bail!("Otro programa está usando {}. Ciérralo y prueba otra vez.", from.display())
+}
+
+/// Espera a que un archivo esté de verdad en el disco. Hasta entonces, un corte
+/// de luz lo puede dejar con su tamaño y lleno de ceros.
+pub fn flush(path: &Path) -> io::Result<()> {
+    match File::options().write(true).open(path) {
+        // Uno de solo lectura, o que está mirando el antivirus, no se puede esperar.
+        Err(e) if taken(&e) => Ok(()),
+        file => file?.sync_all(),
+    }
 }
 
 /// Borra una carpeta entera, si está.
@@ -254,6 +287,21 @@ mod tests {
         for bad in ["", "../a", "mods/../../a", "/etc/a", "C:\\a", "C:/a", "\\\\pc\\a", "mods/a.jar:oculto", "mods/con. ", "."] {
             assert_eq!(inside(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn lo_que_quedo_a_medias_se_borra_y_lo_demas_no() {
+        let dir = std::env::temp_dir().join(format!("bonfire-medias-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("carpeta.parte")).unwrap();
+        for name in ["lunes.zip", "martes.zip.parte", "parte"] {
+            std::fs::write(dir.join(name), "algo").unwrap();
+        }
+        drop_halves(&dir);
+        drop_halves(&dir.join("no-esta"));
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["carpeta.parte", "lunes.zip", "parte"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

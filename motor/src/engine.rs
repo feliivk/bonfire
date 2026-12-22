@@ -190,6 +190,7 @@ impl Engine {
         let mut servers = BTreeMap::new();
         for entry in std::fs::read_dir(dirs.servers())?.flatten().filter(|e| e.path().is_dir()) {
             let id = entry.file_name().to_string_lossy().into_owned();
+            files::drop_halves(&dirs.backups(&id));
             match Server::load(id.clone(), entry.path(), &dirs) {
                 Ok(s) if games.iter().any(|g| g.id == s.record().game) => {
                     if let Err(e) = renew::settle(&s) {
@@ -208,6 +209,7 @@ impl Engine {
             }
         }
 
+        files::drop_halves(&dirs.downloads());
         let prefs = Prefs::load(&dirs.prefs());
         let engine = Engine(Arc::new(Inner {
             dirs,

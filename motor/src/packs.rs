@@ -118,6 +118,12 @@ struct ManifestLoader {
 const LOADERS: [(&str, Source); 4] =
     [("neoforge", Source::NeoForge), ("forge", Source::Forge), ("fabric-loader", Source::Fabric), ("fabric", Source::Fabric)];
 
+/// Cómo dice un modpack de Modrinth con qué se juega.
+pub(crate) fn dependencies(source: Source, version: &str, loader: &str) -> Result<BTreeMap<String, String>> {
+    let (id, _) = LOADERS.iter().find(|(_, s)| *s == source).context("Ese servidor no lleva mods.")?;
+    Ok([("minecraft", version), (id, loader)].map(|(k, v)| (k.to_string(), v.to_string())).into())
+}
+
 fn no_quilt<'a>(mut names: impl Iterator<Item = &'a str>) -> Result<()> {
     ensure!(!names.any(|n| n.starts_with("quilt")), "Ese modpack usa Quilt, y bonfire todavía no sabe montarlo.");
     Ok(())
@@ -171,7 +177,7 @@ pub(crate) fn kind_for<'a>(game: &'a Profile, source: Source, version: &str) -> 
     Ok(kind)
 }
 
-const INDEX: &str = "modrinth.index.json";
+pub(crate) const INDEX: &str = "modrinth.index.json";
 const MANIFEST: &str = "manifest.json";
 
 fn index(tree: &Tree) -> Result<Option<Index>> {

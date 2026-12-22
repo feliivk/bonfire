@@ -195,7 +195,7 @@ async fn friend(me: Engine) {
             "apagar" => host.stop(&id).await.unwrap(),
             "permitir" => host.allow(&id, Some("Yo"), |a| a.can_start = true).unwrap(),
             "quitar" => host.revoke(&id, "Yo").await.unwrap(),
-            "mods" => host.edit(&id, |r| r.addons = many()).unwrap(),
+            "mods" => many(&host, &id).await.unwrap(),
             "voz" => side_mods(&host.server_folder(&id).unwrap(), number("ENSAYO_AMIGO").unwrap()),
             "cerrar" => host.shutdown().await,
             other => eprintln!("orden desconocida: {other}"),
@@ -214,8 +214,26 @@ fn side_mods(files: &Path, port: u64) {
     }
 }
 
-/// Tantos mods como trae un modpack.
-fn many() -> Vec<Installed> {
-    let one = |i| Installed { title: format!("Mod de prueba con un nombre normal {i}"), friends: true, ..Default::default() };
-    (1..=106).map(one).collect()
+/// Tantos mods como trae un modpack. Solo uno está en Modrinth.
+async fn many(host: &Engine, id: &str) -> anyhow::Result<()> {
+    let files = host.server_folder(id)?.join("mods");
+    std::fs::create_dir_all(&files)?;
+    let one = |i| Installed {
+        title: format!("Mod de prueba con un nombre normal {i}"),
+        file: format!("{i}.jar"),
+        upload: if i == 1 { "create-1.0".into() } else { String::new() },
+        friends: true,
+        ..Default::default()
+    };
+    let all: Vec<Installed> = (1..=105).map(one).collect();
+    all.iter().try_for_each(|a| std::fs::write(files.join(&a.file), ""))?;
+    host.edit(id, |r| {
+        r.kind = "fabric".into();
+        r.build.iter_mut().for_each(|b| b.label = "0.20.1".into());
+        r.addons = all;
+    })?;
+    // Al añadir uno más se vuelve a mirar la carpeta, y se entera el amigo.
+    let extra = dir().join("propio.jar");
+    std::fs::write(&extra, origen::packed(&[("fabric.mod.json", br#"{"id":"propio","version":"1","name":"Hecho en casa"}"#)]))?;
+    host.add_addon_file(id, &extra).await
 }

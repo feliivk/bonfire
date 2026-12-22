@@ -1,6 +1,7 @@
 //! Modrinth: mods, plugins y modpacks, sin clave.
 
 use super::{Detail, PAGE, Project, Provider, Shop, Upload, local};
+use crate::addons::safe_name;
 use crate::http::{Download, Hash, encode};
 use crate::text;
 use anyhow::{Context, Result};
@@ -70,7 +71,19 @@ struct File {
 
 #[derive(Deserialize)]
 struct Hashes {
+    #[serde(default)]
+    sha1: String,
     sha512: String,
+}
+
+/// Un archivo publicado, con las dos huellas que pide un paquete para launchers.
+#[derive(Debug)]
+pub(crate) struct Piece {
+    pub name: String,
+    pub url: String,
+    pub sha1: String,
+    pub sha512: String,
+    pub size: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -121,10 +134,22 @@ impl From<Entry> for Project {
     }
 }
 
+impl Release {
+    /// El principal: también suele haber código fuente y otras cosas.
+    fn main(&mut self) -> Option<File> {
+        let index = self.files.iter().position(|f| f.primary).unwrap_or(0);
+        (index < self.files.len()).then(|| self.files.swap_remove(index))
+    }
+
+    fn piece(mut self) -> Option<Piece> {
+        let File { url, filename, size, hashes, .. } = self.main()?;
+        safe_name(&filename).then_some(Piece { name: filename, url, sha1: hashes.sha1, sha512: hashes.sha512, size })
+    }
+}
+
 impl From<Release> for Upload {
-    fn from(release: Release) -> Upload {
-        let index = release.files.iter().position(|f| f.primary).unwrap_or(0);
-        let file = release.files.into_iter().nth(index);
+    fn from(mut release: Release) -> Upload {
+        let file = release.main();
         Upload {
             id: release.id,
             project: release.project_id,
@@ -225,15 +250,33 @@ impl Shop<'_> {
         Ok(found.into_iter().filter_map(|(i, u)| Some((i, (projects.get(&u.project)?.clone(), u)))).collect())
     }
 
-    async fn modrinth_projects(&self, mut ids: Vec<String>) -> Result<HashMap<String, Project>> {
+    async fn modrinth_projects(&self, ids: Vec<String>) -> Result<HashMap<String, Project>> {
+        Ok(self.entries(ids).await?.into_iter().map(|e| (e.id.clone(), e.into())).collect())
+    }
+
+    async fn entries(&self, mut ids: Vec<String>) -> Result<Vec<Entry>> {
         ids.sort();
         ids.dedup();
-        let mut found = HashMap::new();
+        let mut found = vec![];
         for some in ids.chunks(100) {
             let url = format!("{}/v2/projects?ids={}", self.at.modrinth, list(some)?);
             let entries: Vec<Entry> = self.http.json(&url).await.context("No se pudieron leer los nombres de los mods")?;
-            found.extend(entries.into_iter().map(|e| (e.id.clone(), e.into())));
+            found.extend(entries);
         }
         Ok(found)
+    }
+
+    /// De los mods de un servidor, los que también van en el Minecraft de quien
+    /// juega. Los opcionales entran: entre ellos están las bibliotecas de otros.
+    pub(crate) async fn for_players(&self, uploads: &[String]) -> Result<Vec<Piece>> {
+        let mut releases: Vec<Release> = vec![];
+        for some in uploads.chunks(100) {
+            let url = format!("{}/v2/versions?ids={}", self.at.modrinth, list(some)?);
+            releases.extend(self.http.json::<Vec<Release>>(&url).await.context("No se pudo preguntar por los mods")?);
+        }
+        let entries = self.entries(releases.iter().map(|r| r.project_id.clone()).collect()).await?;
+        let useless = |id: &str| entries.iter().any(|e| e.id == id && e.client_side == "unsupported");
+        releases.retain(|r| !useless(&r.project_id));
+        Ok(releases.into_iter().filter_map(Release::piece).collect())
     }
 }

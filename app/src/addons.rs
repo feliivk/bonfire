@@ -2,6 +2,7 @@
 //! otros nuevos y los que llegan a Descargas.
 
 use crate::import::EVERY;
+use crate::kit::{KitButton, Whose};
 use crate::renew::{Follow, Next, Versions};
 use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, use_finding};
 use crate::ui::{Dialog, Icon, Notice, Pic, Segments, Wait, attempt, browse, check, go, icon, say};
@@ -175,7 +176,7 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
     let lacking = engine().lacking(&id);
     let unnamed = engine().unnamed(&id);
     let outside = view.addons.iter().any(|a| a.record.as_ref().is_some_and(|r| !r.provider.inside()));
-    let shared: Vec<&str> = record.addons.iter().filter(|a| a.friends).map(|a| a.title.as_str()).collect();
+    let shared: Vec<&str> = view.addons.iter().filter(|a| a.for_friends()).map(|a| a.title()).collect();
     let list = sorted(view.addons.to_vec(), order(), &text.read());
     let shown = open().and_then(|file| view.addons.iter().find(|a| a.file == file).cloned());
     // Un modpack los cambia todos a la vez; un mod solo se añade.
@@ -250,7 +251,9 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
             }
         }
         if pack.is_none() && !shared.is_empty() {
-            Notice { text: "Tus amigos también tienen que instalar {words::names(&shared, 4)}. Lo verán en su bonfire." }
+            Notice { text: "Para jugar también hay que instalar {words::names(&shared, 4)}. Tus amigos lo verán en su bonfire.",
+                if engine().has_kit(&id) { KitButton { whose: Whose::Own(id.clone()) } }
+            }
         }
         if let Some(pack) = pack.cloned() {
             Follow { view: view.clone(), pack }

@@ -212,6 +212,11 @@ pub struct Addon {
 }
 
 impl Addon {
+    /// Está en uso y quien entre también lo tiene que instalar.
+    pub fn for_friends(&self) -> bool {
+        self.enabled && self.record.as_ref().is_some_and(|r| r.friends)
+    }
+
     pub fn title(&self) -> &str {
         let told = self.record.as_ref().map(|r| r.title.as_str()).filter(|t| !t.is_empty());
         told.or(self.info.name.as_deref()).unwrap_or_else(|| self.file.trim_end_matches(".jar"))

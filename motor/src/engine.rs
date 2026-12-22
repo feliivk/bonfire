@@ -358,7 +358,8 @@ impl Engine {
     pub(crate) fn changed(&self, server: &Server) {
         if let Some(host) = &*server.host.lock().unwrap() {
             let state = server.state();
-            host.announce(|friend| serde_json::to_string(&News::of(&state, friend)).unwrap_or_default());
+            let kind = self.kind(&state.record).ok();
+            host.announce(|friend| serde_json::to_string(&News::of(kind, &state, friend)).unwrap_or_default());
         }
         self.touch();
     }

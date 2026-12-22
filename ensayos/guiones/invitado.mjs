@@ -1,8 +1,9 @@
 // El otro lado: el servidor de un amigo, y pegar un código que no sirve.
-import { writeFileSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { jugar, puerto, state } from '../pasos.mjs';
+import { anchos } from '../revisa.mjs';
 
 await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok) => {
   const amigo = order => writeFileSync(join(p.dir, 'amigo.txt'), order);
@@ -35,14 +36,28 @@ await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok
   const names = `document.querySelector('.notice .missing').getBoundingClientRect()`;
   ok(!(await p.js(`document.querySelector('.notice .missing li').checkVisibility()`)), 'la lista larga sale plegada');
   await p.shot('26-invitado-mods');
-  await p.click('Ver los 106 que te hacen falta');
+  await p.click('Ver los 105 que te hacen falta');
   await p.wait(200);
-  ok(await p.js(`${names}.height > 100 && ${names}.height <= 256 && document.querySelectorAll('.notice .missing li').length === 106`), 'al desplegarla caben y se recorren');
+  ok(await p.js(`${names}.height > 100 && ${names}.height <= 256 && document.querySelectorAll('.notice .missing li').length === 105`), 'al desplegarla caben y se recorren');
   await p.shot('27-invitado-mods-lista');
   await p.resize(414, 740);
   await p.wait(200);
   ok(await p.js(`document.documentElement.scrollWidth <= innerWidth`), 'y tampoco se sale con la ventana estrecha');
   await p.shot('28-invitado-mods-estrecho');
+  await p.resize(1180, 740);
+  // De una vez para su launcher: uno está en Modrinth y los demás hay que pedirlos.
+  await p.click('Preparar para mi launcher');
+  await p.text('Listo para tu launcher');
+  await p.wait(350);
+  await p.shot('29-paquete-amigo');
+  ok(await p.js(`document.querySelector('.dialog').innerText.includes('105 no están en Modrinth')`), 'cuenta los que faltan');
+  ok(readdirSync(join(p.dir, 'bonfire/paquetes')).join() === 'La isla de Marta.mrpack', 'el paquete queda en su carpeta');
+  await p.click('Ver cuáles');
+  await p.wait(200);
+  await p.shot('29b-paquete-faltan');
+  await anchos(p, ok)('paquete', [320, 414]);
+  await p.click('Cerrar');
+  await p.gone('Listo para tu launcher');
   await p.resize(1180, 740);
   amigo('quitar');
   await p.text('Ya no puedes entrar');

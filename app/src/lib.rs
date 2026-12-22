@@ -14,6 +14,7 @@ mod guest;
 mod home;
 mod import;
 mod instance;
+mod kit;
 mod packs;
 mod pick;
 mod pics;

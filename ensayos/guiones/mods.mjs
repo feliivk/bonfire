@@ -52,6 +52,13 @@ await run({}, async (p, ok) => {
   await p.until(`document.querySelectorAll('.mods tbody tr').length === 3`, 'la lista');
   await p.wait(300);
   await p.shot('65-instalados');
+  // Quien lo tiene también juega.
+  await p.click('Preparar para mi launcher');
+  await p.text('Listo para tu launcher');
+  await p.wait(350);
+  await p.shot('65b-paquete');
+  await p.key('Escape', 'Escape', 27);
+  await p.gone('Listo para tu launcher');
   const names = await p.js(rows);
   console.log('instalados:', names);
   ok(names === names.split(', ').sort((a, b) => a.localeCompare(b)).join(', '), 'van por nombre');

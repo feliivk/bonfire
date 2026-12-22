@@ -51,6 +51,11 @@ impl Dirs {
         self.root.join("perfiles")
     }
 
+    /// Los paquetes de mods para el launcher de quien juega.
+    pub fn kits(&self) -> PathBuf {
+        self.root.join("paquetes")
+    }
+
     /// Las preferencias del programa, que no son de ningún servidor.
     pub fn prefs(&self) -> PathBuf {
         self.root.join("ajustes.json")

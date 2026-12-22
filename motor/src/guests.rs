@@ -3,6 +3,8 @@
 use crate::art::Flame;
 use crate::engine::{Engine, address};
 use crate::files;
+use crate::kit::Kit;
+use crate::profile::Kind;
 use crate::providers::Provider;
 use crate::server::{Phase, Server, Side, State};
 use anyhow::{Context, Result, bail, ensure};
@@ -37,6 +39,9 @@ pub struct News {
     /// Lo que va por los puertos que siguen al del juego, en su orden.
     #[serde(default)]
     pub sides: Vec<Side>,
+    /// Con qué armar el mismo Minecraft en el PC del amigo.
+    #[serde(default)]
+    pub kit: Option<Kit>,
 }
 
 /// Algo del servidor que no es el juego y que también llega por el túnel.
@@ -95,7 +100,7 @@ impl News {
     /// Los mods que caben en un mensaje, incluso con nombres largos.
     const MODS: usize = 300;
 
-    pub(crate) fn of(state: &State, friend: &str) -> News {
+    pub(crate) fn of(kind: Option<&Kind>, state: &State, friend: &str) -> News {
         let record = &state.record;
         let news = News {
             name: record.name.clone(),
@@ -111,7 +116,7 @@ impl News {
             },
             players: state.players.iter().map(|p| p.name.clone()).collect(),
             can_start: record.friends.get(friend).is_some_and(|a| a.can_start),
-            mods: record.addons.iter().filter(|a| a.friends).map(|a| a.title.clone()).collect(),
+            mods: state.addons.iter().filter(|a| a.for_friends()).map(|a| a.title().to_string()).collect(),
             count: state.addons.iter().filter(|a| a.enabled).count(),
             sides: state.sides.iter().map(|(side, _)| side.clone()).collect(),
             pack: record.pack.as_ref().map(|p| PackNews {
@@ -120,6 +125,7 @@ impl News {
                 title: p.title.clone(),
                 version: p.version.clone(),
             }),
+            kit: kind.and_then(|k| Kit::of(k, state)),
         };
         news.tidy()
     }
@@ -142,6 +148,7 @@ impl News {
             cut(&mut pack.title, 60);
             cut(&mut pack.version, 40);
         }
+        self.kit = self.kit.map(Kit::tidy);
         self
     }
 }
@@ -253,7 +260,7 @@ impl Engine {
         files::save_json(&self.0.dirs.root.join("conexiones.json"), &records)
     }
 
-    fn guest(&self, id: u64) -> Result<Arc<Guest>> {
+    pub(crate) fn guest(&self, id: u64) -> Result<Arc<Guest>> {
         let guests = self.0.guests.lock().unwrap();
         guests.iter().find(|g| g.id() == id).cloned().context("Ese servidor ya no está en tu lista.")
     }

@@ -11,6 +11,7 @@ use motor::providers::{Project, Provider};
 use motor::text::Block;
 use motor::*;
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -29,6 +30,13 @@ fn photo(root: &Path) -> BTreeMap<String, Vec<u8>> {
             }
         }
     }
+    out
+}
+
+fn unpacked(archive: &Path, name: &str) -> Vec<u8> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(archive).unwrap()).unwrap();
+    let mut out = vec![];
+    zip.by_name(name).unwrap().read_to_end(&mut out).unwrap();
     out
 }
 
@@ -293,6 +301,47 @@ async fn hace_un_servidor_con_la_instancia_de_otro_launcher() {
 }
 
 /// Un servidor de hace tiempo con el modpack con el que se juega en este PC.
+#[tokio::test(flavor = "multi_thread")]
+async fn prepara_los_mods_para_el_launcher_de_un_amigo() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("paquete"), Folder::new("paquete-amigo"));
+    let disk = Folder::new("paquete-disco");
+    let files = origen::handmade(&disk.0);
+    // Uno que en el PC de quien juega no hace nada.
+    put(&files, "mods/lithium-1.0.jar", &addon("lithium", "1.0"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let found = engine.look("minecraft", &files).await.unwrap();
+    let id = installed(&engine, new("Zombis: ¿y ahora?", NewWay::Import(Box::new(found)))).await;
+    let code = engine.invite(&id, "Ana").await.unwrap();
+    let friend = open(&away.0, &origin).await.unwrap();
+    let guest = friend.join_at(&code, engine.host_addr(&id)).unwrap();
+    let told = until(&friend, "las noticias", |s| s.guests.first().is_some_and(|g| g.news.is_some())).await.guests.remove(0);
+
+    let kit = friend.guest_kit(guest).await.unwrap();
+    assert_eq!(kit.path, away.0.join("paquetes").join("Zombis ¿y ahora.mrpack"));
+    assert_eq!((kit.mods, kit.missing), (1, 2));
+    assert_eq!(kit.others, ["Hecho en casa", "Just Enough Items (JEI)"]);
+    // Se lee como cualquier otro modpack de Modrinth.
+    let read = friend.look("minecraft", &kit.path).await.unwrap();
+    assert_eq!((read.shape, read.name.as_str(), read.kind.as_str()), (Shape::Pack, "Zombis: ¿y ahora?", "forge"));
+    assert_eq!((read.version.as_str(), read.loader.as_deref(), read.mods), ("1.20.1", Some("47.4.0"), 1));
+    // Y ya trae el servidor puesto en Multijugador, cada uno con su dirección.
+    let list = unpacked(&kit.path, "overrides/servers.dat");
+    assert!(list.ends_with(&[told.address.unwrap().as_bytes(), &[0, 0]].concat()));
+    let own = engine.kit(&id).await.unwrap();
+    assert!(unpacked(&own.path, "overrides/servers.dat").ends_with(&[view(&engine, &id).address.as_bytes(), &[0, 0]].concat()));
+    let index: serde_json::Value = serde_json::from_slice(&unpacked(&own.path, "modrinth.index.json")).unwrap();
+    let (create, one) = (addon("create", "1.0"), &index["files"][0]);
+    assert_eq!((one["path"].as_str(), one["fileSize"].as_u64()), (Some("mods/create-1.0.jar"), Some(create.len() as u64)));
+    assert_eq!(one["hashes"]["sha1"].as_str().map(str::len), Some(40));
+
+    // A uno de plugins se entra con el Minecraft de siempre.
+    let plain = installed(&engine, basic("Isla")).await;
+    assert!(engine.has_kit(&id) && !engine.has_kit(&plain));
+    assert!(engine.kit(&plain).await.unwrap_err().to_string().contains("no lleva mods"));
+    friend.shutdown().await;
+    engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
     let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("al-dia"), Folder::new("al-dia-pc"));

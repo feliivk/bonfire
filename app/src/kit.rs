@@ -1,0 +1,86 @@
+//! Los mods de un servidor, listos para el launcher de quien juega.
+
+use crate::ui::{Dialog, Icon, Wait, go, icon, reveal};
+use crate::{engine, words};
+use dioxus::prelude::*;
+use motor::KitFile;
+
+/// De quién es el servidor.
+#[derive(Clone, PartialEq)]
+pub enum Whose {
+    Own(String),
+    Friend(u64),
+}
+
+#[component]
+pub fn KitButton(whose: Whose) -> Element {
+    let busy = use_signal(|| false);
+    let mut ready = use_signal(|| None::<KitFile>);
+    let own = matches!(whose, Whose::Own(_));
+    let make = move |_| {
+        let whose = whose.clone();
+        let work = async move {
+            match whose {
+                Whose::Own(id) => engine().kit(&id).await,
+                Whose::Friend(id) => engine().guest_kit(id).await,
+            }
+        };
+        go(busy, work, move |file| ready.set(Some(file)));
+    };
+    rsx! {
+        button { r#type: "button", class: "btn btn-s", aria_busy: busy(), onclick: make,
+            if busy() { "Preparando" Wait {} } else { Icon { svg: icon::PACKAGE } "Preparar para mi launcher" }
+        }
+        if let Some(file) = ready() {
+            Ready { file, own, onclose: move |()| ready.set(None) }
+        }
+    }
+}
+
+#[component]
+fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
+    let what = if file.mods == 1 { "un mod".to_string() } else { format!("{} mods", file.mods) };
+    // Puede que alguno solo haga falta en el servidor: aquí no se sabe.
+    let lacking = match (file.missing, own) {
+        (1, true) => "Uno no está en Modrinth. Si hace falta para jugar, cópialo de la carpeta de mods del servidor.".to_string(),
+        (n, true) => {
+            format!("{n} no están en Modrinth. Los que hagan falta para jugar, cópialos de la carpeta de mods del servidor.")
+        }
+        (1, false) => "Uno no está en Modrinth. Pregunta a quien lleva el servidor si te hace falta.".to_string(),
+        (n, false) => format!("{n} no están en Modrinth. Pregunta a quien lleva el servidor cuáles te hacen falta."),
+    };
+    let names = rsx! {
+        ul { class: "missing",
+            for (i, name) in file.others.iter().enumerate() {
+                li { key: "{i}", "{name}" }
+            }
+            if file.missing > file.others.len() { li { "y {file.missing - file.others.len()} más" } }
+        }
+    };
+    let path = file.path.clone();
+    rsx! {
+        Dialog { title: "Listo para tu launcher", onclose,
+            p { class: "muted", "«{words::file(&file.path)}» lleva {what} y el servidor ya puesto en Multijugador." }
+            ol { class: "steps",
+                li { "Abre tu launcher: Prism, MultiMC, ATLauncher o la app de Modrinth." }
+                li { "Importa el archivo. En algunos basta con arrastrarlo a la ventana." }
+                li { "Juega con la instancia nueva." }
+            }
+            if file.missing > 0 {
+                p { class: "muted", "{lacking}" }
+                if file.missing <= 6 {
+                    {names}
+                } else {
+                    details {
+                        summary { class: "link", "Ver cuáles" }
+                        {names}
+                    }
+                }
+            }
+            div { class: "row row-end",
+                button { r#type: "button", class: "btn btn-quiet", onclick: move |_| onclose.call(()), "Cerrar" }
+                button { r#type: "button", class: "btn btn-main", onclick: move |_| reveal(&path), Icon { svg: icon::FOLDER } "Ver el archivo" }
+            }
+        }
+    }
+}

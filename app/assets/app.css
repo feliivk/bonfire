@@ -51,7 +51,7 @@ h3 { font-size: var(--text-base); line-height: 1.4; overflow-wrap: anywhere; min
 
 .small, .help, .btn-s, .chip, .segments span, .days span, .rail-lists h2, .sections > span, .place-state, .unit,
 .option p, .notice p, .item p, .setting p, .steps, .facts, .events, .progress, .toast, .hit-about, .hit-facts, .hit-side,
-.mods th, .mods td, .news, .names { font-size: var(--text-sm); line-height: 1.5; }
+.mods th, .mods td, .news, .names, .missing { font-size: var(--text-sm); line-height: 1.5; }
 .mods strong { font-size: var(--text-base); }
 
 .mono, .code, .log, .dialog pre { font: var(--weight-text) var(--text-sm) / 1.6 var(--font-mono); }
@@ -61,6 +61,7 @@ h3 { font-size: var(--text-base); line-height: 1.4; overflow-wrap: anywhere; min
 
 .selectable { user-select: text; cursor: text; }
 .muted { color: var(--color-ink-2); }
+summary::marker { color: var(--color-muted); }
 .nums { font-variant-numeric: tabular-nums; }
 .lead { color: var(--color-ink-2); max-width: 56ch; }
 .notice p, .item p, .option p, .field .help { max-width: 68ch; }

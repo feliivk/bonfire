@@ -17,6 +17,7 @@ pub mod http;
 mod instances;
 pub mod jar;
 pub mod java;
+mod kit;
 mod launchers;
 pub mod loaders;
 pub mod log;
@@ -45,6 +46,7 @@ pub use detect::{Found, Shape};
 pub use downloads::{Arrival, Arrivals, Arrived};
 pub use engine::*;
 pub use guests::{GuestPhase, GuestView, HostState, News, PackNews, SideView};
+pub use kit::{Kit, KitFile};
 pub use mods::Results;
 pub use renew::{PackChange, PackFrom, UNDO_DAYS, pack_order};
 pub use server::{

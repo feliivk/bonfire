@@ -4,6 +4,7 @@ use crate::app::{Page, SNAP, open};
 use crate::camp::{Camp, Light};
 use crate::friends::Sides;
 use crate::instance::{Ask, ask};
+use crate::kit::{KitButton, Whose};
 use crate::ui::{CopyButton, Icon, Notice, Wait, check, go, icon, paste};
 use crate::{engine, words};
 use dioxus::prelude::*;
@@ -98,6 +99,7 @@ pub fn GuestPage(id: u64) -> Element {
     let steps = engine().game(&view.game).map(|g| g.join_steps.clone()).unwrap_or_default();
     let (mods, count) = news.as_ref().map(|n| (n.mods.clone(), n.count)).unwrap_or_default();
     let pack = news.as_ref().and_then(|n| n.pack.clone());
+    let kit = news.as_ref().is_some_and(|n| n.kit.is_some()).then_some(id);
     let turn_on = move |_| go(busy, async move { engine().ask_to_start(id).await }, |()| ());
     rsx! {
         Camp {
@@ -157,7 +159,7 @@ pub fn GuestPage(id: u64) -> Element {
                     }
                 }
             } else if !mods.is_empty() {
-                Needed { mods, count, version: view.version.clone() }
+                Needed { mods, count, version: view.version.clone(), kit }
             }
             if !ended {
                 div { class: "columns",
@@ -227,15 +229,18 @@ mod tests {
 /// Los mods que tiene que poner quien entra. Si son muchos, casi seguro que
 /// vienen de un modpack, y la lista se queda plegada.
 #[component]
-fn Needed(mods: Vec<String>, count: usize, version: String) -> Element {
+fn Needed(mods: Vec<String>, count: usize, version: String, kit: Option<u64>) -> Element {
     if mods.len() <= 8 {
         return rsx! {
-            Notice { title: "Antes de entrar, instala estos mods", text: "{mods.join(\", \")}. Tienen que ser para la versión {version}." }
+            Notice { title: "Antes de entrar, instala estos mods", text: "{mods.join(\", \")}. Tienen que ser para la versión {version}.",
+                if let Some(id) = kit { KitButton { whose: Whose::Friend(id) } }
+            }
         };
     }
     rsx! {
         Notice { title: "Antes de entrar, instala los mismos mods",
             text: "El servidor lleva {count.max(mods.len())}, para Minecraft {version}. Si son de un modpack, instala el modpack y ya los tendrás.",
+            if let Some(id) = kit { KitButton { whose: Whose::Friend(id) } }
             details {
                 summary { class: "link", "Ver los {mods.len()} que te hacen falta" }
                 ul { class: "missing",

@@ -219,7 +219,7 @@ impl Shelf {
             "loaders": [if item.kind == "plugin" { "paper" } else { "fabric" }],
             "files": [{
                 "url": format!("{}/mods/{name}", self.url), "filename": name, "primary": true, "size": raw.len(),
-                "hashes": { "sha512": hex(&Sha512::digest(&raw)) },
+                "hashes": { "sha1": hex(&Sha1::digest(&raw)), "sha512": hex(&Sha512::digest(&raw)) },
             }],
         })
     }
@@ -274,6 +274,14 @@ impl Shelf {
             ["v2", "projects"] => {
                 let ids: Vec<String> = serde_json::from_str(asked(query, "ids")).ok()?;
                 json!(ids.iter().filter_map(|id| Some(self.modrinth(modrinth(id)?, 0))).collect::<Vec<_>>())
+            }
+            ["v2", "versions"] => {
+                let ids: Vec<String> = serde_json::from_str(asked(query, "ids")).ok()?;
+                let one = |id: &String| {
+                    let (slug, version) = id.rsplit_once('-')?;
+                    Some(self.release(modrinth(slug)?, version))
+                };
+                json!(ids.iter().filter_map(one).collect::<Vec<_>>())
             }
             ["v2", "version", id] => {
                 let (slug, version) = id.rsplit_once('-')?;

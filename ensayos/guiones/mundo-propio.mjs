@@ -1,29 +1,51 @@
 // Seguir en un servidor un mundo que ya se tenía, y cerrar con él encendido.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { out, run } from '../mando.mjs';
-import { apagado, encender, jugar, mundo, puerto } from '../pasos.mjs';
+import { run } from '../mando.mjs';
+import { apagado, elegir, encender, jugar, mundo, puerto } from '../pasos.mjs';
 
-const home = join(out, 'mundo-propio-mundos'), saves = join(home, '.minecraft', 'saves'), day = 864e5;
-rmSync(home, { recursive: true, force: true });
-mundo(saves, 'casa', { name: 'La casa del lago', version: '26.2.1', played: Date.now() - day });
-mundo(saves, 'viejo', { name: 'Mundo de 2021', version: '1.17.1', played: Date.now() - 1500 * day });
-mundo(saves, 'nuevo', { name: 'Pruebas', version: '99.1', played: Date.now() - 30 * day });
+const day = 864e5;
 
-await run({ env: { APPDATA: home } }, async (p, ok) => {
+await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
+  const saves = join(p.dir, 'pc', 'saves'), apart = join(p.dir, 'aparte');
+  mundo(saves, 'casa', { name: 'La casa del lago', version: '26.2.1', played: Date.now() - day });
+  mundo(saves, 'viejo', { name: 'Mundo de 2021', version: '1.17.1', played: Date.now() - 1500 * day });
+  mundo(saves, 'nuevo', { name: 'Pruebas', version: '99.1', played: Date.now() - 30 * day });
+  mundo(apart, 'raro', { name: 'El de la memoria USB', version: '26.3', played: Date.now() - 9 * day });
+  const version = () => p.js(`document.querySelector('#version').value`);
   await p.resize(1180, 740);
   await p.click('Crear servidor');
   await p.text('Descarga de Minecraft');
-  await p.type('css:#nombre', 'La casa del lago');
   await p.click('Seguir uno que ya tengo');
   await p.text('Mundo de 2021');
+  await p.text('En Cursed Walking. Versión 1.20.1');
   await p.click('css:.summary input[type=checkbox]');
   await p.click('css:.summary .btn-main');
   await p.text('Elige qué mundo quieres usar');
   await p.shot('95-mundo-propio', { full: true });
   ok(await p.js(`[...document.querySelectorAll('.worlds input')].filter(i => i.disabled).length`) === 1, 'el de una versión más nueva no se puede elegir');
-  await p.click('css:.worlds .option');
+  ok(await version() === '26.4.1', 'sin mundo, la más nueva');
+  await p.click('El refugio');
+  await p.text('Es de la 1.20.1, y el servidor usará esa misma');
+  ok(await version() === '1.20.1', 'el servidor usa la versión del mundo');
+  ok(await p.js(`[...document.querySelectorAll('[name=plantilla]')].every(i => i.disabled && !i.checked)`), 'sus reglas mandan');
+  await p.click('Seguir con sus reglas');
+  ok(await p.js(`[...document.querySelectorAll('[name=plantilla]')].filter(i => !i.disabled && i.checked).length`) === 1, 'y se pueden cambiar por las de aquí');
+  await p.click('Seguir con sus reglas');
+  await p.choose('#version', '26.3');
+  await p.text('la copia se actualiza');
+  elegir(p, apart);
+  await p.click('Elegir otra carpeta');
+  await p.text('El de la memoria USB');
+  ok(await p.js(`document.querySelector('.worlds .option:has(:checked) strong').textContent`) === 'El de la memoria USB', 'el de otra carpeta queda elegido');
+  ok(await version() === '26.3', 'con otro mundo, otra versión');
+  ok(await p.js(`[...document.querySelectorAll('#version option')].filter(o => o.disabled).map(o => o.value).join()`) === '1.21.1,1.20.1', 'las de antes no lo abrirían');
+  await p.click('La casa del lago');
+  ok(await p.js(`document.querySelector('#nombre').value`) === 'La casa del lago', 'propone su nombre');
+  await p.text('Es de la 26.2.1');
+  ok(await version() === '26.3', 'si la suya no está, la siguiente');
+  await p.shot('95-mundo-elegido', { full: true });
   await p.click('css:.summary .btn-main');
   await apagado(p, 'instalado');
   const world = join(p.dir, 'bonfire', 'servidores', 'la-casa-del-lago', 'servidor', 'world');

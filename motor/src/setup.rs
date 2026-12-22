@@ -131,11 +131,30 @@ impl Engine {
         Ok(list)
     }
 
-    pub fn worlds(&self, game: &str) -> Vec<World> {
-        match self.game(game).map(|g| g.import) {
-            Ok(Some(Import::Minecraft)) => worlds::list(),
-            _ => vec![],
-        }
+    /// Los mundos que hay en este PC, del jugado hace menos al más antiguo: los
+    /// de quien juega solo, los de otros launchers y los de otros servidores.
+    pub async fn worlds(&self, game: &str) -> Vec<World> {
+        let Ok(Some(Import::Minecraft)) = self.game(game).map(|g| g.import) else { return vec![] };
+        let own = self.servers().into_iter().map(|s| (s.record(), s.files())).filter(|(r, _)| r.game == game);
+        let own: Vec<(String, PathBuf)> = own.map(|(r, files)| (r.name.clone(), files.join(&r.world))).collect();
+        let places = self.0.places.clone();
+        let search = move || {
+            let mut all: Vec<World> = places.saves.iter().flat_map(|dir| worlds::under(dir)).collect();
+            all.extend(launchers::worlds(&places.launchers));
+            let of_server = |(name, folder): (String, PathBuf)| {
+                Some(World { name, place: "Otro servidor".into(), ..worlds::read(&folder).ok()? })
+            };
+            all.extend(own.into_iter().filter_map(of_server));
+            all.sort_by_key(|w| std::cmp::Reverse(w.last_played));
+            all
+        };
+        tokio::task::spawn_blocking(search).await.unwrap_or_default()
+    }
+
+    /// El mundo que hay en una carpeta o en un mapa descargado.
+    pub async fn read_world(&self, path: &Path) -> Result<World> {
+        let path = path.to_path_buf();
+        tokio::task::spawn_blocking(move || worlds::open(&path)).await?
     }
 
     /// Averigua qué es una carpeta o un archivo, sin tocarlo.
@@ -282,11 +301,13 @@ impl Engine {
         let (from, to) = (from.to_path_buf(), server.files().join(&server.record().world));
         let progress = self.progress(server, "Copiando tu mundo");
         let copy = move || {
-            worlds::check_closed(&worlds::read(&from)?)?;
-            let skip = |p: &Path| p.ends_with("session.lock");
-            let total = files::weigh(&from, &skip);
+            let world = worlds::open(&from)?;
+            worlds::check_closed(&world)?;
+            let parts = worlds::parts(&world)?;
+            let total = parts.iter().map(|p| p.size()).sum();
             files::check_room(&to, total)?;
-            files::copy_dir(&from, &to, &skip, &adding(|done| progress(done, Some(total))))
+            let on = adding(|done| progress(done, Some(total)));
+            parts.iter().try_for_each(|part| part.copy(&to, &on))
         };
         tokio::task::spawn_blocking(copy).await?.context("No se pudo copiar tu mundo")
     }
@@ -526,19 +547,35 @@ fn scratch(
         game.setting(key).with_context(|| format!("No existe el ajuste «{key}»."))?.check(value)?;
     }
     let mut record = Record::new(String::new(), &game.id, kind, version);
-    record.settings = settings.clone();
-    if let Some(folder) = world {
-        let world = worlds::read(folder).context("No se pudo leer ese mundo")?;
+    if let Some(path) = world {
+        let world = worlds::open(path).context("No se pudo leer ese mundo")?;
         ensure!(
             world.fits(version),
             "«{}» es de la versión {}. Elige esa o una más nueva.",
             world.name,
             world.version.unwrap_or_default()
         );
-        worlds::check_closed(&world)?;
-        record.todo.push(Task::World(folder.to_path_buf()));
+        follow(game, &mut record, &world)?;
+        if world.folder.is_file() {
+            record.settings.extend(game.map_settings.clone());
+        }
     }
+    // Lo que se eligió en la ventana manda sobre lo que traía el mundo.
+    record.settings.extend(settings.clone());
     Ok(record)
+}
+
+/// Deja apuntado que hay que copiar ese mundo, y sigue con las reglas que tenía.
+fn follow(game: &Profile, record: &mut Record, world: &World) -> Result<()> {
+    worlds::check_closed(world)?;
+    let lines: Vec<(String, String)> = world.lines.clone().into_iter().collect();
+    record.settings.extend(game.adopt(&record.version, &lines).0);
+    // Las reglas cambiaron de nombre: valen los de la versión que lo guardó.
+    let version = world.version.as_ref().filter(|v| Version::parse(v).is_some()).unwrap_or(&record.version);
+    record.applied = game.adopt_rules(version, &world.rules);
+    record.settings.extend(record.applied.clone());
+    record.todo.push(Task::World(world.folder.clone()));
+    Ok(())
 }
 
 fn with_pack(game: &Profile, project: &Project, upload: &Upload) -> Record {
@@ -577,10 +614,7 @@ fn import(game: &Profile, found: &Found) -> Result<Record> {
         _ => Task::Archive(found.path.clone()),
     }];
     if let Some(world) = found.follow.as_ref().and_then(|folder| found.saves.iter().find(|w| w.folder == *folder)) {
-        worlds::check_closed(world)?;
-        record.applied = game.adopt_rules(&found.version, &world.rules);
-        record.settings.extend(record.applied.clone());
-        record.todo.push(Task::World(world.folder.clone()));
+        follow(game, &mut record, world)?;
     }
     Ok(record)
 }

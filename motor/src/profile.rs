@@ -25,6 +25,9 @@ pub struct Profile {
     pub terms: Option<Terms>,
     /// De dónde se pueden traer mundos que ya existen en el PC.
     pub import: Option<Import>,
+    /// Lo que se enciende de entrada con un mapa hecho por otra persona.
+    #[serde(default)]
+    pub map_settings: BTreeMap<String, Value>,
     pub launch: Launch,
     pub log: LogRules,
     pub properties: Option<Properties>,
@@ -270,6 +273,9 @@ pub struct Setting {
     /// Solo cuenta al crear el mundo; después no se puede cambiar.
     #[serde(default)]
     pub creation: bool,
+    /// Se pregunta también al crear un mundo, aunque se pueda cambiar después.
+    #[serde(default)]
+    pub asked: bool,
     pub targets: Vec<Target>,
 }
 
@@ -449,6 +455,9 @@ impl Profile {
             for (key, value) in &t.settings {
                 self.setting(key).with_context(|| format!("la plantilla «{}» usa «{key}»", t.id))?.check(value)?;
             }
+        }
+        for (key, value) in &self.map_settings {
+            self.setting(key).with_context(|| format!("los mapas usan «{key}»"))?.check(value)?;
         }
         for kind in &self.kinds {
             ensure!(Version::parse(&kind.oldest).is_some(), "«{}» no es una versión", kind.oldest);

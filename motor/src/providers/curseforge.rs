@@ -9,8 +9,9 @@ use crate::profile::CurseForge;
 
 const SITE: &str = "https://www.curseforge.com";
 
-/// La sección de los modpacks.
+/// La sección de los modpacks, y la de los mundos hechos por otros.
 pub(super) const PACKS: &str = "modpacks";
+pub(super) const MAPS: &str = "worlds";
 
 /// La página de algo por su número, que es lo que recuerdan los launchers.
 pub(super) fn page(project: &str) -> String {

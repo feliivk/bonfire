@@ -12,7 +12,7 @@ use crate::providers::Provider;
 use crate::server::{Advanced, PackInfo, Server, usual_world};
 use crate::setup::{Place, adding};
 use crate::tree::Tree;
-use crate::worlds;
+use crate::worlds::{self, World};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use serde::Deserialize;
@@ -455,6 +455,17 @@ fn each(home: &Path) -> Vec<PathBuf> {
     all.retain(|dir| dir.join(PRISM).is_file() || dir.join(CURSE).is_file());
     all.sort();
     all
+}
+
+/// Los mundos de cada instancia, con el nombre de la suya.
+pub(crate) fn worlds(homes: &[PathBuf]) -> Vec<World> {
+    let of = |dir: PathBuf| {
+        let told = std::fs::read_to_string(dir.join("instance.cfg")).ok().and_then(|text| ini(&text).remove("name"));
+        let place = told.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| pretty(&dir));
+        let saves = GAMES.iter().map(|game| dir.join(game)).chain([dir.clone()]).map(|game| game.join("saves"));
+        saves.flat_map(|s| worlds::under(&s)).map(|w| World { place: place.clone(), ..w }).collect::<Vec<_>>()
+    };
+    homes.iter().flat_map(|home| each(home)).flat_map(of).collect()
 }
 
 /// Lo que los launchers saben de cada mod que instalaron, por su huella SHA-1.

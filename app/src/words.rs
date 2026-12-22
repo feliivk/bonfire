@@ -239,12 +239,14 @@ pub fn when(at: NaiveDateTime, now: NaiveDateTime) -> String {
     format!("{}, {}", day(at, now), at.format("%H:%M"))
 }
 
-/// De cuándo es un mundo: «Versión 1.20.1, jugado ayer».
+/// De dónde y de cuándo es un mundo: «Versión 1.20.1, jugado ayer», o «En
+/// Cursed Walking. Versión 1.20.1, jugado ayer».
 pub fn world(world: &World) -> String {
+    let place = if world.place.is_empty() { String::new() } else { format!("En {}. ", world.place) };
     let made = world.version.as_ref().map_or("Versión desconocida".into(), |v| format!("Versión {v}"));
     let played = chrono::DateTime::from_timestamp_millis(world.last_played).filter(|_| world.last_played > 0);
     let played = played.map(|at| format!(", jugado {}", date(at.with_timezone(&chrono::Local).naive_local())));
-    format!("{made}{}", played.unwrap_or_default())
+    format!("{place}{made}{}", played.unwrap_or_default())
 }
 
 /// Cómo se llama un archivo, sin decir dónde está.

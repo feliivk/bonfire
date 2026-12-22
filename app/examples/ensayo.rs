@@ -21,7 +21,8 @@
 //! - `bluemap`: ese plugin ya salió para la 26.4, y el modpack sacó otra versión.
 //! - `navegador.txt`: la última página que se abriría en el navegador.
 //! - `pc`: donde se buscan servidores e instancias que ya se tuvieran.
-//! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack o un mod.
+//! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack, un mapa
+//!   o un mod.
 //! - `Descargas`: la carpeta que se mira.
 //! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `apagar-pc` o
 //!   `menu N`, esa opción del icono junto al reloj. Un clic en él no se puede
@@ -67,7 +68,12 @@ fn config(dir: &Path) -> Config {
 
 fn places() -> Places {
     let here = dir().join("pc");
-    Places { servers: vec![here.clone()], launchers: vec![here.join("instances")], downloads: Some(dir().join("Descargas")) }
+    Places {
+        servers: vec![here.clone()],
+        launchers: vec![here.join("instances")],
+        saves: Some(here.join("saves")),
+        downloads: Some(dir().join("Descargas")),
+    }
 }
 
 /// Lo que el navegador del usuario bajaría de una página.
@@ -76,6 +82,7 @@ fn arrive(name: &str) {
         "server-pack.zip" => origen::pc::server_pack("1.0"),
         "Cursed Walking v3.4 Server Pack.zip" => origen::pc::server_pack("2.0"),
         "modpack.zip" => origen::pc::client_pack(),
+        "La torre v2.zip" => origen::pc::map("La torre"),
         mod_ => {
             let (slug, version) = mod_.trim_end_matches(".jar").rsplit_once('-').unwrap();
             origen::addon(slug, version)

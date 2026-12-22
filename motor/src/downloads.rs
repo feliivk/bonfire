@@ -5,6 +5,7 @@ use crate::detect::{self, Found};
 use crate::engine::Engine;
 use crate::jar::{self, JarInfo};
 use crate::packs::OnlyList;
+use crate::worlds::{self, World};
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -34,6 +35,8 @@ pub enum Arrived {
     Server(Box<Found>),
     /// Un modpack de los de jugar: el nombre, y nada que instalar.
     OnlyList(String),
+    /// Un mapa: un mundo que hizo otra persona.
+    World(Box<World>),
     /// Un mod, y el archivo al que pondría al día si ya había otra versión.
     Addon(Arc<JarInfo>, Option<String>),
 }
@@ -92,13 +95,27 @@ impl Engine {
 
     /// Los servidores y modpacks que hay en Descargas.
     pub async fn arrivals(&self, game: &str) -> Arrivals {
+        self.unzipped(game, |what| !matches!(what, Arrived::World(_))).await
+    }
+
+    /// Los mapas que hay en Descargas.
+    pub async fn arrived_worlds(&self, game: &str) -> Arrivals {
+        self.unzipped(game, |what| matches!(what, Arrived::World(_))).await
+    }
+
+    /// Cada archivo se abre una vez y se sabe qué es, lo pida quien lo pida.
+    async fn unzipped(&self, game: &str, wanted: fn(&Arrived) -> bool) -> Arrivals {
         let Ok(game) = self.game(game).cloned() else { return Arrivals::default() };
         let homes = self.0.places.launchers.clone();
         let read = move |path: &Path| match detect::inspect(path, &game) {
             Ok(found) => Some(Arrived::Server(found.recognize(&homes).into())),
-            Err(e) => e.downcast_ref::<OnlyList>().map(|list| Arrived::OnlyList(list.0.clone())),
+            Err(e) => match e.downcast_ref::<OnlyList>() {
+                Some(list) => Some(Arrived::OnlyList(list.0.clone())),
+                None => Some(Arrived::World(worlds::open(path).ok()?.into())),
+            },
         };
         let mut out = self.arrived(&["zip", "mrpack"], Duration::MAX, read).await;
+        out.list.retain(|one| wanted(&one.what));
         out.list.truncate(SHOWN);
         out
     }

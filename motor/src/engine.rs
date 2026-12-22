@@ -12,7 +12,7 @@ use crate::prefs::Prefs;
 use crate::profile::{Facts, Kind, Profile, Source, builtin};
 use crate::server::{Access, Event, Job, Launched, Phase, Player, Record, Server, State, Usage, Who};
 use crate::sources::{Endpoints, Release, Sources};
-use crate::{detect, launchers, renew, shortcut};
+use crate::{detect, launchers, renew, shortcut, tune, worlds};
 use anyhow::{Context, Result, anyhow, ensure};
 use chrono::NaiveDateTime;
 use std::collections::{BTreeMap, HashMap};
@@ -50,6 +50,8 @@ pub struct Places {
     pub servers: Vec<PathBuf>,
     /// Donde otros launchers guardan sus instancias.
     pub launchers: Vec<PathBuf>,
+    /// Donde el launcher de siempre guarda los mundos.
+    pub saves: Option<PathBuf>,
     pub downloads: Option<PathBuf>,
 }
 
@@ -58,6 +60,7 @@ impl Places {
         Places {
             servers: std::env::home_dir().into_iter().chain(detect::drives()).collect(),
             launchers: launchers::homes(),
+            saves: worlds::saves(),
             downloads: shortcut::downloads(),
         }
     }
@@ -202,6 +205,9 @@ impl Engine {
                             "En «{}» quedó algo a medias. {e:#}. Se intenta otra vez al encenderlo.",
                             s.record().name
                         ));
+                    }
+                    if let Err(e) = tune::keep_lines(&s, game) {
+                        warnings.push(format!("No se pudieron leer los ajustes de «{}». {e:#}", s.record().name));
                     }
                     servers.insert(id, Arc::new(s));
                 }

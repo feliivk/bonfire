@@ -117,6 +117,7 @@ pub fn inspect(path: &Path, game: &Profile) -> Result<Found> {
     match (tree.folder(), &inside[..]) {
         (Some(root), [one]) => inspect(&root.join(one), game),
         (Some(_), [_, ..]) => bail!("Ahí hay más de un servidor. Elige la carpeta de uno: {}.", inside.join(", ")),
+        _ if worlds::open(path).is_ok() => bail!("Eso es un mundo, no un servidor. Elígelo en «De cero», en el apartado Mundo."),
         _ => bail!("Ahí no hay ningún servidor de {}. Elige la carpeta donde está server.properties.", game.name),
     }
 }
@@ -226,7 +227,7 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
     let lines = properties::read(&tree.text("server.properties").unwrap_or_default());
     let line_of = |key: &str| lines.iter().find(|(k, _)| k == key).map(|(_, v)| v.trim().to_string());
     let world = properties::world(&lines).unwrap_or_else(usual_world);
-    let level = tree.bytes(&format!("{world}/level.dat"), 64 << 20).and_then(|raw| worlds::parse(Path::new(&world), &raw).ok());
+    let level = worlds::from(Path::new(&world), &world, &|file| tree.bytes(&format!("{world}/{file}"), 64 << 20)).ok();
     let version = program.version.clone().or_else(|| level.as_ref()?.version.clone());
     let version = version.filter(|v| Version::parse(v).is_some()).unwrap_or_default();
 
@@ -251,7 +252,8 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
     });
 
     let (mut settings, own) = game.adopt(&version, &lines);
-    let applied = level.as_ref().map(|l| game.adopt_rules(&version, &l.rules)).unwrap_or_default();
+    // Las reglas cambiaron de nombre: valen los de la versión que lo guardó.
+    let applied = level.as_ref().map(|l| game.adopt_rules(l.version.as_ref().unwrap_or(&version), &l.rules)).unwrap_or_default();
     settings.extend(applied.clone());
     // Forge deja las opciones de Java en este archivo aunque no haya script.
     let options = script.as_ref().map(|s| s.jvm.clone()).unwrap_or_else(|| args_file(tree, "user_jvm_args.txt"));

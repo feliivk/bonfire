@@ -161,7 +161,7 @@ pub fn Downloads(draft: Draft, onpick: EventHandler<Found>, #[props(default)] qu
                                         }
                                     }
                                 },
-                                Arrived::Addon(..) => rsx! {},
+                                Arrived::World(..) | Arrived::Addon(..) => rsx! {},
                             }
                         }
                     }

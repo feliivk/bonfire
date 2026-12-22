@@ -194,35 +194,6 @@ pub fn slug(name: &str) -> String {
     if short.is_empty() { "servidor".into() } else { short }
 }
 
-/// Copia una carpeta entera. `on` recibe los bytes de cada archivo copiado.
-pub fn copy_dir(from: &Path, to: &Path, skip: &dyn Fn(&Path) -> bool, on: &dyn Fn(u64)) -> Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from).with_context(|| format!("No se pudo leer {}", from.display()))? {
-        let entry = entry?;
-        let (source, target) = (entry.path(), to.join(entry.file_name()));
-        if skip(&source) {
-            continue;
-        }
-        if entry.file_type()?.is_dir() {
-            copy_dir(&source, &target, skip, on)?;
-        } else {
-            on(std::fs::copy(&source, &target).with_context(|| format!("No se pudo copiar {}", source.display()))?);
-        }
-    }
-    Ok(())
-}
-
-/// Cuánto ocupa una carpeta, sin contar lo que se salta.
-pub fn weigh(dir: &Path, skip: &dyn Fn(&Path) -> bool) -> u64 {
-    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| !skip(&e.path()));
-    entries
-        .map(|e| match e.file_type() {
-            Ok(kind) if kind.is_dir() => weigh(&e.path(), skip),
-            _ => e.metadata().map_or(0, |m| m.len()),
-        })
-        .sum()
-}
-
 /// Una ruta que viene de fuera, si se queda dentro de la carpeta donde se va a
 /// poner. Vale para `mods/a.jar`; no para `../a`, `C:\a` ni `/a`.
 pub fn inside(relative: &str) -> Option<PathBuf> {

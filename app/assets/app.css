@@ -519,7 +519,7 @@ button.link { padding: 0; border: 0; background: transparent; }
 
 .field { display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; }
 .field .help { min-height: 1lh; color: var(--color-ink-2); }
-.field .help[data-error] { color: var(--color-error); }
+.help[data-error] { color: var(--color-error); }
 
 .input, .select {
   width: 100%;
@@ -886,8 +886,9 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .setting > .stack-s, .setting > .order { width: 20rem; }
 .chosen { color: var(--color-ink-2); }
 /* En la columna estrecha, el control va debajo de lo que explica. */
-.aside .setting:not([data-switch]) { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-md); }
-.aside .setting > .select { width: 12rem; }
+.aside .setting:not([data-switch]), .form .setting:not([data-switch]) { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-md); }
+.form .setting > .input { width: 100%; }
+.aside .setting > .select, .form .setting > .select { width: 12rem; }
 
 .code {
   display: block;
@@ -1006,6 +1007,8 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .welcome .stack { gap: var(--space-lg); }
 
 .worlds { max-height: 18rem; overflow: hidden auto; }
+/* Lo que se abre al elegir una opción, separado de la lista de opciones. */
+.options + .stack { margin-top: var(--space-md); }
 
 .join { display: flex; flex-direction: column; gap: var(--space-md); align-self: center; padding-top: var(--space-lg); text-align: center; }
 .page > .join { max-width: 32rem; }

@@ -218,14 +218,14 @@ pub fn Basics(draft: Draft) -> Element {
 
 /// Lo que casi nunca hace falta tocar.
 #[component]
-pub fn Extras(draft: Draft, heavy: bool, #[props(default)] more: String, children: Element) -> Element {
+pub fn Extras(draft: Draft, heavy: bool) -> Element {
     let mut memory = draft.memory;
     rsx! {
         details { class: "more",
             summary {
                 div {
                     strong { "Más opciones" }
-                    span { class: "small muted", "Grupo, memoria{more}" }
+                    span { class: "small muted", "Grupo y memoria" }
                 }
                 Icon { svg: icon::CHEVRON }
             }
@@ -236,7 +236,6 @@ pub fn Extras(draft: Draft, heavy: bool, #[props(default)] more: String, childre
                     Memory { value: draft.memory(heavy), total: motor::total_memory(), onchange: move |mb| memory.set(Some(mb)) }
                     p { class: "help", "Lo que puede gastar como máximo. Deja sitio para tu propio juego." }
                 }
-                {children}
             }
         }
     }

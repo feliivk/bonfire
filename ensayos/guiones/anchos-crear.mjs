@@ -19,6 +19,13 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.text('Descarga de Minecraft');
   await p.click('css:.more summary');
   await look('crear', [320, 768, 1680]);
+  await p.click('Seguir uno que ya tengo');
+  await p.click('El refugio');
+  await p.text('Seguir con sus reglas');
+  await look('crear-mundo', [320, 768, 1680]);
+  await p.click('Usar un mapa descargado');
+  await p.text('En Descargas no hay ninguno');
+  await look('crear-mapa', [320, 768]);
   await p.click('Modpack');
   await p.until(`document.querySelectorAll('.hit').length > 0`, 'modpacks');
   await look('modpacks', [320, 768]);

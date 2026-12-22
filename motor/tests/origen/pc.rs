@@ -10,8 +10,26 @@ use sha1::{Digest, Sha1};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Un mundo de un jugador, con el `level.dat` justo.
+/// Un mundo de un jugador, difícil y sin perder nada al morir.
 pub fn world(folder: &Path, name: &str, version: &str) {
+    put(folder, "level.dat", level(name, version, 0));
+    put(folder, "region/r.0.0.mca", [7; 3000]);
+}
+
+/// El mapa que hizo otra persona, como se descarga: en una carpeta y para
+/// jugarlo sin romper nada.
+pub fn map(name: &str) -> Vec<u8> {
+    let level = level(name, "1.20.1", 2);
+    packed(&[
+        ("LEEME.txt", b"Gracias por jugar"),
+        ("La torre/level.dat", &level),
+        ("La torre/region/r.0.0.mca", &[8; 2000]),
+        ("La torre/datapacks/reglas.zip", b"cosas"),
+    ])
+}
+
+/// El `level.dat` justo. `mode` es el modo de juego, por su número.
+fn level(name: &str, version: &str, mode: i32) -> Vec<u8> {
     let text = |t: &str| [&(t.len() as u16).to_be_bytes(), t.as_bytes()].concat();
     let tag = |id: u8, name: &str, body: &[u8]| [&[id][..], &text(name), body].concat();
     let rules = [tag(8, "keepInventory", &text("true")), vec![0]].concat();
@@ -20,14 +38,15 @@ pub fn world(folder: &Path, name: &str, version: &str) {
     let data = [
         tag(8, "LevelName", &text(name)),
         tag(4, "LastPlayed", &played),
+        tag(1, "Difficulty", &[3]),
+        tag(3, "GameType", &mode.to_be_bytes()),
         tag(10, "GameRules", &rules),
         tag(10, "Version", &number),
         vec![0],
     ];
     let mut out = GzEncoder::new(vec![], Compression::fast());
     out.write_all(&tag(10, "", &[tag(10, "Data", &data.concat()), vec![0]].concat())).unwrap();
-    put(folder, "level.dat", out.finish().unwrap());
-    put(folder, "region/r.0.0.mca", [7; 3000]);
+    out.finish().unwrap()
 }
 
 /// Un mod que solo dice cómo se llama, para un cargador.

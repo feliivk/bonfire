@@ -6,7 +6,7 @@ use crate::command::{self, line, split_memory, words};
 use crate::engine::{Engine, check_name};
 use crate::files;
 use crate::java;
-use crate::profile::{Property, Template, Value};
+use crate::profile::{Profile, Property, Template, Value};
 use crate::properties::WORLD;
 use crate::schedule::Schedule;
 use crate::server::{Phase, Record, Server};
@@ -22,6 +22,27 @@ pub struct Startup {
     pub jvm: String,
     pub start: String,
     pub args: String,
+}
+
+/// Un perfil más nuevo puede traer un ajuste para algo que hasta ahora solo
+/// estaba en el archivo. Mientras nadie lo elija en la ventana, vale lo que ya
+/// decía; si no, se perdería al encender.
+pub(crate) fn keep_lines(server: &Server, game: &Profile) -> Result<()> {
+    let record = server.record();
+    let Some(rules) = game.properties.as_ref().filter(|_| record.todo.is_empty()) else { return Ok(()) };
+    let raw = files::read(&server.files().join(&rules.file))?.unwrap_or_default();
+    let (mut told, mut own) = game.adopt(&record.version, &crate::properties::read(&String::from_utf8_lossy(&raw)));
+    let chosen = |key: &String| record.settings.contains_key(key);
+    told.retain(|key, value| !chosen(key) && game.setting(key).is_some_and(|s| s.default != *value));
+    own.retain(|key, _| game.owner_of(&record.version, key).is_some_and(|s| !chosen(&s.key)));
+    own.retain(|key, _| !record.advanced.properties.contains_key(key));
+    if told.is_empty() && own.is_empty() {
+        return Ok(());
+    }
+    server.edit(|r| {
+        r.settings.extend(told);
+        r.advanced.properties.extend(own);
+    })
 }
 
 impl Engine {

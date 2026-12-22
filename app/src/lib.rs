@@ -28,6 +28,7 @@ mod tray;
 mod ui;
 mod window;
 mod words;
+mod world;
 
 use motor::shortcut::Order;
 use motor::{AlreadyOpen, Config, Engine, files, update};

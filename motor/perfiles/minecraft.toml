@@ -9,6 +9,8 @@ name = "Minecraft"
 ports = ["tcp:25565"]
 import = "minecraft"
 icon = "server-icon.png"
+# Casi todos los mapas de aventura funcionan con ellos.
+map_settings = { bloques_comandos = true }
 join_steps = [
   "Abre Minecraft Java en la versión {version}.",
   "Entra en Multijugador y elige Añadir servidor.",
@@ -110,13 +112,6 @@ label = "Forzar el modo de juego"
 help = "Al entrar, cada jugador vuelve al modo elegido para el servidor."
 type = "toggle"
 default = false
-
-[[properties.known]]
-key = "generate-structures"
-label = "Generar aldeas y estructuras"
-help = "Solo cuenta en el terreno que todavía no se ha explorado."
-type = "toggle"
-default = true
 
 [[properties.known]]
 key = "spawn-animals"
@@ -306,15 +301,6 @@ type = "number"
 min = -1
 max = 600000
 default = 60000
-
-[[properties.known]]
-key = "max-world-size"
-label = "Tamaño máximo del mundo"
-help = "En bloques, desde el centro hasta el borde."
-type = "number"
-min = 1
-max = 29999984
-default = 29999984
 
 [[properties.known]]
 key = "entity-broadcast-range-percentage"
@@ -564,16 +550,6 @@ targets = [
 ]
 
 [[settings]]
-key = "una_vida"
-group = "partida"
-label = "Una sola vida"
-help = "Quien muere se queda como espectador. Solo se elige al crear el mundo."
-type = "toggle"
-default = false
-creation = true
-targets = [{ property = "hardcore" }]
-
-[[settings]]
 key = "pvp"
 group = "partida"
 label = "Daño entre jugadores"
@@ -651,7 +627,7 @@ targets = [{ property = "level-seed" }]
 key = "terreno"
 group = "mundo"
 label = "Terreno"
-help = "Solo se elige al crear el mundo."
+help = "Cómo es el suelo. Solo se elige al crear el mundo."
 type = "choice"
 options = [["minecraft:normal", "Normal"], ["minecraft:flat", "Plano"], ["minecraft:large_biomes", "Biomas grandes"], ["minecraft:amplified", "Amplificado"]]
 default = "minecraft:normal"
@@ -660,6 +636,39 @@ targets = [
   { until = "1.18.2", property = "level-type", values = { "minecraft:normal" = "default", "minecraft:flat" = "flat", "minecraft:large_biomes" = "largeBiomes", "minecraft:amplified" = "amplified" } },
   { from = "1.19", property = "level-type" },
 ]
+
+[[settings]]
+key = "estructuras"
+group = "mundo"
+label = "Aldeas y estructuras"
+help = "También templos, minas y fortalezas. Solo se elige al crear el mundo."
+type = "toggle"
+default = true
+creation = true
+targets = [{ property = "generate-structures" }]
+
+[[settings]]
+key = "una_vida"
+group = "mundo"
+label = "Una sola vida"
+help = "Quien muere se queda como espectador. Solo se elige al crear el mundo."
+type = "toggle"
+default = false
+creation = true
+targets = [{ property = "hardcore" }]
+
+# El borde está a esa distancia del centro. Ampliarlo no estropea nada: solo se
+# deja de poder ir más allá.
+[[settings]]
+key = "borde"
+group = "mundo"
+label = "Tamaño del mundo"
+help = "Bloques desde el centro hasta el borde. Se puede cambiar cuando quieras."
+type = "choice"
+options = [["29999984", "Sin límite"], ["1000", "1.000 bloques"], ["2500", "2.500 bloques"], ["5000", "5.000 bloques"], ["10000", "10.000 bloques"]]
+default = "29999984"
+asked = true
+targets = [{ property = "max-world-size" }]
 
 [[settings]]
 key = "monstruos"

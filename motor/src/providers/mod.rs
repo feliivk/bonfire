@@ -91,6 +91,11 @@ pub fn curseforge_packs(text: &str, sort: Sort) -> String {
     curseforge::search(&CurseForge { class: curseforge::PACKS.into(), loader: None }, None, text, sort)
 }
 
+/// La página de CurseForge con los mapas, empezando por los más conocidos.
+pub fn curseforge_maps() -> String {
+    curseforge::search(&CurseForge { class: curseforge::MAPS.into(), loader: None }, None, "", Sort::Popularity)
+}
+
 /// La página de CurseForge con lo que sirve para un servidor, si publican algo.
 pub fn curseforge_addons(rules: &Addons, version: &str, text: &str, sort: Sort) -> Option<String> {
     rules.curseforge.as_ref().map(|place| curseforge::search(place, Some(version), text, sort))

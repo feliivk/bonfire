@@ -2,13 +2,15 @@
 
 use crate::create::{Basics, Choice, Draft, Extras, Summary};
 use crate::settings::Rules;
-use crate::ui::{Icon, Wait, attempt, icon, tell};
-use crate::{engine, pick, words};
+use crate::ui::{Wait, attempt, tell};
+use crate::world::{Origin, use_start};
+use crate::{engine, words};
 use dioxus::prelude::*;
+use motor::NewWay;
 use motor::profile::Value;
-use motor::worlds::World;
-use motor::{NewWay, worlds};
+use motor::sources::Release;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 #[component]
 pub fn Scratch(draft: Draft) -> Element {
@@ -16,9 +18,9 @@ pub fn Scratch(draft: Draft) -> Element {
     let templates = use_hook(|| engine().templates(&game.id));
     let mut template = use_signal(|| templates[0].id.clone());
     let mut kind = use_signal(|| game.kinds[0].id.clone());
-    let mut picked = use_signal(|| None::<String>);
-    let mut own = use_signal(|| false);
-    let mut world = use_signal(|| None::<World>);
+    // La versión elegida a mano, y para qué mundo: con otro se vuelve a la suya.
+    let mut picked = use_signal(|| None::<(Option<PathBuf>, String)>);
+    let start = use_start();
     // Lo que se cambió a mano, por encima de la plantilla.
     let mut touched = use_signal(BTreeMap::<String, Value>::new);
 
@@ -27,12 +29,19 @@ pub fn Scratch(draft: Draft) -> Element {
         attempt(async move { engine().releases(&game.id, &kind).await })
     });
     let releases_now = use_memo(move || releases().flatten().unwrap_or_default());
-    // De entrada, la más nueva que ya sea estable.
+    let world = use_memo(move || start.world(&releases_now.read()));
     let version = use_memo(move || {
-        let all = releases_now.read();
-        picked()
-            .filter(|v| all.iter().any(|r| r.version == *v))
-            .or_else(|| all.iter().find(|r| !r.testing).or(all.first()).map(|r| r.version.clone()))
+        let (all, world) = (releases_now.read(), world());
+        let by_hand = picked().filter(|(of, _)| *of == world.as_ref().map(|w| w.folder.clone())).map(|(_, version)| version);
+        let fits: Vec<&Release> = all.iter().filter(|r| world.as_ref().is_none_or(|w| w.fits(&r.version))).collect();
+        let stable = |r: &&&Release| !r.testing;
+        // De entrada, la más nueva que ya sea estable. Para seguir un mundo, la
+        // más cercana a la suya: así no cambia nada al abrirlo.
+        let usual = match &world {
+            Some(w) if w.version.is_some() => fits.iter().rev().find(stable).or(fits.last()),
+            _ => fits.iter().find(stable).or(fits.first()),
+        };
+        fits.iter().find(|r| Some(&r.version) == by_hand.as_ref()).or(usual).map(|r| r.version.clone())
     });
     let sizes = use_resource(move || {
         let (kind, version) = (kind(), version());
@@ -45,7 +54,8 @@ pub fn Scratch(draft: Draft) -> Element {
     let mut settings = templates.iter().find(|t| t.id == template()).map(|t| t.settings.clone()).unwrap_or_default();
     settings.extend(touched());
     let now = version().unwrap_or_default();
-    let missing_world = draft.tried() && own() && world().is_none();
+    let missing_world = draft.tried() && !start.is_new() && world().is_none();
+    let keeps = world().is_some() && start.keeps();
     let chosen = game.kind(&kind()).ok();
     let kind_name = chosen.map_or("", |k| &k.name);
     // Los que llevan mods piden más memoria que los de plugins.
@@ -55,16 +65,17 @@ pub fn Scratch(draft: Draft) -> Element {
         let settings = settings.clone();
         move |e: FormEvent| {
             e.prevent_default();
-            draft.send(heavy, false, !own() || world().is_some(), || {
+            draft.send(heavy, false, start.is_new() || world().is_some(), || {
                 let Some(version) = version() else {
                     tell("Todavía no se sabe qué versiones hay. Revisa tu conexión y prueba otra vez.".into());
                     return None;
                 };
                 let mut settings = settings.clone();
-                if own() {
-                    settings.retain(|key, _| game.setting(key).is_some_and(|s| !s.creation));
+                // Lo de un mundo nuevo no le sirve a uno que ya está hecho.
+                if world().is_some() {
+                    settings.retain(|key, _| !keeps && game.setting(key).is_some_and(|s| !s.creation && !s.asked));
                 }
-                Some(NewWay::Scratch { kind: kind(), version, settings, world: world().filter(|_| own()).map(|w| w.folder) })
+                Some(NewWay::Scratch { kind: kind(), version, settings, world: world().map(|w| w.folder) })
             });
         }
     };
@@ -81,12 +92,19 @@ pub fn Scratch(draft: Draft) -> Element {
                                 group: "plantilla",
                                 title: t.name.clone(),
                                 about: t.summary.clone(),
-                                on: template() == t.id,
+                                on: !keeps && template() == t.id,
+                                locked: keeps,
                                 onpick: { let id = t.id.clone(); move |_| { template.set(id.clone()); touched.set(BTreeMap::new()); } },
                             }
                         }
                     }
-                    p { class: "small muted", "Es solo el punto de partida: cada regla se cambia después en Ajustes." }
+                    p { class: "small muted",
+                        if keeps {
+                            "Ese mundo sigue con sus propias reglas: puedes cambiarlas después en Ajustes."
+                        } else {
+                            "Es solo el punto de partida: cada regla se cambia después en Ajustes."
+                        }
+                    }
                 }
                 fieldset {
                     legend { "Tipo de servidor" }
@@ -109,12 +127,16 @@ pub fn Scratch(draft: Draft) -> Element {
                             class: "select",
                             aria_describedby: "version-ayuda",
                             disabled: releases_now.read().is_empty(),
-                            onchange: move |e| picked.set(Some(e.value())),
+                            onchange: move |e| picked.set(Some((world().map(|w| w.folder), e.value()))),
                             if releases_now.read().is_empty() {
                                 option { if releases().is_none() { "Buscando versiones" } else { "No se pudieron consultar" } }
                             }
                             for r in releases_now() {
-                                option { key: "{r.version}", value: "{r.version}", selected: r.version == now,
+                                option {
+                                    key: "{r.version}",
+                                    value: "{r.version}",
+                                    selected: r.version == now,
+                                    disabled: world().is_some_and(|w| !w.fits(&r.version)),
                                     "{r.version}"
                                     if r.testing { " (de prueba)" }
                                 }
@@ -123,34 +145,23 @@ pub fn Scratch(draft: Draft) -> Element {
                         p { id: "version-ayuda", class: "help", "Tus amigos tienen que usar la misma." }
                     }
                 }
-                if game.import.is_some() {
-                    fieldset {
-                        legend { "Mundo" }
-                        div { class: "options",
-                            Choice { group: "mundo", title: "Empezar uno nuevo", about: "", on: !own(), onpick: move |_| own.set(false) }
-                            Choice { group: "mundo", title: "Seguir uno que ya tengo", about: "Se copia: el original se queda como está.", on: own(), onpick: move |_| own.set(true) }
-                        }
-                        if own() {
-                            Worlds { game: game.id.clone(), version: now.clone(), chosen: world(), missing: missing_world, onpick: move |w| world.set(Some(w)) }
-                        }
-                    }
-                }
-                Extras { draft, heavy, more: if own() { "" } else { ", semilla y terreno" },
-                    if !own() {
-                        div {
-                            for rule in game.settings.iter().filter(|s| s.creation && s.target(&now).is_some()) {
-                                Rules {
-                                    key: "{rule.key}",
-                                    rule: rule.clone(),
-                                    value: game.value(rule, &settings).clone(),
-                                    onchange: { let key = rule.key.clone(); move |v| _ = touched.write().insert(key.clone(), v) },
-                                }
+                Origin { draft, start, releases: releases_now, version: now.clone(), missing: missing_world,
+                    div {
+                        for rule in game.settings.iter().filter(|s| (s.creation || s.asked) && s.target(&now).is_some()) {
+                            Rules {
+                                key: "{rule.key}",
+                                rule: rule.clone(),
+                                value: game.value(rule, &settings).clone(),
+                                onchange: { let key = rule.key.clone(); move |v| _ = touched.write().insert(key.clone(), v) },
                             }
                         }
                     }
                 }
+                Extras { draft, heavy }
             }
             Summary { draft, title: "{kind_name} {now}", heavy, action: "Crear servidor",
+                dt { "Mundo" }
+                dd { {world().map_or("Uno nuevo".into(), |w| w.name)} }
                 match sizes() {
                     Some(Some(list)) => rsx! {
                         for (what, size) in list {
@@ -161,60 +172,6 @@ pub fn Scratch(draft: Draft) -> Element {
                     Some(None) => rsx! { dt { "Descarga" } dd { "No se pudo consultar" } },
                     None => rsx! { dt { "Descarga" } dd { Wait {} } },
                 }
-            }
-        }
-    }
-}
-
-/// Los mundos de este PC, o cualquier otra carpeta.
-#[component]
-fn Worlds(game: String, version: String, chosen: Option<World>, missing: bool, onpick: EventHandler<World>) -> Element {
-    let mut list = use_signal(|| engine().worlds(&game));
-    let elsewhere = move |_| {
-        spawn(async move {
-            let Some(folder) = pick::folder("Elige la carpeta del mundo").await else { return };
-            match worlds::read(&folder) {
-                Ok(world) => {
-                    if !list.read().iter().any(|w| w.folder == world.folder) {
-                        list.write().insert(0, world.clone());
-                    }
-                    onpick.call(world);
-                }
-                Err(_) => tell(
-                    "En esa carpeta no hay un mundo de Minecraft: tiene que ser la que lleva dentro el archivo level.dat.".into(),
-                ),
-            }
-        });
-    };
-    let about = |w: &World| {
-        let about = words::world(w);
-        if w.fits(&version) { about } else { format!("{about}. Elige esa versión o una más nueva para usarlo") }
-    };
-    rsx! {
-        div { class: "stack",
-            if list.read().is_empty() {
-                p { class: "muted", "No encontré mundos de Minecraft en este PC. Si lo tienes en otro sitio, elige su carpeta." }
-            } else {
-                div { class: "options worlds",
-                    for w in list() {
-                        Choice {
-                            key: "{w.folder.display()}",
-                            group: "mundo-propio",
-                            title: w.name.clone(),
-                            about: about(&w),
-                            on: chosen.as_ref().is_some_and(|c| c.folder == w.folder),
-                            locked: !w.fits(&version),
-                            onpick: move |_| onpick.call(w.clone()),
-                        }
-                    }
-                }
-            }
-            div { class: "row",
-                button { r#type: "button", class: "btn btn-s", aria_invalid: missing, onclick: elsewhere,
-                    Icon { svg: icon::FOLDER }
-                    "Elegir otra carpeta"
-                }
-                p { class: "help small", "data-error": "", role: "alert", if missing { "Elige qué mundo quieres usar." } }
             }
         }
     }

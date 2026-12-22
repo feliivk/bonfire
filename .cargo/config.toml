@@ -1,0 +1,4 @@
+# Mete la biblioteca de C dentro del .exe: así arranca en cualquier Windows,
+# aunque no tenga instalado el paquete de Visual C++.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

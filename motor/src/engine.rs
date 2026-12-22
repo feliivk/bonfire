@@ -57,6 +57,8 @@ pub struct Places {
     /// Donde el launcher de siempre guarda los mundos.
     pub saves: Option<PathBuf>,
     pub downloads: Option<PathBuf>,
+    /// Donde quedan los accesos directos que se piden.
+    pub desktop: Option<PathBuf>,
     /// Lo que Windows abre al encender el PC.
     pub startup: Option<PathBuf>,
     /// Los programas instalados, para abrir el launcher.
@@ -75,6 +77,7 @@ impl Places {
             launchers: launchers::homes(),
             saves: worlds::saves(),
             downloads: shortcut::downloads(),
+            desktop: shortcut::desktop(),
             startup: shortcut::startup(),
             programs: Some(programs::programs),
             nearby: Nearby::Game,

@@ -2,7 +2,11 @@
 // puerto de depuración de WebView2 y hace capturas.
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, setPriority } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+
+// Quien use el PC mientras tanto va primero. Lo heredan los programas que se abran.
+setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
 
 /** La raíz del proyecto, y donde Cargo deja los programas. */
 export const root = resolve(import.meta.dirname, '..');
@@ -70,6 +74,7 @@ export async function open({ name = own, port = +(process.env.PUERTO ?? 9333), f
     ws = new WebSocket(next.webSocketDebuggerUrl);
     await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
     await listen();
+    await shut();
   };
 
   const js = async code => {
@@ -88,11 +93,39 @@ export async function open({ name = own, port = +(process.env.PUERTO ?? 9333), f
     while (Date.now() < end) { if (await js(code)) return; await wait(60); }
     throw new Error('no llegó: ' + what + '\n' + (await js(`[...document.querySelectorAll('main, dialog[open], .toast')].map(e => e.innerText).join('\\n---\\n').replace(/\\n+/g, ' | ')`)).slice(0, 700));
   };
+  // La ventana está fuera de la pantalla, pero los menús, las listas y los globos de
+  // ayuda salen siempre dentro, encima de lo que esté haciendo quien use el PC. Y los
+  // enlaces que no pasen por `ui::Link` le abrirían el navegador: son un error.
+  const shut = async () => {
+    await until('!!window.interpreter', 'la página');
+    await js(`(() => {
+      const stop = Event.prototype.stopImmediatePropagation, quiet = e => e.isTrusted && e.preventDefault();
+      Event.prototype.stopImmediatePropagation = function () { if (this.type === 'contextmenu') quiet(this); stop.call(this); };
+      addEventListener('contextmenu', quiet, true);
+      addEventListener('mousedown', e => e.target.closest('select') && quiet(e), true);
+      addEventListener('keydown', e => e.target.closest('select, [type=time]') && e.key !== 'Tab' && !/^[0-9]$/.test(e.key) && quiet(e), true);
+      const style = document.createElement('style');
+      style.textContent = '::-webkit-calendar-picker-indicator { pointer-events: none }';
+      document.head.append(style);
+      const tidy = () => {
+        for (const e of document.querySelectorAll('[title]:not([title=""])')) e.title = '';
+        for (const e of document.querySelectorAll('input[list]')) e.removeAttribute('list');
+      };
+      new MutationObserver(tidy).observe(document, { childList: true, subtree: true, attributeFilter: ['title', 'list'] });
+      tidy();
+      window.interpreter.handleClickNavigate = (e, at) => {
+        const link = at.closest('a');
+        if (link) { e.preventDefault(); console.error('enlace que no pasa por ui::Link: ' + link.href); }
+      };
+    })()`);
+  };
+  await shut();
   const text = (t, ms) => until(`document.body?.innerText.includes(${JSON.stringify(t)})`, `texto «${t}»`, ms);
   const gone = (t, ms) => until(`!document.body?.innerText.includes(${JSON.stringify(t)})`, `que se vaya «${t}»`, ms);
+  // Un enlace partido en dos renglones no está en el medio de su caja: el primero.
   const at = async q => {
     await until(`!!${find}(${JSON.stringify(q)})`, 'elemento ' + q);
-    return js(`(e => { e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })(${find}(${JSON.stringify(q)}))`);
+    return js(`(e => { e.scrollIntoView({ block: 'nearest' }); const r = e.getClientRects()[0]; return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })(${find}(${JSON.stringify(q)}))`);
   };
   const mouse = (type, p, extra = {}) => send('Input.dispatchMouseEvent', { type, ...p, ...extra });
   const hover = async q => mouse('mouseMoved', await at(q));
@@ -149,7 +182,7 @@ export async function open({ name = own, port = +(process.env.PUERTO ?? 9333), f
     if (!ended) { try { execFileSync('taskkill', ['/PID', String(app.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} }
     for (let i = 0; i < 40 && !ended; i++) await wait(50);
   };
-  return { dir, app, js, send, until, text, gone, click, right, hover, choose, type, key, resize, shot, crash, close, follow, errors, wait, log: () => log, ended: () => ended };
+  return { dir, app, js, send, until, text, gone, press, click, right, hover, choose, type, key, resize, shot, crash, close, follow, errors, wait, log: () => log, ended: () => ended };
 }
 
 /** Corre pasos, cuenta los que pasan y siempre cierra la ventana. */

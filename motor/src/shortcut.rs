@@ -60,11 +60,7 @@ impl Engine {
     /// Pone en el escritorio un acceso que enciende el servidor. `program` es
     /// este mismo programa. Devuelve dónde quedó.
     pub fn shortcut(&self, id: &str, program: &Path) -> Result<PathBuf> {
-        self.shortcut_in(id, program, &desktop().context("No se encontró tu escritorio.")?)
-    }
-
-    #[doc(hidden)]
-    pub fn shortcut_in(&self, id: &str, program: &Path, folder: &Path) -> Result<PathBuf> {
+        let folder = self.0.places.desktop.as_ref().context("No se encontró tu escritorio.")?;
         let server = self.server(id)?;
         let record = server.record();
         let picture = files::read(&server.picture()).ok().flatten();

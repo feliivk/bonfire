@@ -77,8 +77,8 @@ pub struct Rehearsal {
     pub started: fn(Engine),
     /// Lo que se elige cuando se pide una carpeta o un archivo.
     pub picks: fn() -> Option<PathBuf>,
-    /// Las páginas que se abrirían en el navegador.
-    pub browser: fn(&str),
+    /// Las páginas y carpetas que se abrirían.
+    pub opens: fn(&str),
     /// Con qué se vuelve a abrir al actualizarse.
     pub again: Vec<String>,
 }
@@ -164,7 +164,7 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     }
     if let Some(rehearsal) = &rehearsal {
         let _ = pick::ANSWER.set(rehearsal.picks);
-        let _ = ui::BROWSER.set(rehearsal.browser);
+        let _ = ui::OPENS.set(rehearsal.opens);
         let _ = window::AGAIN.set(rehearsal.again.clone());
         (rehearsal.started)(engine().clone());
     }

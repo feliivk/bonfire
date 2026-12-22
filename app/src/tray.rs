@@ -43,6 +43,9 @@ fn put() -> Result<DioxusTray> {
         .with_icon(icon_from_memory(window::ICON)?)
         .with_tooltip(told())
         .build()?;
+    if window::aside() {
+        icon.set_visible(false)?;
+    }
     Ok(icon)
 }
 

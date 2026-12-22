@@ -748,20 +748,21 @@ async fn se_actualiza_desde_internet() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn el_acceso_directo_enciende_ese_servidor() {
-    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("atajo"));
-    let engine = open(&home.0, &origin).await.unwrap();
+    let (origin, home, desk) = (Origin::start(0, Duration::ZERO).await, Folder::new("atajo"), Folder::new("escritorio"));
+    std::fs::create_dir_all(&desk.0).unwrap();
+    let places = Places { desktop: Some(desk.0.clone()), ..Places::default() };
+    let engine = open_at(&home.0, &origin, places).await.unwrap();
     let id = installed(&engine, basic("¿Quién juega?")).await;
     if cfg!(windows) {
-        let link = engine.shortcut_in(&id, &origen::fake_server(), &home.0).unwrap();
-        assert_eq!(link.file_name().unwrap().to_string_lossy(), "¿Quién juega.lnk");
+        let link = engine.shortcut(&id, &origen::fake_server()).unwrap();
+        assert_eq!(link, desk.0.join("¿Quién juega.lnk"));
         // Si el nombre ya es de otro, ese no se pisa; el propio se renueva.
-        let other = home.0.join("otros");
-        put(&other, "¿Quién juega.lnk", "de otro programa");
+        put(&desk.0, "¿Quién juega.lnk", "de otro programa");
         for _ in 0..2 {
-            let link = engine.shortcut_in(&id, &origen::fake_server(), &other).unwrap();
+            let link = engine.shortcut(&id, &origen::fake_server()).unwrap();
             assert_eq!(link.file_name().unwrap().to_string_lossy(), "¿Quién juega (2).lnk");
         }
-        assert_eq!(text(other.join("¿Quién juega.lnk")), "de otro programa");
+        assert_eq!(text(desk.0.join("¿Quién juega.lnk")), "de otro programa");
         assert!(home.0.join("servidores").join(&id).join("icono.ico").exists());
     }
 }

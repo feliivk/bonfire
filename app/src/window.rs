@@ -65,7 +65,8 @@ pub static ENDING: Notify = Notify::const_new();
 static LEAVING: AtomicBool = AtomicBool::new(false);
 /// Se abrió con el PC, y empieza junto al reloj.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
-/// Es un ensayo: queda fuera de la pantalla y no le quita el foco a nadie.
+/// Es un ensayo: queda fuera de la pantalla, no le quita el foco a nadie y no pone
+/// nada en la barra de tareas ni junto al reloj.
 static ASIDE: AtomicBool = AtomicBool::new(false);
 
 /// Espera a que alguien pulse la X, y a que la página conteste: esto sigue
@@ -187,6 +188,9 @@ fn head() -> String {
 const BROWSER_ARGS: &str = "--lang=es --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --enable-features=OverlayScrollbar,FluentOverlayScrollbar,FluentScrollbar";
 
+/// Donde no llega ningún monitor.
+const NOWHERE: PhysicalPosition<i32> = PhysicalPosition::new(-20_000, 0);
+
 /// Con todo al 100 %. Más estrecha no caben los botones.
 const NARROWEST: f64 = 400.0;
 
@@ -203,12 +207,12 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
         // Dioxus la deja siempre encima mientras se desarrolla.
         .with_always_on_top(false);
     if aside() {
-        window = window.with_position(PhysicalPosition::new(-6000, 0)).with_focused(false);
+        window = window.with_position(NOWHERE).with_focused(false).with_focusable(false);
     }
     #[cfg(windows)]
     {
         use dioxus::desktop::tao::platform::windows::WindowBuilderExtWindows;
-        window = window.with_window_classname(CLASS);
+        window = window.with_window_classname(CLASS).with_skip_taskbar(aside());
     }
     let config = Config::new()
         .with_window(window)
@@ -224,7 +228,10 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
         .with_tray_icon_show_window_on_click(false)
         .with_windows_browser_args(format!("{BROWSER_ARGS} {}", rehearsal.unwrap_or_default()))
         .with_on_window(move |window, _| {
-            if !aside() {
+            if aside() {
+                // Al crearla no se hace caso de un sitio sin monitor, y saldría a la vista.
+                window.set_outer_position(NOWHERE);
+            } else {
                 fit(&window);
             }
             #[cfg(windows)]
@@ -389,7 +396,8 @@ mod native {
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowExW, IsIconic, IsWindowVisible, PostMessageW, SC_KEYMENU, SC_MINIMIZE, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOW,
-        SendMessageTimeoutW, SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_COPYDATA, WM_QUERYENDSESSION, WM_SYSCOMMAND,
+        SW_SHOWNOACTIVATE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_COPYDATA,
+        WM_QUERYENDSESSION, WM_SYSCOMMAND,
     };
 
     /// Distingue nuestros mensajes de los de otros programas.
@@ -432,11 +440,15 @@ mod native {
     /// La saca de la barra de tareas. No se le pide a tao, que no se entera de todas
     /// las formas de minimizarla.
     pub fn restore(window: &Window) {
-        let hwnd = window.hwnd() as HWND;
-        // SAFETY: `hwnd` es de esta ventana, que sigue abierta.
+        unfold(window.hwnd() as HWND);
+    }
+
+    /// Solo si está minimizada: si no, dejaría de estar maximizada.
+    fn unfold(hwnd: HWND) {
+        // SAFETY: con una ventana que ya no exista, Windows no hace nada.
         unsafe {
             if IsIconic(hwnd) != 0 {
-                ShowWindow(hwnd, SW_RESTORE);
+                ShowWindow(hwnd, if aside() { SW_SHOWNOACTIVATE } else { SW_RESTORE });
             }
         }
     }
@@ -548,10 +560,7 @@ mod native {
                     if IsWindowVisible(hwnd) == 0 {
                         ShowWindow(hwnd, SW_SHOW);
                     }
-                    // Solo si está minimizada: si no, dejaría de estar maximizada.
-                    if IsIconic(hwnd) != 0 {
-                        ShowWindow(hwnd, SW_RESTORE);
-                    }
+                    unfold(hwnd);
                     if !aside() {
                         SetForegroundWindow(hwnd);
                     }

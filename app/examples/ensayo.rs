@@ -20,13 +20,14 @@
 //! - `rotos`: mientras exista, las descargas llegan dañadas.
 //! - `caidos`: mientras exista, los sitios contestan con un error.
 //! - `bluemap`: ese plugin ya salió para la 26.4, y el modpack sacó otra versión.
-//! - `navegador.txt`: la última página que se abriría en el navegador.
+//! - `navegador.txt`: la última página o carpeta que se abriría.
 //! - `pc`: donde se buscan servidores e instancias que ya se tuvieran. También
 //!   está ahí el launcher de mentira, que apunta en `abierto.txt` qué le piden.
 //! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack, un mapa
 //!   o un mod.
 //! - `Descargas`: la carpeta que se mira.
 //! - `Inicio`: lo que Windows abriría al encender el PC.
+//! - `Escritorio`: donde quedan los accesos directos.
 //! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `minimizar`,
 //!   `restaurar`, `donde`, que contesta dónde está, igual que al minimizarla,
 //!   `apagar-pc`, `alt`, que es soltar esa tecla, o `menu N`, esa opción del icono
@@ -80,6 +81,7 @@ fn places() -> Places {
         launchers: vec![here.join("instances")],
         saves: Some(here.join("saves")),
         downloads: Some(dir().join("Descargas")),
+        desktop: Some(dir().join("Escritorio")),
         startup: Some(dir().join("Inicio")),
         programs: Some(programs),
         // Un ensayo no sale en el Minecraft de quien esté jugando.
@@ -156,7 +158,7 @@ fn windows_does(what: &str) {
                 std::fs::write(dir().join("ventana-dijo.txt"), place).unwrap();
                 return;
             }
-            _ if what == "restaurar" => ShowWindow(window, SW_RESTORE) as isize,
+            _ if what == "restaurar" => ShowWindow(window, SW_SHOWNOACTIVATE) as isize,
             _ if what == "apagar-pc" => SendMessageW(window, WM_QUERYENDSESSION, 0, 0),
             // Lo que manda el navegador, que se queda esperando la respuesta.
             _ if what == "alt" => {
@@ -207,7 +209,9 @@ fn main() {
         })
     });
     let _ = ENDPOINTS.set(told.recv().unwrap());
-    std::fs::create_dir_all(dir().join("Inicio")).unwrap();
+    for folder in ["Inicio", "Escritorio"] {
+        std::fs::create_dir_all(dir().join(folder)).unwrap();
+    }
     if number("ENSAYO_PC").is_some() {
         let files = origen::handmade(&dir().join("pc/Servidores"));
         // Que solo escuche en este PC: si no, Windows pide permiso.
@@ -231,7 +235,7 @@ fn main() {
                 }
             },
             picks: picked,
-            browser: |page| std::fs::write(dir().join("navegador.txt"), page).unwrap(),
+            opens: |what| std::fs::write(dir().join("navegador.txt"), what).unwrap(),
             again: vec![std::env::args().nth(1).unwrap()],
         }),
     )

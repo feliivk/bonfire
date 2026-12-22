@@ -147,8 +147,16 @@ pub fn js(script: &str) {
     document::eval(script);
 }
 
+/// En los ensayos no se abre nada en el PC de nadie: se le cuenta a esto. Tampoco
+/// se toca su portapapeles.
+pub static OPENS: OnceLock<fn(&str)> = OnceLock::new();
+static COPIED: Mutex<String> = Mutex::new(String::new());
+
 /// Abre una carpeta, o señala un archivo dentro de la suya.
 pub fn reveal(path: &std::path::Path) {
+    if let Some(told) = OPENS.get() {
+        return told(&path.display().to_string());
+    }
     let mut command = if cfg!(windows) {
         let mut c = std::process::Command::new(motor::programs::explorer());
         if path.is_file() {
@@ -167,9 +175,6 @@ pub fn reveal(path: &std::path::Path) {
     }
 }
 
-/// En los ensayos no se abre el navegador de nadie: se le cuenta a esto.
-pub static BROWSER: OnceLock<fn(&str)> = OnceLock::new();
-
 /// Abre una página en el navegador del usuario.
 pub fn browse(page: &str) {
     let open = |page: &str| {
@@ -177,7 +182,7 @@ pub fn browse(page: &str) {
             tell("No se pudo abrir tu navegador.".into());
         }
     };
-    BROWSER.get().map_or_else(|| open(page), |told| told(page));
+    OPENS.get().map_or_else(|| open(page), |told| told(page));
 }
 
 /// Usa el portapapeles. En Linux lo copiado desaparece con quien lo copió, así
@@ -198,11 +203,18 @@ fn clipboard<T>(work: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard:
 const BUSY: &str = "Otro programa está usando el portapapeles. Prueba otra vez.";
 
 fn copy(text: &str) -> bool {
+    if OPENS.get().is_some() {
+        *COPIED.lock().unwrap() = text.into();
+        return true;
+    }
     clipboard(|c| c.set_text(text)).map_err(|_| tell(BUSY.into())).is_ok()
 }
 
 /// Lo que se copió fuera, si es texto.
 pub fn paste() -> Option<String> {
+    if OPENS.get().is_some() {
+        return Some(COPIED.lock().unwrap().clone());
+    }
     match clipboard(|c| c.get_text()) {
         Ok(text) => Some(text),
         Err(arboard::Error::ContentNotAvailable) => {

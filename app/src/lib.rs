@@ -124,6 +124,7 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Si lo abrió la versión anterior para que la releve, que termine de cerrarse.
     let before = args.iter().skip_while(|a| *a != window::AFTER).nth(1);
+    let updated = before.is_some();
     if let Some(pid) = before.and_then(|pid| pid.parse().ok()) {
         update::wait_for(pid, Duration::from_secs(30));
     }
@@ -153,7 +154,9 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
         }
         Err(e) => {
             let old = update::aside(program());
-            let back = if old.is_file() {
+            // Solo si se acaba de actualizar: en Descargas, un archivo con ese nombre
+            // puede haberlo dejado cualquier página.
+            let back = if updated && old.is_file() {
                 format!("\n\nLa versión de antes sigue en {}. Quítale el .viejo del nombre para volver a ella.", old.display())
             } else {
                 String::new()

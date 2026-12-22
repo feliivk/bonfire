@@ -31,7 +31,7 @@ try {
 }
 
 const play = (name, i) => new Promise(done => {
-  const env = { ...process.env, PUERTO: String(9341 + i) };
+  const env = { ...process.env, PUERTO: String(9341 + i), ENSAYO_PUERTOS: String(30000 + 50 * i) };
   const it = spawn(process.execPath, [join(guiones, name + '.mjs')], { cwd: root, env });
   let text = '';
   for (const pipe of [it.stdout, it.stderr]) pipe.on('data', d => text += d);

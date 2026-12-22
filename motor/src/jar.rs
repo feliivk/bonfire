@@ -348,11 +348,15 @@ pub fn picture_of(path: &Path, icon: &str) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
 
     fn jar(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("bonfire-{name}-{}.jar", std::process::id()));
+        // Hay pruebas a la vez que usan el mismo nombre.
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("bonfire-{name}-{}-{made}.jar", std::process::id()));
         let mut zip = ZipWriter::new(File::create(&path).unwrap());
         let date = zip::DateTime::from_date_and_time(2025, 11, 3, 10, 20, 30).unwrap();
         for (file, body) in files {

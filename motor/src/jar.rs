@@ -21,6 +21,8 @@ pub struct JarInfo {
     /// Cuándo se compiló, si el archivo lo dice.
     pub built: Option<NaiveDateTime>,
     pub client_only: bool,
+    /// Quien no lo tiene puede jugar igual, según dice él mismo.
+    pub one_sided: bool,
     /// Los cargadores para los que trae ficha. Vacío si no trae ninguna.
     pub loaders: Vec<&'static str>,
     /// Cómo se llama para los demás mods. Un archivo puede traer varios.
@@ -35,6 +37,8 @@ pub struct JarInfo {
 const LIMIT: u64 = 4 << 20;
 /// Ni los mods que otro lleva dentro pesan más que esto.
 const CARRIED: u64 = 64 << 20;
+/// Entre todos los de dentro, cuántos se abren y cuánto pueden pesar.
+const ROOM: (usize, u64) = (300, 512 << 20);
 
 type Reader = fn(&str) -> Option<JarInfo>;
 
@@ -80,6 +84,13 @@ fn open(path: &Path) -> Result<Zip<BufReader<File>>> {
     Ok(ZipArchive::new(BufReader::new(File::open(path)?))?)
 }
 
+/// Si es un programa de Java entero. El índice va al final: uno cortado no se
+/// abre.
+pub fn is_program(path: &Path) -> bool {
+    let manifest = open(path).ok().and_then(|mut zip| text(&mut zip, "META-INF/MANIFEST.MF"));
+    manifest.is_some_and(|m| m.contains("Main-Class:"))
+}
+
 /// Lo que dicen sus fichas.
 fn cards<R: Read + Seek>(zip: &mut Zip<R>) -> Option<JarInfo> {
     let mut out: Option<JarInfo> = None;
@@ -102,20 +113,25 @@ fn cards<R: Read + Seek>(zip: &mut Zip<R>) -> Option<JarInfo> {
 }
 
 /// Los mods que hay en los archivos de dentro, y en los de dentro de esos.
-fn carried<R: Read + Seek>(zip: &mut Zip<R>, deep: u8) -> Vec<String> {
+fn carried<R: Read + Seek>(zip: &mut Zip<R>, deep: u8, room: &mut (usize, u64)) -> Vec<String> {
     let names = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned()));
     let names: Vec<String> = names.filter(|n| n.ends_with(".jar")).collect();
     let mut out = vec![];
     for name in names {
         let mut raw = vec![];
         let Ok(file) = zip.by_name(&name) else { continue };
-        if file.take(CARRIED).read_to_end(&mut raw).is_err() {
+        if room.0 == 0 || room.1 == 0 {
+            break;
+        }
+        let whole = file.take(CARRIED.min(room.1)).read_to_end(&mut raw);
+        *room = (room.0 - 1, room.1.saturating_sub(raw.len() as u64));
+        if whole.is_err() {
             continue;
         }
         let Ok(mut inner) = ZipArchive::new(Cursor::new(raw)) else { continue };
         out.extend(cards(&mut inner).map(|c| c.ids).unwrap_or_default());
         if deep > 0 {
-            out.extend(carried(&mut inner, deep - 1));
+            out.extend(carried(&mut inner, deep - 1, room));
         }
     }
     out.sort();
@@ -128,6 +144,14 @@ impl JarInfo {
     /// no dice se da por bueno.
     pub fn fits(&self, loaders: &[String]) -> bool {
         self.loaders.is_empty() || self.loaders.iter().any(|l| loaders.iter().any(|o| o == l))
+    }
+
+    /// Por lo que dice de sí mismo, si quien juega también lo tiene que llevar.
+    /// Lo que además vale como plugin suele hacer su trabajo en el servidor.
+    pub fn for_players(&self) -> bool {
+        const MODS: [&str; 4] = ["forge", "neoforge", "fabric", "quilt"];
+        let modded = !self.loaders.is_empty() && self.loaders.iter().all(|l| MODS.contains(l));
+        modded && !self.client_only && !self.one_sided
     }
 
     /// Si es otra versión de ese mismo mod.
@@ -148,7 +172,7 @@ impl JarInfo {
 pub fn read(path: &Path) -> Result<JarInfo> {
     let mut zip = open(path).with_context(|| format!("No se pudo leer {}", path.display()))?;
     let mut info = cards(&mut zip).unwrap_or_default();
-    info.carried = carried(&mut zip, 1);
+    info.carried = carried(&mut zip, 1, &mut ROOM.clone());
     // Lo que falte puede estar en el manifiesto. La versión, además, se puede
     // dejar para rellenar al compilar, y entonces la buena es la de ahí.
     let unfilled = info.version.as_ref().is_none_or(|v| v.contains("${") || v.is_empty());
@@ -232,6 +256,8 @@ fn toml_card(text: &str, required: fn(&toml::Value) -> bool) -> Option<JarInfo> 
         author: authors,
         icon: string("logoFile"),
         client_only: data.get("clientSideOnly").and_then(|v| v.as_bool()).unwrap_or(false),
+        // Así dice que no pasa nada si el otro lado no lo tiene.
+        one_sided: string("displayTest").is_some_and(|t| ["IGNORE_SERVER_VERSION", "IGNORE_ALL_VERSION"].contains(&t.as_str())),
         ids,
         needs,
         ..JarInfo::default()
@@ -270,6 +296,7 @@ fn fabric(text: &str) -> Option<JarInfo> {
         author: people(&data["authors"]),
         icon: picture(&data["icon"]),
         client_only: data["environment"] == "client",
+        one_sided: data["environment"] == "server",
         ids: [&data["id"]].into_iter().chain(data["provides"].as_array().into_iter().flatten()).filter_map(word).collect(),
         needs: data["depends"].as_object().into_iter().flatten().map(|(id, _)| ("", id.clone())).collect(),
         ..JarInfo::default()
@@ -290,6 +317,7 @@ fn quilt(text: &str) -> Option<JarInfo> {
         author: about["contributors"].as_object().map(|c| c.keys().cloned().collect::<Vec<_>>().join(", ")).unwrap_or_default(),
         icon: picture(&about["icon"]),
         client_only: data["minecraft"]["environment"] == "client",
+        one_sided: data["minecraft"]["environment"] == "dedicated_server",
         ids: word(&loader["id"]).into_iter().collect(),
         ..JarInfo::default()
     })
@@ -447,6 +475,22 @@ mod tests {
         )]);
         assert_eq!((found.name.as_deref(), found.summary.as_str()), (Some("Zoomify"), "Acerca la vista"));
         assert_eq!((found.author.as_str(), found.icon, found.client_only), ("isXander, Otra", None, true));
+    }
+
+    #[test]
+    fn sabe_si_quien_juega_tambien_lo_necesita() {
+        let forge = |more: &str| info(&[("META-INF/mods.toml", &format!("[[mods]]\nmodId=\"a\"\n{more}"))]);
+        let fabric =
+            |side: &str| info(&[("fabric.mod.json", &format!("{{\"id\":\"a\",\"version\":\"1\",\"environment\":\"{side}\"}}"))]);
+        assert!(forge("").for_players() && forge("displayTest=\"MATCH_VERSION\"\n").for_players() && fabric("*").for_players());
+        assert!(!forge("displayTest=\"IGNORE_SERVER_VERSION\"\n").for_players());
+        assert!(!fabric("client").for_players() && !fabric("server").for_players());
+        let plugin = ("plugin.yml", "name: Mapa\nversion: 1\n");
+        assert!(
+            !info(&[plugin]).for_players()
+                && !info(&[plugin, ("fabric.mod.json", "{\"id\":\"a\",\"version\":\"1\"}")]).for_players()
+        );
+        assert!(!info(&[("nada.txt", "x")]).for_players(), "de lo que no se conoce no se dice nada");
     }
 
     #[test]

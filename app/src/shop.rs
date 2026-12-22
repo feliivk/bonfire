@@ -1,6 +1,6 @@
 //! Buscar en Modrinth y Hangar: lo que comparten los mods y los modpacks.
 
-use crate::ui::{Icon, Pic, Segments, Wait, attempt, icon};
+use crate::ui::{Icon, Pic, Retry, Segments, Wait, attempt, icon};
 use crate::{engine, words};
 use dioxus::core::Task;
 use dioxus::prelude::*;
@@ -20,8 +20,11 @@ pub struct Finding {
     pub more: Signal<bool>,
     pub failed: Signal<Vec<(Provider, String)>>,
     pub busy: Signal<bool>,
+    /// La última página que se pidió. La primera es la cero.
+    tried: Signal<usize>,
     pub next: Callback<()>,
-    pub again: Callback<()>,
+    /// Pide otra vez la que falló.
+    again: Callback<()>,
 }
 
 /// `query` es lo que se busca y `ask` quien pregunta, por páginas. Mientras
@@ -36,15 +39,18 @@ pub fn use_finding<Q: Clone + PartialEq + 'static>(
     let mut failed = use_signal(Vec::new);
     let mut busy = use_signal(|| true);
     let mut page = use_signal(|| 0);
+    let mut tried = use_signal(|| 0);
     let mut task = use_signal(|| None::<Task>);
     let mut run = move |query: Q, at: usize, wait: Duration| {
         if let Some(old) = task.take() {
             old.cancel();
         }
         busy.set(true);
+        tried.set(at);
         task.set(Some(spawn(async move {
             sleep(wait).await;
             let got = ask(query, at).await;
+            let nothing = got.found.is_empty() && !got.failed.is_empty();
             if at == 0 {
                 found.set(got.found);
             } else {
@@ -52,16 +58,30 @@ pub fn use_finding<Q: Clone + PartialEq + 'static>(
                 let new: Vec<Project> = got.found.into_iter().filter(|p| !found.peek().iter().any(|f| same(f, p))).collect();
                 found.write().extend(new);
             }
-            page.set(at);
-            more.set(got.more);
+            // Si no llegó nada, «Ver más» sigue ahí y pide la misma.
+            if at == 0 || !nothing {
+                page.set(at);
+                more.set(got.more);
+            }
             failed.set(got.failed);
             busy.set(false);
         })));
     };
     use_effect(move || run(query(), 0, Duration::from_millis(300)));
-    let next = use_callback(move |()| run(query.peek().clone(), *page.peek() + 1, Duration::ZERO));
-    let again = use_callback(move |()| run(query.peek().clone(), 0, Duration::ZERO));
-    Finding { found, more, failed, busy, next, again }
+    // Lo prestado se suelta antes de `run`, que escribe en esas mismas señales.
+    let mut ask_for = move |at: usize| {
+        let query = query.peek().clone();
+        run(query, at, Duration::ZERO);
+    };
+    let next = use_callback(move |()| {
+        let at = *page.peek() + 1;
+        ask_for(at);
+    });
+    let again = use_callback(move |()| {
+        let at = *tried.peek();
+        ask_for(at);
+    });
+    Finding { found, more, failed, busy, tried, next, again }
 }
 
 fn same(a: &Project, b: &Project) -> bool {
@@ -142,16 +162,25 @@ pub fn SearchField(id: String, label: String, placeholder: String, value: Signal
 pub fn Hits(finding: Finding, nothing: String, have: Callback<Project, bool>, onpick: EventHandler<Project>) -> Element {
     let list = finding.found.read();
     let busy = (finding.busy)();
+    let first = (finding.tried)() == 0;
+    let failed = (finding.failed)();
+    let why = failed.iter().map(|(site, why)| format!("{}: {why}", site.name())).collect::<Vec<_>>().join(" ");
+    // Donde se estaba mirando: arriba al empezar, y junto a «Ver más» al seguir.
+    let trouble = rsx! {
+        if !why.is_empty() && !busy {
+            div { role: "alert", Retry { text: why, onretry: move |()| finding.again.call(()) } }
+        }
+    };
     rsx! {
-        for (site, why) in (finding.failed)() {
-            p { key: "{site.name()}", class: "small muted", role: "alert", "{site.name()}: {why}" }
+        if first {
+            {trouble.clone()}
         }
         if list.is_empty() {
             p { class: "muted", role: "status",
                 if busy {
                     "Buscando "
                     Wait {}
-                } else if (finding.failed)().is_empty() {
+                } else if failed.is_empty() {
                     "{nothing}"
                 }
             }
@@ -162,6 +191,9 @@ pub fn Hits(finding: Finding, nothing: String, have: Callback<Project, bool>, on
                         Hit { have: have.call(project.clone()), project: project.clone(), onpick: move |_| onpick.call(project.clone()) }
                     }
                 }
+            }
+            if !first {
+                {trouble}
             }
             if (finding.more)() {
                 div { class: "row",

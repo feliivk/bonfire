@@ -105,6 +105,7 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
         // Sin esto, Windows puede apuntar el cambio de nombre antes que el texto.
         file.sync_all()?;
         drop(file);
+        let _ = open_up(path);
         for _ in 0..5 {
             match std::fs::rename(&tmp, path) {
                 Err(e) if taken(&e) => std::thread::sleep(Duration::from_millis(40)),
@@ -114,6 +115,24 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
         std::fs::rename(&tmp, path)
     };
     write().with_context(|| format!("No se pudo guardar {}", path.display()))
+}
+
+/// Le quita a un archivo la marca de solo lectura. La heredan las copias, y con
+/// ella el servidor no podría guardar.
+#[cfg(windows)]
+#[expect(clippy::permissions_set_readonly_false, reason = "en Windows no toca los permisos de nadie")]
+pub(crate) fn open_up(path: &Path) -> io::Result<()> {
+    let mut rights = path.metadata()?.permissions();
+    if rights.readonly() {
+        rights.set_readonly(false);
+        std::fs::set_permissions(path, rights)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn open_up(_: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 /// Con un corte de luz queda a medias la copia o la descarga que se estuviera
@@ -159,6 +178,13 @@ pub fn discard(dir: &Path) -> Result<()> {
     }
 }
 
+/// El texto de un archivo. Los que no están en UTF-8 suelen ser de cuando Minecraft
+/// los escribía en Latin-1, y ahí cada byte es una letra.
+pub fn text(raw: &[u8]) -> String {
+    let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
+    std::str::from_utf8(raw).map_or_else(|_| raw.iter().map(|b| char::from(*b)).collect(), String::from)
+}
+
 pub fn save_json(path: &Path, value: &impl Serialize) -> Result<()> {
     save(path, &serde_json::to_vec_pretty(value)?)
 }
@@ -195,7 +221,20 @@ pub fn slug(name: &str) -> String {
     let text: String = name.chars().map(plain).collect();
     let text = text.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
     let short = text.chars().take(32).collect::<String>().trim_end_matches('-').to_string();
-    if short.is_empty() { "servidor".into() } else { short }
+    match short.as_str() {
+        "" => "servidor".into(),
+        name if reserved(name) => format!("servidor-{name}"),
+        _ => short,
+    }
+}
+
+/// Los nombres que Windows se guarda para sus aparatos, también con apellido:
+/// `con.txt` es la consola.
+fn reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_lowercase();
+    let digit = |n: &str| matches!(n, "¹" | "²" | "³") || n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9');
+    let numbered = |kind: &str| stem.strip_prefix(kind).is_some_and(digit);
+    ["con", "prn", "aux", "nul", "conin$", "conout$"].contains(&stem.as_str()) || numbered("com") || numbered("lpt")
 }
 
 /// Una ruta que viene de fuera, si se queda dentro de la carpeta donde se va a
@@ -206,11 +245,19 @@ pub fn inside(relative: &str) -> Option<PathBuf> {
         // En Windows, «a:b» escribe en otro sitio y «a.» pierde el punto.
         Component::Normal(part) => {
             let part = part.to_string_lossy();
-            !part.contains([':', '\0', '<', '>', '|', '?', '*', '"']) && !part.ends_with(['.', ' '])
+            let odd = |c: char| c.is_control() || ":<>|?*\"".contains(c);
+            !part.contains(odd) && !part.ends_with(['.', ' ']) && !reserved(&part)
         }
         _ => false,
     };
     (path.components().next().is_some() && path.components().all(plain)).then_some(path)
+}
+
+/// Una ruta de fuera que no sale de su carpeta, pero con un nombre que Windows no
+/// admite, como `aux.lua`. No hay mala idea: viene de otro sistema.
+pub(crate) fn odd(relative: &str) -> bool {
+    let within = |path: &Path| path.components().all(|c| matches!(c, Component::Normal(_)));
+    inside(relative).is_none() && within(Path::new(&relative.replace('\\', "/")))
 }
 
 /// Lo que queda libre en el disco de una carpeta, si se puede saber.
@@ -249,7 +296,7 @@ mod tests {
     #[test]
     fn los_nombres_sirven_de_carpeta() {
         assert_eq!(slug("Survival de Ñandú"), "survival-de-nandu");
-        assert_eq!(slug("  ../..\\CON: *?  "), "con");
+        assert_eq!(slug("  ../..\\CON: *?  "), "servidor-con");
         assert_eq!(slug("🔥🔥"), "servidor");
         assert_eq!(slug("日本"), "servidor");
         assert!(slug(&"largo ".repeat(40)).len() <= 32);
@@ -259,9 +306,18 @@ mod tests {
     fn lo_de_fuera_no_sale_de_su_carpeta() {
         assert_eq!(inside("mods/a b-1.0+x.jar"), Some("mods/a b-1.0+x.jar".into()));
         assert_eq!(inside("config\\mod\\uno.toml"), Some("config/mod/uno.toml".into()));
-        for bad in ["", "../a", "mods/../../a", "/etc/a", "C:\\a", "C:/a", "\\\\pc\\a", "mods/a.jar:oculto", "mods/con. ", "."] {
+        for bad in ["", "../a", "mods/../../a", "/etc/a", "C:\\a", "C:/a", "\\\\pc\\a", "mods/a.jar:oculto", "mods/a. ", "."] {
             assert_eq!(inside(bad), None, "{bad}");
         }
+        // Windows no los deja crear, o escribe en otra parte.
+        for bad in ["aux", "world/x/aux.lua", "mods/NUL", "con.tar.gz", "COM1", "lpt9.txt", "com²", "a\nb", "conin$"] {
+            assert_eq!(inside(bad), None, "{bad}");
+        }
+        for good in ["auxiliar.lua", "consola/con-tierra.json", "com10", "com0", "com", "lpt.txt", "nulo"] {
+            assert!(inside(good).is_some(), "{good}");
+        }
+        assert!(odd("world/x/aux.lua") && odd("a?.txt") && !odd("world/a.lua"));
+        assert!(!odd("../aux.lua") && !odd("/etc/aux") && (!cfg!(windows) || !odd("C:\\aux")));
     }
 
     #[test]

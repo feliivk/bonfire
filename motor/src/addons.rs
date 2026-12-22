@@ -1,5 +1,6 @@
 //! Plugins y mods: los archivos de la carpeta y lo que se sabe de cada uno.
 
+use crate::files::slug;
 use crate::http::{Download, Progress};
 use crate::jar::{self, JarInfo};
 use crate::profile::Addons;
@@ -177,7 +178,7 @@ impl Store<'_> {
     /// Pone cada archivo en su sitio cuando ya llegaron todos: o entra completo
     /// o no entra nada.
     pub async fn download(&self, picks: &[Pick], dir: &Path, progress: Progress<'_>) -> Result<()> {
-        let part = |pick: &Pick| dir.join(format!("{}.{}", pick.record.file, pick.record.upload));
+        let part = |pick: &Pick| dir.join(format!("{}.{}", pick.record.file, slug(&pick.record.upload)));
         let items = picks.iter().map(|p| (p.download.clone(), part(p))).collect();
         if let Err(e) = self.shop.http.download_all(items, progress).await {
             picks.iter().for_each(|p| _ = std::fs::remove_file(part(p)));
@@ -213,9 +214,11 @@ pub struct Addon {
 }
 
 impl Addon {
-    /// Está en uso y quien entre también lo tiene que instalar.
+    /// Está en uso y quien entre también lo tiene que instalar. Sin su página se
+    /// supone que sí, si no dice lo contrario: pedir uno de más molesta menos que
+    /// callar uno sin el que no se entra.
     pub fn for_friends(&self) -> bool {
-        self.enabled && self.record.as_ref().is_some_and(|r| r.friends)
+        self.enabled && self.record.as_ref().map_or_else(|| self.info.for_players(), |r| r.friends)
     }
 
     pub fn title(&self) -> &str {

@@ -1,6 +1,6 @@
 // «Jugar»: el launcher se abre ya dentro del servidor. Si no está claro con
 // cuál, se elige una vez.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { apagado, crear, encender, jugar, orden, puerto } from '../pasos.mjs';
@@ -92,6 +92,9 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
 
 // Con un modpack, la instancia tiene que llevar los mismos mods.
 await run({ name: 'jugar-mods', env: { ENSAYO_PC: '1' } }, async (p, ok) => {
+  const mods = join(p.dir, 'pc/instances/Cursed Walking/minecraft/mods');
+  // El que no está en ninguna página se pone a mano en los dos sitios.
+  copyFileSync(join(p.dir, 'pc/Servidores/cursed-walking/mods/propio.jar'), join(mods, 'propio.jar'));
   await p.resize(1180, 740);
   await p.click('Crear servidor');
   await p.click('Importar');
@@ -105,7 +108,6 @@ await run({ name: 'jugar-mods', env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   ok(await pedido(p) === `--launch|Cursed Walking|--server|${address}`, 'con los mismos mods no se pregunta');
 
   // Si uno cambia de versión, se avisa antes de abrirlo.
-  const mods = join(p.dir, 'pc/instances/Cursed Walking/minecraft/mods');
   renameSync(join(mods, 'jei-1.0.jar'), join(mods, 'jei-0.9.jar'));
   await p.click('css:.camp-head .btn-icon');
   await p.click('Elegir con qué jugar…');

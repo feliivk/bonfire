@@ -8,7 +8,7 @@ use motor::land::Land;
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
@@ -154,6 +154,9 @@ static COPIED: Mutex<String> = Mutex::new(String::new());
 
 /// Abre una carpeta, o señala un archivo dentro de la suya.
 pub fn reveal(path: &std::path::Path) {
+    if hurried(&path.display().to_string()) {
+        return;
+    }
     if let Some(told) = OPENS.get() {
         return told(&path.display().to_string());
     }
@@ -175,14 +178,40 @@ pub fn reveal(path: &std::path::Path) {
     }
 }
 
+/// Con un doble clic, o con Intro apretado, se abriría lo mismo muchas veces.
+fn hurried(what: &str) -> bool {
+    static LAST: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+    let before = LAST.lock().unwrap().replace((what.into(), Instant::now()));
+    before.is_some_and(|(that, at)| that == what && at.elapsed() < Duration::from_secs(1))
+}
+
 /// Abre una página en el navegador del usuario.
 pub fn browse(page: &str) {
+    if hurried(page) {
+        return;
+    }
     let open = |page: &str| {
         if webbrowser::open(page).is_err() {
             tell("No se pudo abrir tu navegador.".into());
         }
     };
     OPENS.get().map_or_else(|| open(page), |told| told(page));
+}
+
+/// Un enlace a una página. Son todos de estos: los que se escriben con `a` los abre
+/// Dioxus por su cuenta, también en los ensayos.
+#[component]
+pub fn Link(page: String, #[props(default = "link")] class: &'static str, children: Element) -> Element {
+    let open = page.clone();
+    rsx! {
+        a { class, href: "{page}",
+            onclick: move |e| {
+                e.prevent_default();
+                browse(&open);
+            },
+            {children}
+        }
+    }
 }
 
 /// Usa el portapapeles. En Linux lo copiado desaparece con quien lo copió, así
@@ -737,5 +766,30 @@ pub fn Progress(job: motor::Job) -> Element {
                 div { class: "track", i { style: "--done:{share:.3}" } }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hurried;
+
+    #[test]
+    fn los_enlaces_y_las_paginas_se_abren_desde_un_solo_sitio() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for file in std::fs::read_dir(folder).unwrap().flatten() {
+            let (name, text) = (file.file_name(), std::fs::read_to_string(file.path()).unwrap());
+            for loose in ["href: \"", "webbrowser::open("] {
+                let here = text.matches(loose).count();
+                let wanted = usize::from(name == "ui.rs") * if loose.starts_with('w') { 2 } else { 1 };
+                assert_eq!(here, wanted, "{name:?} tiene {loose}: para eso están ui::Link y ui::browse");
+            }
+        }
+    }
+
+    #[test]
+    fn un_doble_clic_no_abre_lo_mismo_dos_veces() {
+        assert!(!hurried("una"));
+        assert!(hurried("una") && hurried("una"));
+        assert!(!hurried("otra"));
     }
 }

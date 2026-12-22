@@ -1,6 +1,6 @@
 //! Buscar en Modrinth y Hangar: lo que comparten los mods y los modpacks.
 
-use crate::ui::{Icon, Pic, Retry, Segments, Wait, attempt, icon};
+use crate::ui::{Icon, Link, Pic, Retry, Segments, Wait, attempt, icon};
 use crate::{engine, words};
 use dioxus::core::Task;
 use dioxus::prelude::*;
@@ -279,10 +279,10 @@ pub fn About(project: ReadSignal<Project>) -> Element {
         }
         div { class: "row",
             if !page.is_empty() {
-                a { class: "link", href: "{page}", "Su página en {project().provider.name()}" }
+                Link { page, "Su página en {project().provider.name()}" }
             }
             for (name, url) in links {
-                a { key: "{url}", class: "link", href: "{url}", "{name}" }
+                Link { key: "{url}", page: url.clone(), "{name}" }
             }
         }
     }

@@ -5,8 +5,8 @@ use crate::advanced::{Launch, Properties};
 use crate::allowlist::Allowed;
 use crate::instance::{Ask, ask};
 use crate::ui::{
-    Confirm, Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, again, attempt, check, go, icon, reveal, say, tell,
-    turn,
+    Confirm, Flames, Icon, Link, Memory, Segments, Setting, Stepper, Switch, Wait, again, attempt, check, go, icon, reveal, say,
+    tell, turn,
 };
 use crate::{engine, words};
 use chrono::{Local, Timelike};
@@ -275,7 +275,7 @@ fn Pack(id: String, pack: PackInfo, about: String, locked: bool) -> Element {
         Setting { label: "Modpack", help: "{words::pack(&pack.title, &pack.version)}, en {about}. Para pasar a otra versión, entra en Mods.",
             div { class: "row row-end",
                 if let Some(page) = pack.provider.pack_page(&pack.slug) {
-                    a { class: "btn", href: "{page}", Icon { svg: icon::LINK } "Ver su página" }
+                    Link { class: "btn", page, Icon { svg: icon::LINK } "Ver su página" }
                 }
                 button { r#type: "button", class: "btn", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(true), "Dejar de seguirlo" }
             }

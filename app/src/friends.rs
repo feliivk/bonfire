@@ -1,6 +1,6 @@
 //! Los amigos: a quién se invitó, qué puede hacer y cómo le va la conexión.
 
-use crate::ui::{Confirm, CopyButton, Icon, Notice, Person, Retry, Switch, Wait, again, attempt, check, go, icon, reveal};
+use crate::ui::{Confirm, CopyButton, Icon, Link, Notice, Person, Retry, Switch, Wait, again, attempt, check, go, icon, reveal};
 use crate::{engine, pics, words};
 use chrono::Local;
 use dioxus::prelude::*;
@@ -295,7 +295,7 @@ pub fn Sides(sides: Vec<SideView>, working: &'static str) -> Element {
                 dt { "{side.name}" }
                 dd {
                     if let Some(page) = side.page {
-                        a { class: "link", href: "{page}", "Abrir" }
+                        Link { page, "Abrir" }
                     } else if side.blocked {
                         "Ocupado en este PC"
                     } else {

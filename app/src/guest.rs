@@ -6,7 +6,7 @@ use crate::friends::Sides;
 use crate::instance::{Ask, MoreButton, Target, ask};
 use crate::kit::KitButton;
 use crate::play::PlayButton;
-use crate::ui::{CopyButton, Icon, Notice, Wait, check, go, icon, paste};
+use crate::ui::{CopyButton, Icon, Link, Notice, Wait, check, go, icon, paste};
 use crate::{engine, words};
 use dioxus::prelude::*;
 use motor::art::Flame;
@@ -162,7 +162,7 @@ pub fn GuestPage(id: u64) -> Element {
             if let Some(pack) = pack {
                 Notice { title: "Antes de entrar, instala el modpack", text: "{words::pack(&pack.title, &pack.version)}, para Minecraft {view.version}.",
                     if let Some(page) = pack.page() {
-                        a { class: "btn btn-s", href: "{page}", Icon { svg: icon::LINK } "Ver su página" }
+                        Link { class: "btn btn-s", page, Icon { svg: icon::LINK } "Ver su página" }
                     }
                 }
             } else if !mods.is_empty() {

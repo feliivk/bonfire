@@ -7,7 +7,7 @@ use crate::import::{Import, Review, use_here};
 use crate::instance::GroupField;
 use crate::packs::Pack;
 use crate::scratch::Scratch;
-use crate::ui::{Flames, Icon, Lands, Memory, Segments, check, icon, js};
+use crate::ui::{Flames, Icon, Lands, Link, Memory, Segments, check, icon, js};
 use crate::{engine, words};
 use dioxus::prelude::*;
 use motor::art::Flame;
@@ -283,7 +283,7 @@ pub fn Summary(
                         }
                         span { class: "small",
                             "Acepto "
-                            a { class: "link", href: "{conditions.url}", "{conditions.label}" }
+                            Link { page: conditions.url.clone(), "{conditions.label}" }
                             "."
                         }
                     }

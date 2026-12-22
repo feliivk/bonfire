@@ -120,6 +120,13 @@ addEventListener('contextmenu', e => {
   else e.preventDefault();
 }, true);
 for (const kind of ['dragover', 'drop']) addEventListener(kind, e => e.preventDefault());
+// Con la rueda, un enlace se abriría en una ventana suelta y no en el navegador.
+addEventListener('auxclick', e => {
+  const link = e.button === 1 && e.target.closest('a[href]');
+  if (!link) return;
+  e.preventDefault();
+  link.click();
+}, true);
 addEventListener('keydown', e => {
   if (e.key === 'F5' || e.key === 'F7' || ((e.ctrlKey || e.metaKey) && 'rpjgu'.includes(e.key.toLowerCase()))) e.preventDefault();
 }, true);

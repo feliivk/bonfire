@@ -5,7 +5,7 @@ use crate::engine::Engine;
 
 /// Mientras exista, Windows no lo duerme. La pantalla se apaga igual, y quien
 /// quiera dormirlo puede.
-pub(crate) struct Awake(#[expect(dead_code, reason = "se suelta al soltarlo")] native::Request);
+pub(crate) struct Awake(#[cfg_attr(windows, expect(dead_code, reason = "se suelta al soltarlo"))] native::Request);
 
 impl Engine {
     pub(crate) fn stay_awake(&self) {

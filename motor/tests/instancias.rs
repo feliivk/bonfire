@@ -197,8 +197,7 @@ async fn antes_de_abrir_el_mundo_sin_un_mod_se_guarda() {
 
     // Si no se puede guardar, se pregunta en vez de abrirlo.
     engine.enable_addon(&id, "create-1.0.jar", false).unwrap();
-    let world = std::fs::File::options().read(true).write(true).open(files.join("isla/region/r.0.0.mca")).unwrap();
-    world.lock().unwrap();
+    let world = held(&files.join("isla/region/r.0.0.mca"));
     assert!(engine.start(&id).await.unwrap_err().is::<NotSaved>());
     assert!(matches!(view(&engine, &id).phase, Phase::Crashed(t) if t.unsaved && t.help.contains("isla/region/r.0.0.mca")));
     drop(world);

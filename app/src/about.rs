@@ -2,7 +2,7 @@
 //! día sin volver a instalarlo.
 
 use crate::app::{SNAP, any_on, turning_off};
-use crate::ui::{Dialog, Icon, Wait, attempt, icon, reveal};
+use crate::ui::{Dialog, Icon, Link, Wait, attempt, icon, reveal};
 use crate::{engine, program, window};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -125,9 +125,14 @@ pub fn About() -> Element {
                                 p { class: "small muted", "{off}" }
                             }
                         }
-                        // Sin esto, el foco se queda en la lista de novedades.
-                        button { r#type: "button", class: "btn btn-main", autofocus: true, onclick: move |_| install(fresh.clone()),
-                            if any_on(&SNAP.read()) { "Apagar y actualizar" } else { "Actualizar" }
+                        if cfg!(windows) {
+                            // Sin esto, el foco se queda en la lista de novedades.
+                            button { r#type: "button", class: "btn btn-main", autofocus: true, onclick: move |_| install(fresh.clone()),
+                                if any_on(&SNAP.read()) { "Apagar y actualizar" } else { "Actualizar" }
+                            }
+                        } else {
+                            // En Linux el programa es de un paquete, y se cambia con él.
+                            Link { page: update::PAGE.to_string(), class: "btn btn-main", "Descargarla" }
                         }
                     },
                     Look::Installing => rsx! {

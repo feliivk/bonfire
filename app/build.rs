@@ -29,12 +29,15 @@ fn main() {
         // Las pruebas no usan todas, y el enlazador avisaría.
         println!("cargo:rustc-link-arg=/IGNORE:4199");
     }
+    // `cfg` habla del PC que compila; la variable, de aquel para el que se compila.
     #[cfg(windows)]
-    winresource::WindowsResource::new()
-        .set_icon("assets/bonfire.ico")
-        .set("FileDescription", "bonfire")
-        .set("ProductName", "bonfire")
-        .set_manifest(MANIFEST)
-        .compile()
-        .expect("no se pudo poner el icono ni el manifiesto");
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        winresource::WindowsResource::new()
+            .set_icon("assets/bonfire.ico")
+            .set("FileDescription", "bonfire")
+            .set("ProductName", "bonfire")
+            .set_manifest(MANIFEST)
+            .compile()
+            .expect("no se pudo poner el icono ni el manifiesto");
+    }
 }

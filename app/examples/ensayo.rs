@@ -121,6 +121,7 @@ fn arrive(name: &str) {
 
 /// Le manda a este mismo programa los mensajes que le mandaría Windows. En
 /// `ventana-dijo.txt` queda la respuesta.
+#[cfg(windows)]
 fn windows_does(what: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
     let wide = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
@@ -171,6 +172,10 @@ fn windows_does(what: &str) {
     };
     std::fs::write(dir().join("ventana-dijo.txt"), said.to_string()).unwrap();
 }
+
+/// Los ensayos solo corren en Windows, pero esto tiene que compilar en todas partes.
+#[cfg(not(windows))]
+fn windows_does(_: &str) {}
 
 /// Lo que eligió el guion en lugar de la ventana de Windows.
 fn picked() -> Option<PathBuf> {

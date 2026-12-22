@@ -24,6 +24,7 @@ const NIGHT: (u8, u8, u8) = (11, 20, 27);
 
 /// Con el que otro bonfire encuentra esta ventana. Por el título no vale: una
 /// carpeta abierta en el Explorador puede llamarse igual.
+#[cfg(windows)]
 const CLASS: &str = "BonfireVentana";
 
 /// Va delante del número del programa al que este releva.
@@ -255,6 +256,10 @@ fn fit(window: &Window) {
     let (most_wide, most_high) = (f64::from(size.width) / scale - 40.0, f64::from(size.height) / scale - 110.0);
     if most_wide < 1180.0 || most_high < 780.0 {
         window.set_inner_size(LogicalSize::new(most_wide.min(1180.0), most_high.min(780.0)));
+    }
+    // En Linux la coloca el escritorio, y aquí todavía no se sabe cuánto mide.
+    if cfg!(not(windows)) {
+        return;
     }
     let outer = window.outer_size();
     let spare = (size.width.saturating_sub(outer.width), size.height.saturating_sub(outer.height));

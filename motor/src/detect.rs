@@ -297,7 +297,9 @@ fn home(tree: &Tree, lines: &[(String, String)], said: &Said, version: Option<&s
     };
     let root = tree.folder();
     let there = root.map(|root| root.join(worlds.as_deref().unwrap_or_default()).join(&name)).filter(|p| !elsewhere(p));
-    let there = there.and_then(|path| std::path::absolute(path).ok());
+    // Fuera de Windows, `absolute` deja los «..» como están.
+    let straight = |path: PathBuf| if cfg!(windows) { path } else { path.canonicalize().unwrap_or(path) };
+    let there = there.and_then(|path| std::path::absolute(path).ok()).map(straight);
     let around = || {
         let (root, there) = (root?.canonicalize().ok()?, there.as_ref()?.canonicalize().ok()?);
         properties::folder(&there.strip_prefix(root).ok()?.to_string_lossy()).ok()

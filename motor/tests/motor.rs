@@ -12,7 +12,6 @@ use motor::profile::Value;
 use motor::providers::{Provider, Query};
 use motor::schedule::Schedule;
 use motor::*;
-use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -190,7 +189,7 @@ async fn lo_que_no_se_pudo_copiar_se_dice_una_vez() {
     assert_eq!(last(), What::Backup);
     drop(held);
     // Lo que no está en la copia de ahora no se puede borrar al volver a otra.
-    let rights = |file: PathBuf, args: [&str; 2]| {
+    let rights = |file: std::path::PathBuf, args: [&str; 2]| {
         assert!(std::process::Command::new("icacls").arg(file).args(args).output().unwrap().status.success());
     };
     let copy = view(&engine, &id).backups[0].file.clone();

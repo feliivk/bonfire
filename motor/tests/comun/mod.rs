@@ -11,6 +11,7 @@ use motor::land::Land;
 use motor::*;
 use origen::Origin;
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -95,6 +96,34 @@ pub async fn installed(engine: &Engine, new: NewServer) -> String {
     ready(engine, &id).await;
     engine.edit(&id, |r| r.port = port()).unwrap();
     id
+}
+
+/// Un archivo que nadie puede leer mientras dure. En Windows basta con que lo use otro
+/// programa. En Linux eso no lo impide, y se le quita el permiso.
+pub struct Held(File);
+
+pub fn held(path: &Path) -> Held {
+    let held = Held(File::options().read(true).write(true).open(path).unwrap());
+    #[cfg(windows)]
+    held.0.lock().unwrap();
+    #[cfg(unix)]
+    held.permit(0o000);
+    held
+}
+
+#[cfg(unix)]
+impl Held {
+    fn permit(&self, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        self.0.set_permissions(std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.permit(0o644);
+    }
 }
 
 pub fn view(engine: &Engine, id: &str) -> ServerView {

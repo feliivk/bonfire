@@ -22,7 +22,7 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["system"] 
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tar = { version = "0.4.47", default-features = false }
 toml = "1.2.3"
-trash = { version = "5", default-features = false, features = ["coinit_apartmentthreaded", "chrono"] }
+trash = { version = "5", default-features = false, features = ["coinit_apartmentthreaded", "chrono", "freedesktop"] }
 tunel = { path = "../tunel" }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 

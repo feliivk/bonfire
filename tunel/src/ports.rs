@@ -6,7 +6,7 @@
 
 use crate::wire::{Port, Proto};
 use std::io;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", test))]
 use std::net::IpAddr;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use tokio::net::TcpSocket;
@@ -114,7 +114,39 @@ pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
     Some(narrow || wide)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
+    let from = SocketAddr::new(from.ip().to_canonical(), from.port());
+    let tables = ["/proc/net/tcp", "/proc/net/tcp6"].map(|table| std::fs::read_to_string(table).ok());
+    // El primero está siempre. Sin IPv6 falta el otro, y entonces nadie entra por ahí.
+    tables[0].as_ref()?;
+    let mut all = tables.iter().flatten().flat_map(|table| table.lines().filter_map(ends));
+    Some(all.any(|(here, there)| here.port() == port && there == from))
+}
+
+/// Las dos puntas de una conexión, en la lista que hace Linux:
+/// `0: 0100007F:63DD 0100007F:A1B2 01 …`. Cada trozo de la IP es un número de 32 bits
+/// escrito como lo guarda este PC.
+#[cfg(any(target_os = "linux", test))]
+fn ends(line: &str) -> Option<(SocketAddr, SocketAddr)> {
+    let read = |cell: &str| {
+        let (ip, port) = cell.split_once(':')?;
+        let part = |at: usize| Some(u32::from_str_radix(ip.get(8 * at..8 * at + 8)?, 16).ok()?.to_ne_bytes());
+        let ip = match ip.len() {
+            8 => IpAddr::from(part(0)?),
+            32 => {
+                let parts = [part(0)?, part(1)?, part(2)?, part(3)?];
+                IpAddr::from(<[u8; 16]>::try_from(parts.concat()).ok()?).to_canonical()
+            }
+            _ => return None,
+        };
+        Some(SocketAddr::new(ip, u16::from_str_radix(port, 16).ok()?))
+    };
+    let mut cells = line.split_ascii_whitespace().skip(1);
+    Some((read(cells.next()?)?, read(cells.next()?)?))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn is_connected(_: u16, _: SocketAddr) -> Option<bool> {
     None
 }
@@ -162,7 +194,7 @@ mod tests {
             let visit = tokio::net::TcpStream::connect((home, port)).await.unwrap();
             let (_inside, from) = door.accept().await.unwrap();
             assert_eq!(from, visit.local_addr().unwrap());
-            if !cfg!(windows) {
+            if !cfg!(any(windows, target_os = "linux")) {
                 assert_eq!(is_connected(port, from), None);
                 continue;
             }
@@ -171,6 +203,20 @@ mod tests {
             assert_eq!(is_connected(port, other), Some(false), "ese puerto no es suyo");
             assert_eq!(is_connected(port, "127.77.0.9:4000".parse().unwrap()), Some(false));
             assert_eq!(is_connected(port ^ 1, from), Some(false), "ni está en otro servidor");
+        }
+    }
+
+    #[test]
+    fn entiende_la_lista_de_conexiones_de_linux() {
+        let read = |line: &str| ends(line).map(|(here, there)| format!("{here} {there}"));
+        let line = "   1: 0100007F:63DD 0200000A:A1B2 01 00000000:00000000 00:00000000 00000000  1000        0 4711 1";
+        assert_eq!(read(line).as_deref(), Some("127.0.0.1:25565 10.0.0.2:41394"));
+        let mapped = "0000000000000000FFFF00000100007F";
+        let line = format!("   2: {mapped}:63DD 00000000000000000000000001000000:A1B2 06 00000000:00000000");
+        assert_eq!(read(&line).as_deref(), Some("127.0.0.1:25565 [::1]:41394"));
+        for odd in ["  sl  local_address rem_address   st tx_queue rx_queue", "", "1: 0100007F 0100007F:1", "1: ñ100007:63DD x:1"]
+        {
+            assert_eq!(read(odd), None, "{odd}");
         }
     }
 

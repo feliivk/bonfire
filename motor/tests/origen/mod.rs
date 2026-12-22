@@ -221,7 +221,8 @@ impl Site {
         };
         let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
         let _ = stream.write_all(head.as_bytes()).await;
-        for chunk in body.chunks(1 << 16) {
+        // En Linux el servidor falso ocupa veinte veces más, y no por eso hay que esperar más.
+        for chunk in body.chunks((body.len() / 40).max(1 << 16)) {
             if stream.write_all(chunk).await.is_err() {
                 return;
             }

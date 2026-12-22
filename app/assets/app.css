@@ -224,6 +224,8 @@ summary::marker { color: var(--color-muted); }
   height: calc(84 * var(--px));
   margin-left: calc(-240 * var(--px));
 }
+/* Con menos sitio se corre a la izquierda, para que los botones no tapen la luna. */
+.camp:has(.camp-head > *) .camp-land { left: round(min(50%, 100% - 140 * var(--px)), 1px); }
 
 .camp-dark, .camp-lit {
   position: absolute;
@@ -1140,7 +1142,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   /* Sin sitio para los dos, el nombre y el botón van debajo del dibujo. */
   .camp { height: auto; min-height: 0; }
   .camp:has(.camp-head > *) { padding-top: 11rem; }
-  .camp:has(.camp-head > *) .camp-land { bottom: auto; top: calc(11rem - 84 * var(--px)); }
+  .camp:has(.camp-head > *) .camp-land { bottom: auto; left: 50%; top: calc(11rem - 84 * var(--px)); }
   .camp:not(:has(.camp-head > *)) { height: 11rem; }
   .camp-head:not(:has(> *)) { display: none; }
   .camp-head { position: relative; flex-direction: column; gap: var(--space-md); padding-block: var(--space-md) var(--space-xs); background: var(--color-paper); }
@@ -1157,7 +1159,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .friend-more { padding-left: var(--space-xs); }
   .item { grid-template-columns: minmax(0, 1fr); }
   .notice { grid-template-columns: auto minmax(0, 1fr); }
-  .notice > :is(.btn, .row) { grid-column: 2; justify-self: start; }
+  .notice > :is(.btn, .row) { grid-column: 2; justify-content: start; justify-self: start; }
   h1 { font-size: var(--text-lg); }
   .welcome h1 { font-size: var(--text-xl); }
   .camper span { max-width: calc(24 * var(--px)); }

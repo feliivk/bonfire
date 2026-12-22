@@ -1,7 +1,7 @@
 //! Lo que sale al pulsar el nombre de bonfire: qué versión es y cómo ponerlo al
 //! día sin volver a instalarlo.
 
-use crate::app::{SNAP, turning_off};
+use crate::app::{SNAP, any_on, turning_off};
 use crate::ui::{Dialog, Icon, Wait, attempt, icon, reveal};
 use crate::{engine, program, window};
 use dioxus::core::spawn_forever;
@@ -116,7 +116,7 @@ pub fn About() -> Element {
                             }
                         }
                         button { r#type: "button", class: "btn btn-main", onclick: move |_| install(fresh.clone()),
-                            if off.is_empty() { "Actualizar" } else { "Apagar y actualizar" }
+                            if any_on(&SNAP.read()) { "Apagar y actualizar" } else { "Actualizar" }
                         }
                     },
                     Look::Installing => rsx! {

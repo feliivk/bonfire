@@ -23,6 +23,9 @@
 //! - `pc`: donde se buscan servidores e instancias que ya se tuvieran.
 //! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack o un mod.
 //! - `Descargas`: la carpeta que se mira.
+//! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `apagar-pc` o
+//!   `menu N`, esa opción del icono junto al reloj. Un clic en él no se puede
+//!   imitar: no hace caso si está detrás de la flecha.
 
 #[path = "../../motor/tests/origen/mod.rs"]
 mod origen;
@@ -86,6 +89,37 @@ fn arrive(name: &str) {
     std::fs::rename(half, whole).unwrap();
 }
 
+/// Le manda a este mismo programa los mensajes que le mandaría Windows. En
+/// `ventana-dijo.txt` queda la respuesta.
+fn windows_does(what: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let wide = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let own = |class: &str| {
+        let (class, mut hwnd) = (wide(class), std::ptr::null_mut());
+        loop {
+            // SAFETY: el nombre termina en cero y sigue vivo durante la llamada.
+            hwnd = unsafe { FindWindowExW(std::ptr::null_mut(), hwnd, class.as_ptr(), std::ptr::null()) };
+            let mut pid = 0;
+            // SAFETY: solo escribe el número en `pid`.
+            unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+            if hwnd.is_null() || pid == std::process::id() {
+                return hwnd;
+            }
+        }
+    };
+    let (window, icon) = (own("BonfireVentana"), own("tray_icon_app"));
+    // SAFETY: son mensajes sin punteros para ventanas de este programa.
+    let said = unsafe {
+        match what.split_once(' ') {
+            Some(("menu", n)) => SendMessageW(icon, WM_COMMAND, n.parse().unwrap(), 0),
+            _ if what == "cerrar" => PostMessageW(window, WM_CLOSE, 0, 0) as isize,
+            _ if what == "apagar-pc" => SendMessageW(window, WM_QUERYENDSESSION, 0, 0),
+            _ => panic!("orden desconocida: {what}"),
+        }
+    };
+    std::fs::write(dir().join("ventana-dijo.txt"), said.to_string()).unwrap();
+}
+
 /// Lo que eligió el guion en lugar de la ventana de Windows.
 fn picked() -> Option<PathBuf> {
     let file = dir().join("elegir.txt");
@@ -112,6 +146,10 @@ fn main() {
                 if let Ok(name) = std::fs::read_to_string(dir().join("bajar.txt")) {
                     let _ = std::fs::remove_file(dir().join("bajar.txt"));
                     std::thread::spawn(move || arrive(name.trim()));
+                }
+                if let Ok(what) = std::fs::read_to_string(dir().join("ventana.txt")) {
+                    let _ = std::fs::remove_file(dir().join("ventana.txt"));
+                    windows_does(what.trim());
                 }
                 sleep(Duration::from_millis(50)).await;
             }

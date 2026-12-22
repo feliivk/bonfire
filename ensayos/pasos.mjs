@@ -50,6 +50,9 @@ export function jugar(address, name) {
 
 export const puerto = p => p.js(`document.querySelector('.address').innerText`);
 
+/** Lo que le hace Windows a la ventana: ver `app/examples/ensayo.rs`. */
+export const windows = (p, what) => writeFileSync(join(p.dir, 'ventana.txt'), what);
+
 /** Lo que «baja» el navegador a la carpeta de Descargas. */
 export const bajar = (p, file) => writeFileSync(join(p.dir, 'bajar.txt'), file);
 

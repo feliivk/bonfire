@@ -10,6 +10,7 @@ Cada línea sale tal cual en la ventana de actualizar.
 - Si la lista blanca deja fuera a alguien, te avisa y lo dejas entrar con un clic.
 - Un botón prepara los mods del servidor para tu launcher. Tus amigos también lo tienen: importan un archivo y listo.
 - El chat de voz y el mapa del servidor también llegan a tus amigos por el túnel. Si algo se lo impide, dice qué.
+- Al cerrar puedes esconder la ventana junto al reloj, y el servidor sigue encendido. Si apagas el PC, antes guarda el mundo.
 - Los servidores con mods se apagan en menos de medio minuto.
 
 ## 0.2.0 · 22 de diciembre de 2026

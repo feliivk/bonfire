@@ -8,8 +8,8 @@ use crate::home::{Home, grouped};
 use crate::instance::{Instances, Target, menu_here};
 use crate::power::{self, Careful, Do};
 use crate::server::ServerPage;
-use crate::ui::{Confirm, Icon, Notice, Toasts, icon, tell};
-use crate::{engine, pics, window, words};
+use crate::ui::{Dialog, Icon, Notice, Toasts, Wait, check, icon, tell};
+use crate::{engine, pics, tray, window, words};
 use dioxus::prelude::*;
 use motor::art::{Flame, Icon as Look};
 use motor::shortcut::Order;
@@ -250,51 +250,92 @@ fn Warnings() -> Element {
     }
 }
 
-/// Qué se apaga si se cierra ahora. Vacío si no hay nada encendido.
-pub fn turning_off(snap: &Snapshot) -> String {
-    let on: Vec<&str> = snap.servers.iter().filter(|s| s.phase.alive()).map(|s| s.record.name.as_str()).collect();
-    let off = if on.len() == 1 { "apaga" } else { "apagan" };
-    let players: usize = snap.servers.iter().map(|s| s.players.len()).sum();
-    let who = match players {
-        0 => String::new(),
-        1 => " Hay una persona jugando, y saldrá.".into(),
-        n => format!(" Hay {n} personas jugando, y saldrán."),
-    };
-    if on.is_empty() { who } else { format!("Antes se guarda el mundo y se {off} {}.{who}", words::names(&on, 3)) }
+pub fn any_on(snap: &Snapshot) -> bool {
+    snap.servers.iter().any(|s| s.phase.alive())
 }
 
-/// Al cerrar con algo encendido se pregunta; si no, se cierra sin más.
+/// Qué se corta si se cierra ahora. Vacío si no hay nada en marcha.
+pub fn turning_off(snap: &Snapshot) -> String {
+    let on: Vec<&str> = snap.servers.iter().filter(|s| s.phase.alive()).map(|s| s.record.name.as_str()).collect();
+    let mine: Vec<&str> = snap.guests.iter().filter(|g| g.playing).map(|g| g.name.as_str()).collect();
+    let mut told = vec![];
+    if !on.is_empty() {
+        let off = if on.len() == 1 { "apaga" } else { "apagan" };
+        told.push(format!("Antes se guarda el mundo y se {off} {}.", words::names(&on, 3)));
+    }
+    match snap.servers.iter().map(|s| s.players.len()).sum() {
+        0 => {}
+        1 => told.push("Hay una persona jugando, y saldrá.".into()),
+        n => told.push(format!("Hay {n} personas jugando, y saldrán.")),
+    }
+    if !mine.is_empty() {
+        told.push(format!("Estás jugando en {}, y se corta la partida.", words::names(&mine, 2)));
+    }
+    told.join(" ")
+}
+
+/// Al cerrar con algo en marcha se pregunta; si no, se cierra sin más.
 #[component]
 fn Closing() -> Element {
     let mut asking = use_signal(|| false);
     let mut busy = use_signal(|| false);
+    let mut leave = move || {
+        asking.set(true);
+        if !busy.replace(true) {
+            spawn(window::leave(None));
+        }
+    };
     window::use_close_button();
+    tray::use_tray(move || {
+        let crowd = engine().snapshot().servers.iter().any(|s| !s.players.is_empty());
+        if crowd { asking.set(true) } else { leave() }
+    });
     use_future(move || async move {
         loop {
             window::CLOSING.notified().await;
-            if engine().snapshot().servers.iter().any(|s| s.phase.alive()) {
+            refresh();
+            if turning_off(&SNAP.peek()).is_empty() {
+                window::leave(None).await;
+            } else {
                 window::show();
                 asking.set(true);
-            } else {
-                window::leave(None).await;
             }
         }
+    });
+    use_future(move || async move {
+        window::ENDING.notified().await;
+        busy.set(true);
+        asking.set(true);
     });
     if !asking() {
         return rsx! {};
     }
+    let own = any_on(&SNAP.read());
     rsx! {
-        Confirm {
-            title: "¿Cerrar bonfire?",
-            text: turning_off(&SNAP.read()),
-            action: "Apagar y cerrar",
-            doing: "Guardando",
-            busy: busy(),
-            onaccept: move |_| {
-                busy.set(true);
-                spawn(window::leave(None));
-            },
-            onclose: move |_| asking.set(false),
+        Dialog { title: "¿Cerrar bonfire?", onclose: move |_| if !busy() { asking.set(false) },
+            p { class: "muted", "{turning_off(&SNAP.read())}" }
+            if !busy() {
+                p { class: "muted", "Si escondes la ventana, todo sigue en marcha. Vuelve con su icono, junto al reloj o detrás de la flecha ^." }
+            }
+            div { class: "row row-end",
+                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| asking.set(false), "Cancelar" }
+                button { r#type: "button", class: "btn", aria_busy: busy(), onclick: move |_| leave(),
+                    if busy() { "Guardando" Wait {} } else if own { "Apagar y cerrar" } else { "Cerrar" }
+                }
+                if !busy() {
+                    button { r#type: "button", class: "btn btn-main",
+                        onclick: move |_| {
+                            asking.set(false);
+                            // Que el diálogo se quite antes de que la página se pare.
+                            spawn(async {
+                                sleep(Duration::from_millis(60)).await;
+                                _ = check(tray::hide());
+                            });
+                        },
+                        "Esconder"
+                    }
+                }
+            }
         }
     }
 }

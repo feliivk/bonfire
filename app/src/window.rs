@@ -14,7 +14,8 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::timeout;
 
-const TITLE: &str = "bonfire";
+pub const TITLE: &str = "bonfire";
+pub const ICON: &[u8] = include_bytes!("../assets/bonfire.png");
 /// El color de `--color-night`, para lo que se ve antes de que cargue la página.
 const NIGHT: (u8, u8, u8) = (11, 20, 27);
 
@@ -48,6 +49,8 @@ pub async fn next_order() -> Order {
 
 /// Avisa cuando alguien pulsa la X.
 pub static CLOSING: Notify = Notify::const_new();
+/// Avisa cuando Windows se apaga y hay que guardar antes.
+pub static ENDING: Notify = Notify::const_new();
 /// Ya se apagó todo: la próxima vez se cierra de verdad.
 static LEAVING: AtomicBool = AtomicBool::new(false);
 
@@ -119,12 +122,13 @@ pub fn launch(root: fn() -> Element, rehearsal: Option<String>) -> ! {
     let config = Config::new()
         .with_window(window)
         .with_menu(None)
-        .with_icon(icon_from_memory(include_bytes!("../assets/bonfire.png")).expect("el icono es un PNG"))
+        .with_icon(icon_from_memory(ICON).expect("el icono es un PNG"))
         .with_custom_head(head())
         .with_background_color((NIGHT.0, NIGHT.1, NIGHT.2, 255))
         .with_data_directory(engine().folder().join("ventana"))
         .with_disable_drag_drop_handler(true)
         .with_close_behaviour(WindowCloseBehaviour::WindowHides)
+        .with_tray_icon_show_window_on_click(false)
         .with_windows_browser_args(format!("{BROWSER_ARGS} {}", rehearsal.unwrap_or_default()))
         .with_on_window(move |window, _| {
             if !aside {
@@ -168,10 +172,14 @@ pub fn show() {
     window().set_visible(true);
 }
 
+/// Cada servidor tiene su propio límite; este es por si algo se atasca.
+async fn stop_all() {
+    let _ = timeout(Duration::from_secs(120), tokio::spawn(engine().shutdown())).await;
+}
+
 /// Apaga lo que quede y cierra el programa. Con `next`, lo releva ese otro.
 pub async fn leave(next: Option<&Path>) {
-    // Cada servidor tiene su propio límite; este es por si algo se atasca.
-    let _ = timeout(Duration::from_secs(120), tokio::spawn(engine().shutdown())).await;
+    stop_all().await;
     if let Some(program) = next {
         let mut start = std::process::Command::new(program);
         start.args(AGAIN.get().into_iter().flatten()).args([AFTER, &std::process::id().to_string()]);
@@ -205,20 +213,33 @@ pub fn bring_to_front(folder: &Path, order: Option<&Order>) -> bool {
 #[cfg(windows)]
 mod native {
     use super::*;
+    use crate::tray;
     use dioxus::desktop::tao::platform::windows::WindowExtWindows;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    use windows_sys::Win32::System::Shutdown::ShutdownBlockReasonCreate;
+    use windows_sys::Win32::System::Threading::SetProcessShutdownParameters;
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, IsIconic, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, WM_CLOSE,
-        WM_COPYDATA,
+        FindWindowExW, IsIconic, IsWindowVisible, PostMessageW, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOW, SendMessageTimeoutW,
+        SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_COPYDATA, WM_QUERYENDSESSION,
     };
 
     /// Distingue nuestros mensajes de los de otros programas.
     const OURS: usize = 0xB0F1_4E01;
     /// Una ruta larga de Windows y el nombre de un servidor caben de sobra.
     const LONGEST: u32 = 4096;
+    /// Pide volver de junto al reloj. Va aparte porque mientras se atiende a otro
+    /// programa no se puede tocar el navegador.
+    const BACK: u32 = WM_APP + 0x0F1;
+    /// Windows avisa antes a los de número más alto. Los demás tienen 0x280: así
+    /// se guarda el mundo antes de que cierre Java.
+    const FIRST: u32 = 0x3FF;
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
 
     /// Barra de título del color de la noche, y aviso al pulsar la X.
     pub fn dress(window: &Window) {
@@ -233,6 +254,7 @@ mod native {
                 DwmSetWindowAttribute(hwnd, what as u32, (&raw const value).cast(), 4);
             }
             SetWindowSubclass(hwnd, Some(guard), 1, 0);
+            SetProcessShutdownParameters(FIRST, 0);
         }
     }
 
@@ -241,15 +263,45 @@ mod native {
             CLOSING.notify_one();
             return 0;
         }
+        if message == BACK {
+            tray::come_back();
+            return 0;
+        }
+        if message == WM_QUERYENDSESSION && engine().snapshot().servers.iter().any(|s| s.phase.alive()) {
+            save_first(hwnd);
+            return 0;
+        }
         if message == WM_COPYDATA {
             // SAFETY: con este mensaje, `l` apunta a una estructura que Windows
             // mantiene viva mientras se atiende.
             if let Some(text) = unsafe { (l as *const COPYDATASTRUCT).as_ref().and_then(|data| words(data)) } {
-                return LRESULT::from(hear(text));
+                let ours = hear(text);
+                if ours {
+                    // SAFETY: es un mensaje sin datos para esta misma ventana.
+                    unsafe { PostMessageW(hwnd, BACK, 0, 0) };
+                }
+                return LRESULT::from(ours);
             }
         }
         // SAFETY: es la llamada que Windows pide para lo que no se atiende aquí.
         unsafe { DefSubclassProc(hwnd, message, w, l) }
+    }
+
+    /// Windows se apaga con un servidor encendido: se le pide que espere, se guarda
+    /// todo y se sale. No se cuenta con la página, que puede estar escondida.
+    fn save_first(hwnd: HWND) {
+        let why = wide("Guardando los mundos. Se cierra solo al terminar.");
+        // SAFETY: el texto termina en cero y Windows lo copia; el mensaje es para
+        // esta misma ventana. Tiene que estar a la vista: si no, no espera.
+        unsafe {
+            ShutdownBlockReasonCreate(hwnd, why.as_ptr());
+            PostMessageW(hwnd, BACK, 0, 0);
+        }
+        ENDING.notify_one();
+        tokio::spawn(async {
+            stop_all().await;
+            std::process::exit(0);
+        });
     }
 
     /// El texto de uno de nuestros mensajes. Lo puede mandar cualquiera, así que
@@ -278,7 +330,7 @@ mod native {
     }
 
     pub fn bring_to_front(folder: &Path, order: Option<&Order>) -> bool {
-        let class: Vec<u16> = CLASS.encode_utf16().chain([0]).collect();
+        let class = wide(CLASS);
         let mut text = folder.to_string_lossy().into_owned();
         for word in order.iter().flat_map(|o| o.words()) {
             text = format!("{text}\n{word}");
@@ -296,6 +348,9 @@ mod native {
                 }
                 SendMessageTimeoutW(hwnd, WM_COPYDATA, 0, (&raw const data) as LPARAM, SMTO_ABORTIFHUNG, 3000, &mut ours);
                 if ours == 1 {
+                    if IsWindowVisible(hwnd) == 0 {
+                        ShowWindow(hwnd, SW_SHOW);
+                    }
                     // Solo si está minimizada: si no, dejaría de estar maximizada.
                     if IsIconic(hwnd) != 0 {
                         ShowWindow(hwnd, SW_RESTORE);

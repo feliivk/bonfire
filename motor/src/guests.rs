@@ -191,6 +191,8 @@ pub struct GuestView {
     pub link: Option<Link>,
     pub address: Option<String>,
     pub sides: Vec<SideView>,
+    /// El juego de este PC está dentro ahora mismo.
+    pub playing: bool,
 }
 
 pub(crate) struct Guest {
@@ -207,11 +209,12 @@ struct GuestState {
     phase: GuestPhase,
     news: Option<News>,
     link: Option<Link>,
+    playing: bool,
 }
 
 impl Guest {
     fn new(record: GuestRecord, addr: Option<EndpointAddr>) -> Arc<Guest> {
-        let state = GuestState { record, phase: GuestPhase::Connecting, news: None, link: None };
+        let state = GuestState { record, phase: GuestPhase::Connecting, news: None, link: None, playing: false };
         Arc::new(Guest {
             state: Mutex::new(state),
             joined: Default::default(),
@@ -237,6 +240,7 @@ impl Guest {
             link: state.link,
             address: record.ports.first().map(|p| address(p.local)),
             sides: sides.map(|(side, port)| SideView::new(side, port.shared.number, port.local)).collect(),
+            playing: state.playing,
         }
     }
 
@@ -319,6 +323,7 @@ impl Engine {
             state.phase = phase;
             state.link = None;
             state.news = None;
+            state.playing = false;
             drop(state);
             self.touch();
         };
@@ -371,9 +376,10 @@ impl Engine {
         loop {
             let told = news.borrow_and_update().as_deref().and_then(|t| serde_json::from_str::<News>(t).ok());
             let told = told.map(News::tidy);
-            let (mut link, mut ports) = (None, None);
+            let (mut link, mut ports, mut playing) = (None, None, false);
             if let Some(joined) = guest.joined.lock().await.as_mut() {
                 link = joined.link();
+                playing = joined.playing();
                 ports = joined.reclaim(&self.own_ports()).await.then(|| joined.ports.clone());
             }
             let now = status.borrow_and_update().clone();
@@ -386,7 +392,7 @@ impl Engine {
                     Status::PortsChanged => return None,
                     Status::Ended(reason) => return Some(reason),
                 }
-                state.link = link;
+                (state.link, state.playing) = (link, playing);
                 if let Some(ports) = ports {
                     state.record.ports = ports;
                 }

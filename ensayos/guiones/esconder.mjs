@@ -1,0 +1,71 @@
+// Cerrar con algo encendido: esconderse junto al reloj, volver y apagar.
+import { spawn } from 'node:child_process';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { program, run } from '../mando.mjs';
+import { crear, encender, jugar, puerto, windows } from '../pasos.mjs';
+import { anchos } from '../revisa.mjs';
+
+const seen = (p, yes) => p.until(`document.visibilityState === '${yes ? 'visible' : 'hidden'}'`, yes ? 'que vuelva' : 'que se esconda');
+const close = async p => { windows(p, 'cerrar'); await p.text('¿Cerrar bonfire?'); await p.wait(300); };
+const hide = async p => { await close(p); await p.click('Esconder'); await seen(p, false); };
+const ended = async (p, ms = 20000) => { for (let i = 0; i < ms / 50 && !p.ended(); i++) await p.wait(50); return p.ended(); };
+/** Las piezas del menú llevan números seguidos, y se hace uno nuevo cada vez. */
+const menu = (times, piece) => `menu ${1000 + 4 * (times - 1) + piece}`;
+const OPEN = 0, LEAVE = 2;
+
+await run({}, async (p, ok) => {
+  await p.resize(1180, 740);
+  await crear(p, 'Mundo de los viernes');
+  await encender(p);
+  const address = await puerto(p), steve = await jugar(address, 'Steve');
+  await p.text('Steve está jugando');
+
+  await close(p);
+  ok(await p.js(`document.querySelector('dialog').innerText.includes('Hay una persona jugando, y saldrá.')`), 'avisa de quien juega');
+  await p.shot('170-cerrar');
+  await anchos(p, ok)('cerrar', [320, 414]);
+  await p.click('Cancelar');
+  await p.gone('¿Cerrar bonfire?');
+
+  await hide(p);
+  await p.wait(500);
+  (await jugar(address, 'Marta')).destroy();
+  ok(!steve.destroyed, 'escondida, la partida sigue');
+  windows(p, menu(1, OPEN));
+  await seen(p, true);
+  ok(!await p.js(`!!document.querySelector('dialog[open]')`), 'vuelve sin la pregunta');
+  await p.text('Steve está jugando');
+
+  // Abrir bonfire otra vez trae la que estaba escondida.
+  await hide(p);
+  const again = spawn(program, [p.dir], { stdio: 'ignore' });
+  const code = await new Promise(r => again.on('exit', r));
+  await seen(p, true);
+  ok(code === 0, 'la segunda le cede el sitio a la primera');
+
+  // Con gente dentro, el menú del icono también pregunta.
+  await hide(p);
+  windows(p, menu(3, LEAVE));
+  await seen(p, true);
+  await p.text('¿Cerrar bonfire?');
+  await p.click('Apagar y cerrar');
+  ok(await ended(p), 'apaga y se cierra');
+  steve.destroy();
+});
+
+await run({ fresh: false }, async (p, ok) => {
+  await p.resize(1180, 740);
+  await p.click('Mundo de los viernes');
+  await encender(p);
+  const address = await puerto(p);
+  // Al apagar el PC, Windows pregunta a cada programa si puede.
+  await hide(p);
+  windows(p, 'apagar-pc');
+  ok(await ended(p), 'guarda y se cierra solo');
+  ok(readFileSync(join(p.dir, 'ventana-dijo.txt'), 'utf8') === '0', 'le pide a Windows que espere');
+  ok(await jugar(address, 'Nadie').then(() => false, () => true), 'el servidor ya no está');
+  const home = join(p.dir, 'bonfire/servidores'), [id] = readdirSync(home);
+  const last = JSON.parse(readFileSync(join(home, id, 'actividad.json'), 'utf8'))[0];
+  ok(JSON.stringify(last.what).includes('Off'), 'y se apagó bien: ' + JSON.stringify(last.what));
+});

@@ -96,6 +96,35 @@ async fn tcp_y_udp_llegan_enteros() {
     }
 }
 
+/// Para no cortarle la partida a quien cierra la ventana sin pensar.
+#[tokio::test]
+async fn se_sabe_si_el_juego_esta_abierto() {
+    let (tcp, udp) = (tcp_server().await, udp_server().await);
+    let host = Host::start("Prueba", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
+    let ana = enter(&host, "Ana").await;
+    assert!(!ana.playing());
+    // El chat de voz no es el juego.
+    assert!(udp_echo(ana.ports[1].local, b"hola").await);
+    assert!(!ana.playing());
+
+    let (game, _) = connect(ana.ports[0].local).await;
+    assert!(ana.playing());
+    drop(game);
+    timeout(LIMIT, async {
+        while ana.playing() {
+            sleep(Duration::from_millis(20)).await
+        }
+    })
+    .await
+    .unwrap();
+
+    let host = Host::start("Por UDP", vec![udp], Store::in_memory(), Network::Local).await.unwrap();
+    let ana = enter(&host, "Ana").await;
+    assert!(!ana.playing());
+    assert!(udp_echo(ana.ports[0].local, b"hola").await);
+    assert!(ana.playing());
+}
+
 #[tokio::test]
 async fn cada_amigo_tiene_su_ip() {
     let tcp = tcp_server().await;
@@ -204,8 +233,9 @@ async fn los_puertos_cambian_sin_pedir_otro_codigo() {
 #[tokio::test]
 async fn un_puerto_se_suelta_y_se_recupera_sin_salir() {
     let (tcp, page) = (tcp_server().await, tcp_server().await);
-    // En un solo PC, el número de la voz ya lo tendría el servidor de eco.
-    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // En un solo PC, el número de la voz ya lo tendría el servidor de eco. Tiene
+    // que ser de los que Windows no reparte, o se lo lleva otra prueba.
+    let free = (20_000..30_000).find(|port| std::net::UdpSocket::bind(("127.0.0.1", *port)).is_ok()).unwrap();
     let voice = Port { proto: Proto::Udp, number: free };
     let host = Host::start("Prueba", vec![tcp, voice, page], Store::in_memory(), Network::Local).await.unwrap();
     let mut ana = enter(&host, "Ana").await;

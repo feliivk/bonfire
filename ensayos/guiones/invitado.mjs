@@ -2,7 +2,7 @@
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
-import { jugar, puerto, state } from '../pasos.mjs';
+import { jugar, puerto, state, windows } from '../pasos.mjs';
 import { anchos } from '../revisa.mjs';
 
 await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok) => {
@@ -29,6 +29,13 @@ await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok
   ok(!(await p.js(`document.body.innerText.includes('No vas a oír')`)), 'la voz llega sin problemas');
   await p.wait(1000);
   await p.shot('22-invitado-jugando');
+  // Cerrar la ventana corta el túnel, así que no se hace sin preguntar.
+  await p.wait(2500);
+  windows(p, 'cerrar');
+  await p.text('Estás jugando en La isla de Marta, y se corta la partida.');
+  await p.wait(300);
+  await p.shot('22b-invitado-cerrar');
+  await p.click('Cancelar');
   me.destroy();
   // Con muchos mods, los nombres se quedan plegados.
   amigo('mods');

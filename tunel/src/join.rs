@@ -25,6 +25,8 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
 const MAX_LOCAL_SESSIONS: usize = 64;
+/// Un juego por UDP no avisa al cerrarse: si calla este tiempo, ya no está.
+const QUIET: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 pub enum JoinError {
@@ -84,11 +86,24 @@ pub struct Joined {
 struct Door {
     task: AbortHandle,
     udp: Option<Arc<LocalUdp>>,
+    /// Hay una copia por conexión abierta, además de esta y de la que guarda
+    /// quien las atiende.
+    flows: Arc<()>,
 }
 
 impl Joined {
     pub fn link(&self) -> Option<Link> {
         self.conn.borrow().as_ref().and_then(net::link)
+    }
+
+    /// Si el juego está usando ahora mismo su puerto, que es el primero.
+    pub fn playing(&self) -> bool {
+        let doors = self.doors.lock().unwrap();
+        let Some(game) = doors.first() else { return false };
+        match &game.udp {
+            Some(port) => port.table.lock().unwrap().by_addr.values().any(|(_, last)| last.elapsed() < QUIET),
+            None => Arc::strong_count(&game.flows) > 2,
+        }
     }
 
     /// Pide algo al anfitrión y espera su respuesta.
@@ -115,19 +130,20 @@ impl Joined {
     }
 
     async fn open(&mut self, index: usize, shared: Port, wanted: u16, avoid: &[u16]) -> io::Result<(Door, u16)> {
+        let flows = Arc::new(());
         match shared.proto {
             Proto::Tcp => {
                 let listener = bind_tcp(wanted, avoid).await?;
                 let local = listener.local_addr()?.port();
-                let task = self.tasks.spawn(accept_tcp(listener, shared.number, self.conn.clone()));
-                Ok((Door { task, udp: None }, local))
+                let task = self.tasks.spawn(accept_tcp(listener, shared.number, self.conn.clone(), flows.clone()));
+                Ok((Door { task, udp: None, flows }, local))
             }
             Proto::Udp => {
                 let socket = bind_udp(wanted, avoid).await?;
                 let local = socket.local_addr()?.port();
                 let port = Arc::new(LocalUdp { socket, table: Mutex::default() });
                 let task = self.tasks.spawn(read_udp(port.clone(), index as u8, self.conn.clone()));
-                Ok((Door { task, udp: Some(port) }, local))
+                Ok((Door { task, udp: Some(port), flows }, local))
             }
         }
     }
@@ -386,7 +402,7 @@ async fn bind_udp(port: u16, avoid: &[u16]) -> io::Result<UdpSocket> {
     Err(last.unwrap_or_else(|| io::ErrorKind::AddrInUse.into()))
 }
 
-async fn accept_tcp(listener: TcpListener, shared: u16, conn: watch::Receiver<Option<Connection>>) {
+async fn accept_tcp(listener: TcpListener, shared: u16, conn: watch::Receiver<Option<Connection>>, flows: Arc<()>) {
     loop {
         let Ok((mut game, _)) = listener.accept().await else {
             sleep(Duration::from_millis(100)).await;
@@ -395,7 +411,9 @@ async fn accept_tcp(listener: TcpListener, shared: u16, conn: watch::Receiver<Op
         let Some(conn) = conn.borrow().clone() else {
             continue; // Sin conexión: se cierra y el juego muestra su error.
         };
+        let open = flows.clone();
         tokio::spawn(async move {
+            let _open = open;
             game.set_nodelay(true)?;
             let (mut send, recv) = conn.open_bi().await?;
             send.write_all(&shared.to_be_bytes()).await?;

@@ -24,6 +24,7 @@ mod scratch;
 mod server;
 mod settings;
 mod shop;
+mod tray;
 mod ui;
 mod window;
 mod words;

@@ -38,7 +38,8 @@ nombre para ponerla sin volver a instalar nada.
 - **Amigos:** una invitación por persona, quién puede encender el servidor, quién
   es operador y la lista blanca con un clic. El chat de voz y el mapa también les
   llegan.
-- **Cuidar el mundo:** copias automáticas, horario y volver a encender si se cae.
+- **Cuidar el mundo:** copias automáticas, horario y volver a encender si se cae. Al
+  cerrar, la ventana se puede esconder junto al reloj con todo en marcha.
 - **Ajustes explicados**, y un apartado avanzado con la orden de arranque y
   `server.properties` con interruptores.
 

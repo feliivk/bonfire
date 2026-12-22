@@ -195,8 +195,9 @@ impl Engine {
         if picks.is_empty() && !old.waiting {
             return Ok(Some(false));
         }
+        let on = old.waiting || addons::is_on(&dir, &old.file);
         store.download(&picks, &dir, &self.progress(server, &label)).await?;
-        swap(server, &dir, old, picks)?;
+        swap(server, &dir, old, picks, on)?;
         Ok(Some(true))
     }
 
@@ -211,8 +212,9 @@ impl Engine {
         let (dir, label) = (self.addon_folder(&server)?, format!("Cambiando {}", old.title));
         let _working = self.work(&server, &label);
         let picks = store.switch(old, upload, &record.addons).await?;
+        let on = old.waiting || addons::is_on(&dir, &old.file);
         store.download(&picks, &dir, &self.progress(&server, &label)).await?;
-        swap(&server, &dir, old, picks)?;
+        swap(&server, &dir, old, picks, on)?;
         self.refresh_addons(&server);
         self.changed(&server);
         Ok(())
@@ -245,25 +247,22 @@ impl Engine {
     }
 
     pub fn enable_addon(&self, id: &str, file: &str, enabled: bool) -> Result<()> {
-        self.change_addon(id, |dir| addons::enable(dir, file, enabled))?;
-        let server = self.server(id)?;
-        server.edit(|r| r.addons.iter_mut().filter(|a| a.file == file).for_each(|a| a.waiting = false))?;
-        self.refresh_addons(&server);
-        Ok(())
+        let note = |r: &mut Record| r.addons.iter_mut().filter(|a| a.file == file).for_each(|a| a.waiting = false);
+        self.change_addon(id, |dir| addons::enable(dir, file, enabled), note)
     }
 
     pub fn remove_addon(&self, id: &str, file: &str) -> Result<()> {
-        self.change_addon(id, |dir| addons::remove(dir, file))?;
-        let server = self.server(id)?;
-        server.edit(|r| r.addons.retain(|a| a.file != file))?;
-        self.refresh_addons(&server);
-        Ok(())
+        self.change_addon(id, |dir| addons::remove(dir, file), |r| r.addons.retain(|a| a.file != file))
     }
 
-    fn change_addon(&self, id: &str, change: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    /// Cambia el archivo y lo apunta. Mientras se actualizan no se puede: la lista
+    /// nueva se escribiría encima.
+    fn change_addon(&self, id: &str, change: impl FnOnce(&Path) -> Result<()>, note: impl FnOnce(&mut Record)) -> Result<()> {
         let server = self.server(id)?;
+        let _busy = self.reserve(&server)?;
         ensure!(!server.state().phase.alive(), IN_USE);
         change(&self.addon_folder(&server)?)?;
+        server.edit(note)?;
         self.refresh_addons(&server);
         self.changed(&server);
         Ok(())
@@ -340,10 +339,9 @@ fn loader_name(loader: &str) -> &str {
     }
 }
 
-/// Pone lo descargado en el lugar de lo que había, sin encender lo que el
-/// usuario apagó. Lo que esperaba una versión sí vuelve.
-fn swap(server: &Server, dir: &Path, old: &Installed, picks: Vec<Pick>) -> Result<()> {
-    let on = old.waiting || addons::is_on(dir, &old.file);
+/// Pone lo descargado en el lugar de lo que había. `on` se mira antes de
+/// descargar: el nuevo puede llamarse igual que uno que el usuario apagó.
+fn swap(server: &Server, dir: &Path, old: &Installed, picks: Vec<Pick>, on: bool) -> Result<()> {
     let mut picks = picks.into_iter().map(|p| p.record);
     let new = match picks.next() {
         Some(new) => {

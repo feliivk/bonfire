@@ -47,7 +47,7 @@ fn main() {
     for (row, img) in
         [camp(Some(Flame::Brasa), &names), camp(None, &names[..2]), camp(Some(Flame::Alma), &names[..3])].into_iter().enumerate()
     {
-        let middle = imageops::crop_imm(&img, 90, 0, 300, SCENE.1).to_image();
+        let middle = imageops::crop_imm(&img, HEARTH.0 as u32 - 150, 0, 300, SCENE.1).to_image();
         imageops::overlay(&mut board, &middle, 0, row as i64 * i64::from(SCENE.1 + 4));
     }
     let foot = i64::from((SCENE.1 + 4) * 3) + 4;
@@ -60,6 +60,8 @@ fn main() {
         imageops::overlay(&mut board, &one, 222 + (i as i64 % 3) * 16, foot + (i as i64 / 3) * 17);
     }
     art::scale(&board, 4).save(dir.join("escena.png")).unwrap();
+    // Entera, para ver también los lados.
+    art::scale(&camp(Some(Flame::Brasa), &names), 2).save(dir.join("ancha.png")).unwrap();
     std::fs::write(dir.join("bonfire.ico"), art::ico(&[16, 32, 48, 64, 128, 256].map(icon)).unwrap()).unwrap();
     icon(64).save(dir.join("bonfire.png")).unwrap();
     // Todos juntos y agrandados, para mirarlos.

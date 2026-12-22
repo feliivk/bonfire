@@ -65,12 +65,19 @@ fn Land(flame: Flame, light: Light, campers: Vec<String>, children: Element) -> 
     }
 }
 
+/// `small` lo deja en una tira baja, para cuando lo que importa está debajo.
 #[component]
-pub fn Camp(flame: Flame, light: Light, #[props(default)] campers: Vec<String>, children: Element) -> Element {
+pub fn Camp(
+    flame: Flame,
+    light: Light,
+    #[props(default)] campers: Vec<String>,
+    #[props(default)] small: bool,
+    children: Element,
+) -> Element {
     let extra = campers.len().saturating_sub(SEATS);
     let seated: Vec<String> = campers.into_iter().take(SEATS).collect();
     rsx! {
-        header { class: "camp", "data-flame": flame.id(), "data-light": light.id(),
+        header { class: "camp", "data-flame": flame.id(), "data-light": light.id(), "data-small": if small { "" },
             Land { flame, light, campers: seated,
                 if light != Light::Out {
                     div { class: "fire", div {} }

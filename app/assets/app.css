@@ -223,9 +223,9 @@ summary::marker { color: var(--color-muted); }
   bottom: 0;
   left: 50%;
   left: round(50%, 1px);
-  width: calc(480 * var(--px));
+  width: calc(960 * var(--px));
   height: calc(84 * var(--px));
-  margin-left: calc(-240 * var(--px));
+  margin-left: calc(-480 * var(--px));
 }
 /* Con menos sitio se corre a la izquierda, para que los botones no tapen la luna. */
 .camp:has(.camp-head > *) .camp-land { left: round(min(50%, 100% - 140 * var(--px)), 1px); }
@@ -246,7 +246,7 @@ summary::marker { color: var(--color-muted); }
 
 .fire {
   position: absolute;
-  left: calc(227 * var(--px));
+  left: calc(467 * var(--px));
   top: calc(30 * var(--px));
   width: calc(26 * var(--px));
   height: calc(38 * var(--px));
@@ -288,7 +288,7 @@ summary::marker { color: var(--color-muted); }
 
 .camp-more {
   position: absolute;
-  left: calc(330 * var(--px));
+  left: calc(570 * var(--px));
   top: calc(56 * var(--px));
 }
 
@@ -311,6 +311,24 @@ summary::marker { color: var(--color-muted); }
 .camp-head .btn-icon { width: var(--control); }
 
 .camp-name > .status { max-width: 26rem; }
+
+/* El mismo claro visto desde lejos: del suelo a la punta de la llama. `--half` es
+ * lo que ocupa a cada lado del fuego quien está sentado. */
+.camp[data-small] { --px: var(--px-xs); --seats: 1; --half: calc((19 + 24 * var(--seats)) * var(--px)); height: calc(48 * var(--px)); min-height: 0; }
+.camp[data-small] .camp-land { bottom: calc(-10 * var(--px)); left: 50%; }
+/* En el centro si cabe y, si no, en el hueco entre el nombre y los botones. */
+@supports (left: anchor(--camp-row left)) {
+  .camp[data-small] .camp-land { left: round(min(max(50%, anchor(--camp-name right, 50%) + var(--half)), anchor(--camp-row left, 100%) - var(--half)), 1px); }
+}
+.camp[data-small] :is(.camper span, .camp-more), .camp[data-small] .camper:nth-child(n + 3 of .camper) { display: none; }
+.camp[data-small] .camp-head { position: relative; align-items: center; height: 100%; padding-block: 0; }
+.camp[data-small] .camp-name { gap: 0; margin-right: calc(2 * var(--half)); anchor-name: --camp-name; }
+.camp[data-small] .camp-head > .row { anchor-name: --camp-row; }
+.camp[data-small] .status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.camp[data-small] .camp-title img { width: 32px; height: 32px; }
+.camp[data-small] h1 { overflow: hidden; font-size: var(--text-lg); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+/* Lo que está haciendo ya dice cómo está. */
+.camp[data-small] .camp-name:has(.progress) > .status { display: none; }
 .status { display: flex; align-items: baseline; gap: var(--space-xs); color: var(--color-ink-2); }
 .status i {
   flex: none;
@@ -1116,6 +1134,12 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 @container stage (min-width: 1400px) { .camp { --px: var(--px-m); } }
 @container stage (min-width: 1880px) { .camp { --px: var(--px-l); } }
 @container stage (min-width: 2350px) { .camp { --px: var(--px-xl); } }
+@container stage (min-width: 1100px) {
+  .camp[data-small] { --seats: 2; }
+  .camp[data-small] .camper:nth-child(-n + 4 of .camper) { display: block; }
+}
+@container stage (min-width: 1880px) { .camp[data-small] { --px: var(--px-s); } }
+@container stage (min-width: 2350px) { .camp[data-small] { --px: var(--px-m); } }
 
 @container stage (max-width: 880px) {
   .settings { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
@@ -1159,11 +1183,17 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .camp:not(:has(.camp-name)) .camp-land { left: 50%; }
   .camp-head:has(.camp-name) { position: relative; flex-direction: column; gap: var(--space-md); padding-block: var(--space-md) var(--space-xs); background: var(--color-paper); }
   .camp-head:has(> .btn-icon):has(.camp-name) { flex-direction: row; }
+  .camp[data-small]:has(.camp-name) { height: auto; padding-top: calc(42 * var(--px)); }
+  .camp[data-small]:has(.camp-name) .camp-land { left: 50%; top: calc(-29 * var(--px)); }
+  .camp[data-small] .camper:nth-child(-n + 4 of .camper) { display: block; }
+  .camp[data-small] .camp-head { flex-direction: row; gap: var(--space-sm); height: auto; padding-block: var(--space-xs); }
+  .camp[data-small] .camp-name { margin-right: 0; }
+  .camp[data-small] .camp-head > .row { gap: var(--space-xs); }
+  /* El dibujo basta: con las palabras no cabría el nombre o el tercer botón. */
+  .camp[data-small] .btn:has(> :is(.icon, .wait)), .camp-head > .row > .btn:nth-last-child(2):not(:first-child) { width: var(--control); padding: 0; justify-content: center; }
+  :is(.camp[data-small] .btn:has(> :is(.icon, .wait)), .camp-head > .row > .btn:nth-last-child(2):not(:first-child)) > span:not(.icon, .wait) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .setting { grid-template-columns: minmax(0, 1fr); }
   .setting > .input, .setting > .stack-s, .setting > .order { width: 100%; }
-  .hit { grid-template-columns: auto minmax(0, 1fr); }
-  .hit-side { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 var(--space-sm); }
-  .hit-about { white-space: normal; }
   .picked { grid-template-columns: auto minmax(0, 1fr); }
   .picked > .btn { grid-column: 2; justify-self: start; }
   .setting[data-switch] { grid-template-columns: minmax(0, 1fr) auto; }
@@ -1192,6 +1222,13 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .rail-actions { flex: none; flex-direction: row; padding: var(--space-xs) 0; }
   .rail-actions .btn { width: var(--control); padding: 0; justify-content: center; }
   .rail-actions .btn span:not(.icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+/* Estas listas también salen en diálogos, que no están en la página. */
+@media (max-width: 560px) {
+  .hit { grid-template-columns: auto minmax(0, 1fr); }
+  .hit-side { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 var(--space-sm); }
+  .hit-about { white-space: normal; }
 }
 
 @media (prefers-reduced-motion: reduce) {

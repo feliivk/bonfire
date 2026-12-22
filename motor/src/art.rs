@@ -206,13 +206,19 @@ pub fn flame_sheet(color: Flame, strength: f32, (w, h): (u32, u32)) -> RgbaImage
     sheet
 }
 
-pub const SCENE: (u32, u32) = (480, 84);
+pub const SCENE: (u32, u32) = (960, 84);
 /// Dónde se apoyan los leños en la escena.
-pub const HEARTH: (i32, i32) = (240, 67);
+pub const HEARTH: (i32, i32) = (480, 67);
+/// Lo del centro se coloca contando desde aquí. Los lados, que solo se ven en
+/// una ventana ancha, se alargan sin moverlo.
+const EDGE: i32 = 240;
+/// El ancho de cada tramo donde se reparte lo que cae al azar.
+const STRETCH: i32 = 480;
 
 /// El claro del bosque. `light` es el fuego que lo ilumina, si está encendido.
 pub fn scene(light: Option<Flame>) -> RgbaImage {
     let (w, h) = (SCENE.0 as i32, SCENE.1 as i32);
+    let (first, last) = (-EDGE, w - EDGE);
     let mut img = RgbaImage::new(SCENE.0, SCENE.1);
     let sky = [rgb(0x0d1821), rgb(0x101f29), rgb(0x142831), rgb(0x193339), rgb(0x1f3f42)];
     for y in 0..h {
@@ -221,12 +227,13 @@ pub fn scene(light: Option<Flame>) -> RgbaImage {
             put(&mut img, x, y, sky[dither(level, x, y).min(4)]);
         }
     }
-    for i in 0..110 {
-        let (x, y) = ((hash(i, 1, 41) * w as f32) as i32, (hash(i, 2, 41).powf(1.3) * 40.0) as i32);
+    for (i, start, salt) in scattered(110) {
+        let (x, y) =
+            (EDGE + start + (hash(i, 1, 41 + salt) * STRETCH as f32) as i32, (hash(i, 2, 41 + salt).powf(1.3) * 40.0) as i32);
         // Sobre la izquierda va el nombre del servidor: ahí, apenas se ven.
         let tone = if x < HEARTH.0 - 25 && y < 30 {
             0x263d46
-        } else if hash(i, 3, 41) > 0.75 {
+        } else if hash(i, 3, 41 + salt) > 0.75 {
             0xdfe9d8
         } else {
             0x56737a
@@ -238,7 +245,7 @@ pub fn scene(light: Option<Flame>) -> RgbaImage {
         for x in -6..=6i32 {
             let (full, bite) = (x * x + y * y, (x + 3) * (x + 3) + (y + 1) * (y + 1));
             if full <= 38 && bite > 34 {
-                put(&mut img, 291 + x, 12 + y, if full > 26 { rgb(0xc9cfae) } else { rgb(0xf2edcf) });
+                put(&mut img, HEARTH.0 + 51 + x, 12 + y, if full > 26 { rgb(0xc9cfae) } else { rgb(0xf2edcf) });
             }
         }
     }
@@ -252,13 +259,13 @@ pub fn scene(light: Option<Flame>) -> RgbaImage {
     ];
     for (tone, step, tall, extra, foot, gap, seed) in rows {
         if gap == 0 {
-            for x in 0..w {
+            for x in first..last {
                 let ridge = foot - (noise(x as f32 * 0.03, 0.5, 9, seed) * 9.0) as i32;
-                (ridge..h).for_each(|y| put(&mut img, x, y, tone));
+                (ridge..h).for_each(|y| put(&mut img, EDGE + x, y, tone));
             }
         }
-        for i in 0..=w / step {
-            let x = i * step + (hash(i, 4, seed) * step as f32) as i32;
+        for i in first / step - 1..=last / step {
+            let x = EDGE + i * step + (hash(i, 4, seed) * step as f32) as i32;
             let away = (x - HEARTH.0).abs();
             if away < gap {
                 continue;
@@ -270,16 +277,16 @@ pub fn scene(light: Option<Flame>) -> RgbaImage {
     }
 
     let ground = [rgb(0x0f2023), rgb(0x142a2b), rgb(0x193331)];
-    for x in 0..w {
+    for x in first..last {
         let edge = 60 - (noise(x as f32 * 0.05, 0.5, 9, 71) * 4.0) as i32;
         for y in edge..h {
             let far = 1.0 - (y - edge) as f32 / (h - edge) as f32;
             let tone = far * 1.7 + noise(x as f32 * 0.09, y as f32 * 0.3, 90, 72) * 0.7 - 0.2;
-            put(&mut img, x, y, ground[dither(tone.max(0.0), x, y).min(2)]);
+            put(&mut img, EDGE + x, y, ground[dither(tone.max(0.0), x, y).min(2)]);
         }
     }
-    for i in 0..260 {
-        let (x, y) = ((hash(i, 6, 73) * w as f32) as i32, 62 + (hash(i, 7, 73) * 22.0) as i32);
+    for (i, start, salt) in scattered(260) {
+        let (x, y) = (EDGE + start + (hash(i, 6, 73 + salt) * STRETCH as f32) as i32, 62 + (hash(i, 7, 73 + salt) * 22.0) as i32);
         put(&mut img, x, y, rgb(0x22423b));
         put(&mut img, x, y - 1, rgb(0x1c3835));
     }
@@ -289,6 +296,12 @@ pub fn scene(light: Option<Flame>) -> RgbaImage {
     }
     logs(&mut img, HEARTH.0, HEARTH.1, light);
     img
+}
+
+/// Reparte `each` cosas en cada tramo: cuál es, dónde empieza su tramo y qué
+/// sumar al azar para que no salgan todos iguales.
+fn scattered(each: i32) -> impl Iterator<Item = (i32, i32, u32)> {
+    [(0, 0), (-STRETCH, 500), (STRETCH, 900)].into_iter().flat_map(move |(start, salt)| (0..each).map(move |i| (i, start, salt)))
 }
 
 /// Convierte un nivel con decimales en uno entero con una trama de puntos.

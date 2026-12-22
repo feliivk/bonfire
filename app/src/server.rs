@@ -50,6 +50,8 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
             flame: record.flame,
             light: Light::of(&view),
             campers: view.players.iter().map(|p| words::who(p).to_string()).collect::<Vec<_>>(),
+            // Donde hay que leer o escribir, el sitio es para eso.
+            small: tab() != Tab::Friends,
             div { class: "camp-name",
                 div { class: "camp-title",
                     if record.icon != Look::Fire {

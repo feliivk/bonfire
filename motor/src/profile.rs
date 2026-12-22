@@ -105,9 +105,22 @@ pub struct Kind {
     /// abierto para siempre; si después se calla, bonfire lo cierra. No se pone
     /// en los que siguen escribiendo en el disco más tarde, como Paper.
     pub saved: Option<Pattern>,
+    pub shouts: Option<Shouts>,
     /// No se ofrece al crear uno nuevo; solo sale al importar.
     #[serde(default)]
     pub hidden: bool,
+}
+
+/// Este tipo anuncia el servidor a toda la casa por su cuenta, aunque desde ella
+/// no se pueda entrar. Aquí dice dónde se apaga.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Shouts {
+    /// Con `{world}`. Si ninguno está, se escribe el último.
+    pub files: Vec<String>,
+    pub key: String,
+    /// Ese archivo nuevo, con `{value}`. El juego le añade lo que falte.
+    pub new: Option<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]

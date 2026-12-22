@@ -1,14 +1,15 @@
 //! Enciende un servidor que ya está en bonfire y entra en él como lo haría un
 //! amigo, por el túnel, para probarlo con un Minecraft de verdad:
 //!
-//! `cargo run --release -p motor --example anfitrion -- C:\carpeta [internet] [jugar «instancia»]`
+//! `cargo run --release -p motor --example anfitrion -- C:\carpeta [internet] [anunciar] [jugar «instancia»]`
 //!
 //! En la carpeta tiene que haber una `bonfire` con el servidor. Deja escrita la
 //! dirección en `direccion.txt`, manda al servidor cada línea de `orden.txt` y
 //! espera a que aparezca un archivo `fin`. La orden `admitir` mete en la lista
 //! blanca a quien se haya quedado fuera. Si no enciende por un mod, hace lo que
-//! propone la ventana. Con `jugar` abre él el Minecraft de esa instancia, como el
-//! botón de la ventana, y lo anuncia al que esté abierto en este PC.
+//! propone la ventana. Con `anunciar`, el servidor sale en la lista del Minecraft
+//! que esté abierto en este PC. Con `jugar`, además, abre él el de esa instancia,
+//! como el botón de la ventana.
 
 use anyhow::{Context, Result, ensure};
 use motor::sources::Endpoints;
@@ -47,12 +48,12 @@ async fn main() -> Result<()> {
     let _ = std::fs::remove_dir_all(dir.join("amigo"));
 
     // Quien entra mira los launchers de verdad de este PC, y solo si se pide.
-    let theirs = match with {
-        Some(_) => {
+    let theirs = match with.is_some() || words.iter().any(|a| a == "anunciar") {
+        true => {
             let Places { launchers, programs, nearby, .. } = Places::usual();
             Places { launchers, programs, nearby, ..Places::default() }
         }
-        None => Places::default(),
+        false => Places::default(),
     };
     let host = open(&dir.join("bonfire"), network, Places::default()).await?;
     let guest = open(&dir.join("amigo"), network, theirs).await?;

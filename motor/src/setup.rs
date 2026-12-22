@@ -470,6 +470,10 @@ impl Engine {
         if let Some(icon) = &game.icon {
             files::save(&server.files().join(icon), &self.icon_of(server)?)?;
         }
+        if let Some(rules) = game.kind(&record.kind).ok().and_then(|k| k.shouts.as_ref()) {
+            // Sin esto el servidor enciende igual: no se para por ello.
+            let _ = rules.keep_to(&server.files(), &server.record().world, record.lan);
+        }
         Ok(facts)
     }
 

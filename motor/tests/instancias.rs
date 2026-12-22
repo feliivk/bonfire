@@ -113,6 +113,14 @@ async fn trae_un_servidor_hecho_a_mano_y_lo_enciende_igual() {
     }
     off(&engine, &id).await;
     assert_eq!(photo(&files), before, "el original no se toca");
+
+    // Forge lo anuncia en casa mientras desde ella se pueda entrar.
+    let told = || text(own.join("defaultconfigs/forge-server.toml"));
+    assert!(told().contains("advertiseDedicatedServerToLan = true"), "{}", told());
+    engine.edit(&id, |r| r.lan = false).unwrap();
+    self::on(&engine, &id).await;
+    assert!(told().contains("advertiseDedicatedServerToLan = false"), "{}", told());
+    off(&engine, &id).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

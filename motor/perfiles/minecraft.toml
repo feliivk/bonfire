@@ -469,6 +469,12 @@ folder = "mods"
 project_type = "mod"
 loaders = ["neoforge"]
 curseforge = { class = "mc-mods", loader = 6 }
+[kinds.shouts]
+files = [
+  "{world}/serverconfig/neoforge-server.toml", "{world}/serverconfig/forge-server.toml", "config/neoforge-server.toml",
+]
+key = "advertiseDedicatedServerToLan"
+new = "advertiseDedicatedServerToLan = {value}\n"
 
 [[kinds]]
 id = "forge"
@@ -484,6 +490,11 @@ folder = "mods"
 project_type = "mod"
 loaders = ["forge"]
 curseforge = { class = "mc-mods", loader = 1 }
+# El mundo se queda con una copia de lo que haya en `defaultconfigs`.
+[kinds.shouts]
+files = ["{world}/serverconfig/forge-server.toml", "defaultconfigs/forge-server.toml"]
+key = "advertiseDedicatedServerToLan"
+new = "[server]\n\tadvertiseDedicatedServerToLan = {value}\n"
 
 # Los dos que siguen solo salen al importar un servidor que ya existía. bonfire
 # lo arranca con su propio programa y no lo actualiza.
@@ -519,6 +530,9 @@ folder = "mods"
 project_type = "mod"
 loaders = ["forge"]
 curseforge = { class = "mc-mods", loader = 1 }
+[kinds.shouts]
+files = ["{world}/serverconfig/forge-server.toml", "{world}/serverconfig/neoforge-server.toml", "config/neoforge-server.toml"]
+key = "advertiseDedicatedServerToLan"
 
 # ── Ajustes ───────────────────────────────────────────────────
 

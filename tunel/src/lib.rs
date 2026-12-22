@@ -5,11 +5,13 @@ mod code;
 mod host;
 mod join;
 mod net;
+mod ports;
 mod wire;
 
 pub use code::InviteCode;
 pub use host::{Friend, Host, Request, Store};
 pub use iroh::{EndpointAddr, SecretKey};
-pub use join::{JoinError, Joined, LocalPort, Status, join, load_or_create_key, port_is_free};
+pub use join::{JoinError, Joined, LocalPort, Status, join, load_or_create_key};
 pub use net::{Link, Network};
+pub use ports::port_is_free;
 pub use wire::{Port, Proto};

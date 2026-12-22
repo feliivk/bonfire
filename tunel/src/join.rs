@@ -4,6 +4,7 @@
 use crate::code::{InviteCode, Token};
 use crate::host::is_port_closed;
 use crate::net::{self, Link, Network};
+use crate::ports::{port_is_free, tcp_taken, udp_taken};
 use crate::wire::{
     ALPN, CLOSE_REPLACED, CLOSE_REVOKED, Port, Proto, REQUEST_PORT, Reassembler, Reply, read_msg, send_packet, write_msg,
 };
@@ -14,12 +15,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
 use std::io;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::net::{TcpListener, TcpSocket, UdpSocket};
+use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::watch;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{sleep, timeout};
@@ -338,43 +339,6 @@ async fn supervise(
     }
 }
 
-/// Windows deja abrir 127.0.0.1:P aunque otro programa tenga 0.0.0.0:P. Si ese
-/// programa fuera el propio servidor (probando en un solo PC), el túnel se
-/// conectaría consigo mismo sin fin. Por eso se mira también la IP general.
-fn tcp_taken(port: u16) -> bool {
-    let probe = |socket: io::Result<TcpSocket>, addr: SocketAddr| {
-        let Ok(socket) = socket else { return false };
-        #[cfg(unix)]
-        let _ = socket.set_reuseaddr(true);
-        // Sin `listen`, así el cortafuegos no pregunta nada.
-        matches!(socket.bind(addr), Err(e) if e.kind() == io::ErrorKind::AddrInUse)
-    };
-    probe(TcpSocket::new_v4(), (Ipv4Addr::UNSPECIFIED, port).into())
-        || probe(TcpSocket::new_v6(), (Ipv6Addr::UNSPECIFIED, port).into())
-}
-
-fn udp_taken(port: u16) -> bool {
-    let in_use = |r: io::Result<std::net::UdpSocket>| matches!(r, Err(e) if e.kind() == io::ErrorKind::AddrInUse);
-    in_use(std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)))
-        || in_use(std::net::UdpSocket::bind((Ipv6Addr::UNSPECIFIED, port)))
-}
-
-/// Si un programa podría abrir ese puerto en este PC.
-pub fn port_is_free(port: Port) -> bool {
-    let local = (Ipv4Addr::LOCALHOST, port.number);
-    match port.proto {
-        Proto::Tcp => {
-            let probe = TcpSocket::new_v4().and_then(|s| {
-                #[cfg(unix)]
-                s.set_reuseaddr(true)?;
-                s.bind(local.into())
-            });
-            !tcp_taken(port.number) && probe.is_ok()
-        }
-        Proto::Udp => !udp_taken(port.number) && std::net::UdpSocket::bind(local).is_ok(),
-    }
-}
-
 /// El puerto pedido, los siguientes y, si nada va, el que diga el sistema.
 fn candidates(port: u16, avoid: &[u16]) -> impl Iterator<Item = u16> {
     (port..=port.saturating_add(20)).filter(|p| !avoid.contains(p)).chain([0])
@@ -521,19 +485,6 @@ mod tests {
         let mut buf = [0u8; 1];
         assert!(recv.read_exact(&mut buf).await.is_err());
         assert!(timeout(Duration::from_millis(300), private.accept()).await.is_err());
-    }
-
-    /// Un servidor de verdad abre su puerto en 0.0.0.0, y Windows dejaría abrirlo
-    /// otra vez en 127.0.0.1: el túnel se conectaría consigo mismo. Aquí se
-    /// apartan sin escuchar, para que el cortafuegos no pregunte nada.
-    #[test]
-    fn un_puerto_abierto_en_la_red_esta_ocupado() {
-        let tcp = TcpSocket::new_v4().unwrap();
-        tcp.bind((Ipv4Addr::UNSPECIFIED, 0).into()).unwrap();
-        let udp = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
-        for (proto, addr) in [(Proto::Tcp, tcp.local_addr().unwrap()), (Proto::Udp, udp.local_addr().unwrap())] {
-            assert!(!port_is_free(Port { proto, number: addr.port() }), "{proto:?}");
-        }
     }
 
     #[test]

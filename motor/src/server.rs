@@ -320,6 +320,13 @@ pub(crate) struct Launched {
     pub addons: Vec<String>,
 }
 
+/// Lo que abre un mod en un puerto propio: el chat de voz o el mapa.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Side {
+    pub name: String,
+    pub page: bool,
+}
+
 pub(crate) struct State {
     pub record: Arc<Record>,
     pub phase: Phase,
@@ -334,6 +341,8 @@ pub(crate) struct State {
     pub addons: Arc<Vec<Addon>>,
     pub job: Option<Job>,
     pub fall: Fall,
+    /// Lo que se comparte además del juego, con su puerto en este PC.
+    pub sides: Vec<(Side, u16)>,
     pub events: VecDeque<Event>,
     /// Alguien jugó desde la última copia.
     pub played: bool,
@@ -413,6 +422,7 @@ impl Server {
                 addons: Arc::default(),
                 job: None,
                 fall: Fall::default(),
+                sides: vec![],
                 events,
                 played: false,
                 falls: vec![],

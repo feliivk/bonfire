@@ -144,7 +144,9 @@ pub async fn join(
     let mut local = Vec::new();
     let mut udp = Vec::new();
     for (index, shared) in ports.iter().enumerate() {
-        let wanted = previous.get(index).filter(|p| p.shared.proto == shared.proto).map_or(shared.number, |p| p.local);
+        // Los demás puertos los busca el juego por su número: se pide siempre ese.
+        let before = previous.get(index).filter(|p| index == 0 && p.shared.proto == shared.proto);
+        let wanted = before.map_or(shared.number, |p| p.local);
         let index = index as u8;
         match shared.proto {
             Proto::Tcp => {

@@ -12,7 +12,9 @@ use motor::schedule::Schedule;
 use motor::*;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tokio::net::TcpStream;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::time::timeout;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn de_crear_a_jugar_con_un_amigo() {
@@ -157,6 +159,55 @@ async fn un_amigo_con_permiso_lo_enciende() {
     engine.shutdown().await;
     // Con la ventana del anfitrión cerrada, el amigo lo ve ausente y sigue probando.
     until(&friend, "ausente", |s| s.guests[0].phase != GuestPhase::Online).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn el_chat_de_voz_y_el_mapa_tambien_llegan() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("voz"), Folder::new("voz-amigo"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Voz")).await;
+    let code = engine.invite(&id, "Luis").await.unwrap();
+    let friend = open(&away.0, &origin).await.unwrap();
+    friend.join_at(&code, engine.host_addr(&id)).unwrap();
+    let before = until(&friend, "la conexión", |s| s.guests[0].news.is_some()).await.guests.remove(0);
+    assert_eq!(before.sides, []);
+
+    // Los mods escriben su puerto la primera vez que arrancan.
+    let numbers = (port(), port());
+    let voice = UdpSocket::bind(("127.0.0.1", numbers.0)).await.unwrap();
+    let map = TcpListener::bind(("127.0.0.1", numbers.1)).await.unwrap();
+    let files = engine.server_folder(&id).unwrap();
+    for (file, body) in [
+        ("plugins/voicechat/voicechat-server.properties", format!("# port=1\nport={}\nbind_address=\n", numbers.0)),
+        ("plugins/BlueMap/webserver.conf", format!("enabled: true\n  port: {}\n", numbers.1)),
+    ] {
+        std::fs::create_dir_all(files.join(file).parent().unwrap()).unwrap();
+        std::fs::write(files.join(file), body).unwrap();
+    }
+    engine.start(&id).await.unwrap();
+    phase(&engine, Phase::On).await;
+    let now = until(&friend, "los puertos nuevos", |s| s.guests[0].sides.len() == 2).await.guests.remove(0);
+    assert_eq!(now.address, before.address, "la dirección del juego no cambia");
+    assert_eq!((now.sides[0].name.as_str(), now.sides[1].name.as_str()), ("Chat de voz", "Mapa"));
+    // En un solo PC el número ya lo tiene el servidor, y el juego no la oiría.
+    assert!(now.sides[0].blocked && now.sides[0].page.is_none());
+
+    let page = now.sides[1].page.clone().unwrap();
+    let mut visit = TcpStream::connect(page.trim_start_matches("http://")).await.unwrap();
+    visit.write_all(b"hola").await.unwrap();
+    let (mut arrived, mut heard) = (map.accept().await.unwrap().0, [0; 4]);
+    arrived.read_exact(&mut heard).await.unwrap();
+    assert_eq!(&heard, b"hola");
+    let mouth = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let mut said = vec![0; 2000];
+    let size = loop {
+        mouth.send_to(&[7; 1100], ("127.0.0.1", numbers.0 + 1)).await.unwrap();
+        if let Ok(Ok((size, _))) = timeout(Duration::from_millis(500), voice.recv_from(&mut said)).await {
+            break size;
+        }
+    };
+    assert_eq!(size, 1100, "la voz llega entera");
+    (engine.shutdown().await, friend.shutdown().await);
 }
 
 #[tokio::test(flavor = "multi_thread")]

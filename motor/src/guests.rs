@@ -4,7 +4,7 @@ use crate::art::Flame;
 use crate::engine::{Engine, address};
 use crate::files;
 use crate::providers::Provider;
-use crate::server::{Phase, State};
+use crate::server::{Phase, Side, State};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -34,6 +34,30 @@ pub struct News {
     /// El modpack que tiene que instalar.
     #[serde(default)]
     pub pack: Option<PackNews>,
+    /// Lo que va por los puertos que siguen al del juego, en su orden.
+    #[serde(default)]
+    pub sides: Vec<Side>,
+}
+
+/// Algo del servidor que no es el juego y que también llega por el túnel.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SideView {
+    pub name: String,
+    /// La dirección para el navegador, si es una página.
+    pub page: Option<String>,
+    /// El juego lo busca con un número fijo, y otro programa lo ocupa aquí.
+    pub blocked: bool,
+}
+
+impl SideView {
+    /// `wanted` es el puerto que tiene en el servidor y `here`, el de este PC.
+    pub(crate) fn new(side: &Side, wanted: u16, here: u16) -> SideView {
+        SideView {
+            name: side.name.clone(),
+            page: side.page.then(|| format!("http://{}", address(here))),
+            blocked: !side.page && here != wanted,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -85,6 +109,7 @@ impl News {
             can_start: record.friends.get(friend).is_some_and(|a| a.can_start),
             mods: record.addons.iter().filter(|a| a.friends).map(|a| a.title.clone()).collect(),
             count: state.addons.iter().filter(|a| a.enabled).count(),
+            sides: state.sides.iter().map(|(side, _)| side.clone()).collect(),
             pack: record.pack.as_ref().map(|p| PackNews {
                 provider: p.provider.name().into(),
                 slug: p.slug.clone(),
@@ -107,6 +132,8 @@ impl News {
         self.players.iter_mut().for_each(|p| cut(p, 24));
         self.mods.truncate(Self::MODS);
         self.mods.iter_mut().for_each(|m| cut(m, 60));
+        self.sides.truncate(8);
+        self.sides.iter_mut().for_each(|s| cut(&mut s.name, 24));
         if let Some(pack) = &mut self.pack {
             cut(&mut pack.title, 60);
             cut(&mut pack.version, 40);
@@ -152,6 +179,7 @@ pub struct GuestView {
     pub news: Option<News>,
     pub link: Option<Link>,
     pub address: Option<String>,
+    pub sides: Vec<SideView>,
 }
 
 pub(crate) struct Guest {
@@ -185,6 +213,8 @@ impl Guest {
     pub fn view(&self) -> GuestView {
         let state = self.state.lock().unwrap();
         let record = &state.record;
+        let told = state.news.iter().flat_map(|n| &n.sides);
+        let sides = told.zip(record.ports.iter().skip(1));
         GuestView {
             id: record.id,
             name: record.name.clone(),
@@ -195,6 +225,7 @@ impl Guest {
             news: state.news.clone(),
             link: state.link,
             address: record.ports.first().map(|p| address(p.local)),
+            sides: sides.map(|(side, port)| SideView::new(side, port.shared.number, port.local)).collect(),
         }
     }
 

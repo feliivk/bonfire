@@ -14,6 +14,8 @@ await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok
   await p.until(`${state} === 'Apagado'`);
   await p.shot('21-invitado-apagado');
   ok(!(await p.js(`!!document.querySelector('.camp-head .btn-main')`)), 'sin permiso no hay botón de encender');
+  amigo('voz');
+  await p.wait(300);
   amigo('permitir');
   await p.until(`!!document.querySelector('.camp-head .btn-main')`, 'botón de encender');
   await p.click('Encender');
@@ -21,6 +23,9 @@ await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok
   await p.until(`document.querySelector('.camp').dataset.light === 'high'`, 'encendido');
   const me = await jugar(await puerto(p), 'Steve');
   await p.text('Steve está jugando');
+  await p.text('Chat de voz');
+  ok(await p.js(`!!document.querySelector('.facts a[href="http://127.0.0.1:27384"]')`), 'el mapa del servidor se puede abrir');
+  ok(!(await p.js(`document.body.innerText.includes('No vas a oír')`)), 'la voz llega sin problemas');
   await p.wait(1000);
   await p.shot('22-invitado-jugando');
   me.destroy();

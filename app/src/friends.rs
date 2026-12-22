@@ -4,7 +4,7 @@ use crate::ui::{Confirm, CopyButton, Icon, Switch, Wait, attempt, check, go, ico
 use crate::{engine, pics, words};
 use chrono::Local;
 use dioxus::prelude::*;
-use motor::{Access, FriendView, Phase, ServerView};
+use motor::{Access, FriendView, Phase, ServerView, SideView};
 
 const EVENTS: usize = 6;
 
@@ -262,6 +262,27 @@ fn Mine(view: ServerView) -> Element {
     }
 }
 
+/// El chat de voz y el mapa, si los hay. Va dentro de una lista de datos.
+#[component]
+pub fn Sides(sides: Vec<SideView>, working: &'static str) -> Element {
+    rsx! {
+        for (i, side) in sides.into_iter().enumerate() {
+            Fragment { key: "{i}",
+                dt { "{side.name}" }
+                dd {
+                    if let Some(page) = side.page {
+                        a { class: "link", href: "{page}", "Abrir" }
+                    } else if side.blocked {
+                        "No se oye"
+                    } else {
+                        "{working}"
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn Health(view: ServerView) -> Element {
     let (Phase::On, Some(since)) = (&view.phase, view.since) else { return rsx! {} };
@@ -277,6 +298,7 @@ fn Health(view: ServerView) -> Element {
                     dt { "Procesador" }
                     dd { "{usage.cpu:.0} %" }
                 }
+                Sides { sides: view.sides.clone(), working: "Les llega a tus amigos" }
             }
         }
     }

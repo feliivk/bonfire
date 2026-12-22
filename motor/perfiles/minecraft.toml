@@ -15,6 +15,34 @@ join_steps = [
   "Pega la dirección y guárdala: siempre será la misma.",
 ]
 
+# El juego de cada amigo busca el chat de voz en la dirección del servidor y con
+# el número que ponga ahí. Si es cero o negativo, usa el mismo del juego.
+[[side_ports]]
+name = "Chat de voz"
+proto = "udp"
+files = ["config/voicechat/voicechat-server.properties", "plugins/voicechat/voicechat-server.properties"]
+line = '^\s*port\s*=\s*(?<port>-?\d+)'
+
+[[side_ports]]
+name = "Chat de voz"
+proto = "udp"
+files = ["config/plasmovoice/config.toml", "plugins/PlasmoVoice/config.toml"]
+line = '^\s*port\s*=\s*(?<port>-?\d+)'
+
+[[side_ports]]
+name = "Mapa"
+proto = "tcp"
+files = ["config/bluemap/webserver.conf", "plugins/BlueMap/webserver.conf"]
+line = '^\s*port\s*:\s*(?<port>\d+)'
+page = true
+
+[[side_ports]]
+name = "Mapa"
+proto = "tcp"
+files = ["dynmap/configuration.txt", "plugins/dynmap/configuration.txt"]
+line = '^\s*webserver-port\s*:\s*(?<port>\d+)'
+page = true
+
 [terms]
 label = "las condiciones de uso de Minecraft"
 url = "https://aka.ms/MinecraftEULA"

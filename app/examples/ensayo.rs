@@ -145,9 +145,21 @@ async fn friend(me: Engine) {
             "permitir" => host.allow(&id, Some("Yo"), |a| a.can_start = true).unwrap(),
             "quitar" => host.revoke(&id, "Yo").await.unwrap(),
             "mods" => host.edit(&id, |r| r.addons = many()).unwrap(),
+            "voz" => side_mods(&host.server_folder(&id).unwrap(), number("ENSAYO_AMIGO").unwrap()),
             "cerrar" => host.shutdown().await,
             other => eprintln!("orden desconocida: {other}"),
         }
+    }
+}
+
+/// Lo que dejan escrito el mod de voz y el del mapa sobre sus puertos.
+fn side_mods(files: &Path, port: u64) {
+    for (file, body) in [
+        ("plugins/voicechat/voicechat-server.properties", format!("port={}\n", port + 2)),
+        ("plugins/BlueMap/webserver.conf", format!("port: {}\n", port + 3)),
+    ] {
+        std::fs::create_dir_all(files.join(file).parent().unwrap()).unwrap();
+        std::fs::write(files.join(file), body).unwrap();
     }
 }
 

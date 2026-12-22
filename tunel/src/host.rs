@@ -4,8 +4,8 @@
 use crate::code::{InviteCode, Token};
 use crate::net::{self, Link, Network};
 use crate::wire::{
-    CLOSE_HOST_OFF, CLOSE_REPLACED, CLOSE_REVOKED, Port, Proto, REQUEST_PORT, Reassembler, Reply, read_msg, read_token,
-    send_packet, write_msg,
+    CLOSE_HOST_OFF, CLOSE_NEW_PORTS, CLOSE_REPLACED, CLOSE_REVOKED, Port, Proto, REQUEST_PORT, Reassembler, Reply, read_msg,
+    read_token, send_packet, write_msg,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use bytes::Bytes;
@@ -130,7 +130,7 @@ pub struct Friend {
 struct Inner {
     endpoint: Endpoint,
     game: String,
-    ports: Vec<Port>,
+    ports: Mutex<Vec<Port>>,
     store: Mutex<Store>,
     live: Mutex<HashMap<String, Connection>>,
     /// Lo último que se le cuenta a cada amigo, por nombre.
@@ -146,15 +146,13 @@ pub struct Host {
 
 impl Host {
     pub async fn start(game: &str, ports: Vec<Port>, store: Store, network: Network) -> Result<Host> {
-        if ports.is_empty() || ports.len() > 32 {
-            bail!("Hay que compartir entre 1 y 32 puertos");
-        }
+        count(&ports)?;
         let endpoint = net::bind(store.secret.clone(), network).await?;
         let (requests, inbox) = mpsc::channel(32);
         let inner = Arc::new(Inner {
             endpoint,
             game: game.to_string(),
-            ports,
+            ports: Mutex::new(ports),
             store: Mutex::new(store),
             live: Mutex::default(),
             news: watch::Sender::default(),
@@ -215,8 +213,18 @@ impl Host {
         Ok(InviteCode { host: self.inner.endpoint.id(), token: invite.token })
     }
 
-    pub fn ports(&self) -> &[Port] {
-        &self.inner.ports
+    /// Cambia lo que se comparte. Si es distinto, los amigos que estén dentro
+    /// vuelven a entrar solos con los puertos nuevos.
+    pub fn set_ports(&self, ports: Vec<Port>) -> Result<()> {
+        count(&ports)?;
+        let old = std::mem::replace(&mut *self.inner.ports.lock().unwrap(), ports.clone());
+        if old != ports {
+            // Quien entre desde aquí ya recibe los nuevos.
+            for conn in self.inner.live.lock().unwrap().values() {
+                conn.close(CLOSE_NEW_PORTS.into(), b"");
+            }
+        }
+        Ok(())
     }
 
     /// Retira el acceso y corta la conexión si estaba dentro.
@@ -299,7 +307,8 @@ impl Inner {
     }
 
     async fn session(&self, conn: &Connection, invite: &Invite, control: &mut SendStream) -> Result<()> {
-        let welcome = Reply::Welcome { game: self.game.clone(), ports: self.ports.clone() };
+        let ports = self.ports.lock().unwrap().clone();
+        let welcome = Reply::Welcome { game: self.game.clone(), ports: ports.clone() };
         write_msg(control, &welcome).await?;
         control.finish()?;
 
@@ -316,7 +325,7 @@ impl Inner {
             tokio::select! {
                 stream = conn.accept_bi() => {
                     let (send, recv) = stream?;
-                    let ports = self.ports.clone();
+                    let ports = ports.clone();
                     let ask = Ask { friend: invite.name.clone(), requests: self.requests.clone() };
                     tokio::spawn(async move {
                         let _ = forward_tcp(&ports, source, ask, send, recv).await;
@@ -324,7 +333,7 @@ impl Inner {
                 }
                 datagram = conn.read_datagram() => {
                     if let Some((port, session, data)) = packets.push(datagram?)
-                        && let Some(Port { proto: Proto::Udp, number }) = self.ports.get(usize::from(port))
+                        && let Some(Port { proto: Proto::Udp, number }) = ports.get(usize::from(port))
                     {
                         // Si el juego está apagado, el paquete se pierde y ya.
                         let _ = udp.deliver(port, *number, session, data).await;
@@ -334,6 +343,13 @@ impl Inner {
             }
         }
     }
+}
+
+fn count(ports: &[Port]) -> Result<()> {
+    if ports.is_empty() || ports.len() > 32 {
+        bail!("Hay que compartir entre 1 y 32 puertos");
+    }
+    Ok(())
 }
 
 fn source_ip(slot: u8) -> Ipv4Addr {

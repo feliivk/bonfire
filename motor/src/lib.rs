@@ -39,10 +39,11 @@ pub mod worlds;
 pub use care::interrupt_if_asked;
 pub use detect::{Found, Shape};
 pub use engine::*;
-pub use guests::{GuestPhase, GuestView, HostState, News, PackNews};
+pub use guests::{GuestPhase, GuestView, HostState, News, PackNews, SideView};
 pub use mods::Results;
 pub use server::{
-    Access, Advanced, BackupPlan, BuildInfo, Event, Job, PackInfo, Phase, Player, Process, Record, Trouble, Usage, What, Who,
+    Access, Advanced, BackupPlan, BuildInfo, Event, Job, PackInfo, Phase, Player, Process, Record, Side, Trouble, Usage, What,
+    Who,
 };
 pub use setup::{NewServer, NewWay};
 pub use tune::Startup;

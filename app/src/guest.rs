@@ -2,6 +2,7 @@
 
 use crate::app::{Page, SNAP, open};
 use crate::camp::{Camp, Light};
+use crate::friends::Sides;
 use crate::instance::{Ask, ask};
 use crate::ui::{CopyButton, Icon, Notice, Wait, check, go, icon, paste};
 use crate::{engine, words};
@@ -146,6 +147,9 @@ pub fn GuestPage(id: u64) -> Element {
                     button { class: "btn btn-s", onclick: move |_| fresh.set(false), "Entendido" }
                 }
             }
+            if online && view.sides.iter().any(|s| s.blocked) {
+                Notice { title: "No vas a oír el chat de voz", text: "Otro programa de este PC usa el puerto que necesita. Ciérralo y vuelve a abrir bonfire." }
+            }
             if let Some(pack) = pack {
                 Notice { title: "Antes de entrar, instala el modpack", text: "{words::pack(&pack.title, &pack.version)}, para Minecraft {view.version}.",
                     if let Some(page) = pack.page() {
@@ -186,6 +190,9 @@ pub fn GuestPage(id: u64) -> Element {
                                 }
                                 dt { "Versión" }
                                 dd { "{view.version}" }
+                                if online {
+                                    Sides { sides: view.sides.clone(), working: "Te llega" }
+                                }
                             }
                             if view.link.is_some_and(|l| !l.direct) {
                                 p { class: "small muted", "No se pudo ir directo de un PC al otro, así que se nota más retraso. A veces mejora solo a los pocos segundos." }

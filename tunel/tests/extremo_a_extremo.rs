@@ -1,7 +1,7 @@
 //! Dos extremos reales en este PC, con servidores de eco haciendo de juego.
 
 use std::net::Ipv4Addr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::time::{sleep, timeout};
@@ -174,6 +174,29 @@ async fn quitar_el_acceso_corta_en_el_acto() {
 
     let again = join(&code, key, Network::Local, Some(host.addr()), &[], &[]).await;
     assert!(matches!(again, Err(JoinError::Denied(_))));
+}
+
+/// Un mod abre otro puerto con el servidor ya encendido.
+#[tokio::test]
+async fn los_puertos_cambian_sin_pedir_otro_codigo() {
+    let (tcp, udp) = (tcp_server().await, udp_server().await);
+    let host = Host::start("Prueba", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
+    let (code, key) = (host.invite("Ana").unwrap(), SecretKey::generate());
+    let mut ana = join(&code, key.clone(), Network::Local, Some(host.addr()), &[], &[]).await.unwrap();
+    let before = ana.ports.clone();
+    host.set_ports(vec![tcp]).unwrap();
+    assert_eq!(*ana.status.borrow(), Status::Online, "si no cambia nada, no se corta a nadie");
+
+    let clock = Instant::now();
+    host.set_ports(vec![tcp, udp]).unwrap();
+    timeout(LIMIT, ana.status.wait_for(|s| *s == Status::PortsChanged)).await.unwrap().unwrap();
+    ana.leave().await;
+    let ana = join(&code, key, Network::Local, Some(host.addr()), &before, &[]).await.unwrap();
+    assert_eq!(ana.ports.iter().map(|p| p.shared).collect::<Vec<_>>(), [tcp, udp]);
+    assert_eq!(ana.ports[0], before[0], "la dirección del juego no cambia");
+    connect(ana.ports[0].local).await;
+    assert!(udp_echo(ana.ports[1].local, b"hola").await);
+    assert!(clock.elapsed() < Duration::from_secs(5), "tardó {:?}", clock.elapsed());
 }
 
 /// Usa internet y los servidores públicos de iroh: `cargo test -- --ignored`

@@ -7,7 +7,7 @@ use regex_lite::Regex;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use tunel::Port;
+use tunel::{Port, Proto};
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +17,9 @@ pub struct Profile {
     /// Puertos que se comparten, como `tcp:25565`. El primero es el del juego.
     #[serde(deserialize_with = "ports")]
     pub ports: Vec<Port>,
+    /// Los que abren por su cuenta algunos mods.
+    #[serde(default)]
+    pub side_ports: Vec<SidePort>,
     /// Lo que hace el amigo dentro del juego para entrar.
     pub join_steps: Vec<String>,
     pub terms: Option<Terms>,
@@ -35,6 +38,22 @@ pub struct Profile {
     pub templates: Vec<Template>,
     #[serde(default)]
     pub problems: Vec<Problem>,
+}
+
+/// Un puerto de más que abre un mod, como el del chat de voz.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SidePort {
+    /// Lo que va por ahí, para contárselo a la gente.
+    pub name: String,
+    pub proto: Proto,
+    /// Los archivos donde el mod puede guardar el número.
+    pub files: Vec<String>,
+    /// La línea que lo dice, con el grupo `port`. Cero o menos es el del juego.
+    pub line: Pattern,
+    /// Es una página que se abre en el navegador.
+    #[serde(default)]
+    pub page: bool,
 }
 
 /// Condiciones que el usuario acepta él mismo antes de crear el servidor.

@@ -4,7 +4,7 @@
 use crate::addons::{self, Addon};
 use crate::backup::Backup;
 use crate::files::{self, Dirs};
-use crate::guests::{Guest, GuestView, News};
+use crate::guests::{Guest, GuestView, News, SideView};
 use crate::http::Http;
 use crate::log::Line;
 use crate::prefs::Prefs;
@@ -103,6 +103,8 @@ pub struct ServerView {
     pub events: Vec<Event>,
     pub restart_needed: bool,
     pub address: String,
+    /// El chat de voz o el mapa, si algún mod los abre.
+    pub sides: Vec<SideView>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -286,6 +288,7 @@ impl Engine {
             events: state.events.iter().cloned().collect(),
             restart_needed: state.launched.as_ref().is_some_and(|l| *l != self.launch_facts(&state)),
             address: address(state.record.port),
+            sides: state.sides.iter().map(|(side, port)| SideView::new(side, *port, *port)).collect(),
             record: state.record.clone(),
         }
     }

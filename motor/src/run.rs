@@ -4,7 +4,7 @@ use crate::command;
 use crate::engine::Engine;
 use crate::fall::{Fall, Sign};
 use crate::log::{self, Level};
-use crate::server::{Phase, Player, Process, Server, Trouble, What, Who};
+use crate::server::{Phase, Player, Process, Record, Server, Side, Trouble, What, Who};
 use anyhow::{Context, Result, bail};
 use chrono::Local;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -216,6 +216,15 @@ impl Engine {
         if ready {
             self.apply_settings(server);
             server.event(What::On);
+            // Los mods que abren un puerto escriben el número al arrancar.
+            let record = server.record();
+            if let Ok((_, sides)) = self.shared_ports(server, &record) {
+                server.state().sides = sides;
+            }
+            if !record.friends.is_empty() {
+                let (engine, server) = (self.clone(), server.clone());
+                tokio::spawn(async move { engine.host_or_warn(&server).await });
+            }
         }
         if let Some(player) = joined {
             let friend = match &player.who {
@@ -464,17 +473,10 @@ impl Engine {
     pub(crate) async fn host_ready(&self, server: &Arc<Server>) -> Result<()> {
         let _one = server.hosting.lock().await;
         let record = server.record();
-        let proto = self.game(&record.game)?.ports[0].proto;
-        let ports = vec![Port { proto, number: record.port }];
-        let stale = {
-            let mut host = server.host.lock().unwrap();
-            match &*host {
-                Some(open) if open.ports() == ports => return Ok(()),
-                _ => host.take(),
-            }
-        };
-        if let Some(stale) = stale {
-            stale.shutdown().await;
+        let (ports, sides) = self.shared_ports(server, &record)?;
+        server.state().sides = sides;
+        if let Some(open) = &*server.host.lock().unwrap() {
+            return open.set_ports(ports);
         }
         let store = Store::open(&server.dir.join("amigos.json"))?;
         let mut host = Host::start(&record.name, ports, store, self.0.network).await?;
@@ -490,6 +492,30 @@ impl Engine {
         *server.host.lock().unwrap() = Some(host);
         self.changed(server);
         Ok(())
+    }
+
+    /// El puerto del juego y los que abren sus mods, con lo que va por cada uno
+    /// de estos.
+    fn shared_ports(&self, server: &Server, record: &Record) -> Result<(Vec<Port>, Vec<(Side, u16)>)> {
+        let game = self.game(&record.game)?;
+        let mut ports = vec![Port { proto: game.ports[0].proto, number: record.port }];
+        let mut sides = vec![];
+        for side in &game.side_ports {
+            let files = side.files.iter().filter_map(|f| std::fs::read_to_string(server.files().join(f)).ok());
+            let told = files.flat_map(|t| t.lines().map(str::to_string).collect::<Vec<_>>()).find_map(|line| {
+                let found = side.line.0.captures(&line)?;
+                found["port"].parse::<i32>().ok()
+            });
+            let Some(number) = told.and_then(|n| if n <= 0 { Some(record.port) } else { u16::try_from(n).ok() }) else {
+                continue;
+            };
+            let port = Port { proto: side.proto, number };
+            if !ports.contains(&port) {
+                ports.push(port);
+                sides.push((Side { name: side.name.clone(), page: side.page }, number));
+            }
+        }
+        Ok((ports, sides))
     }
 
     /// Un amigo solo puede pedir una cosa, y solo si tiene permiso.

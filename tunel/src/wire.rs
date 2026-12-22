@@ -18,6 +18,8 @@ pub(crate) const ALPN: &[u8] = b"tunel-juegos/1";
 pub(crate) const CLOSE_REVOKED: u32 = 1;
 pub(crate) const CLOSE_REPLACED: u32 = 2;
 pub(crate) const CLOSE_HOST_OFF: u32 = 3;
+/// El amigo vuelve a entrar y se entera de los puertos nuevos.
+pub(crate) const CLOSE_NEW_PORTS: u32 = 4;
 
 /// Número de puerto reservado: el flujo no va al juego, es un pedido al
 /// anfitrión. Las versiones viejas lo rechazan como «no compartido».

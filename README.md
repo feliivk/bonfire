@@ -1,93 +1,117 @@
+<div align="center">
+
+<img src="docs/capturas/logo.png" width="128" alt="">
+
 # bonfire
 
-Servidores de juegos para jugar con amigos, sin abrir puertos en el router. Por
-ahora, de Minecraft Java.
+**Game servers for you and your friends, without opening ports on the router.**
 
-Creas el servidor, lo enciendes y le mandas un código a cada amigo. Ellos lo
-pegan en su bonfire y entran. No hace falta tocar el router, crear cuentas ni
-saber de redes.
+[![License: AGPL-3.0][license-badge]](LICENSE)
+[![Windows][windows-badge]](#installation)
+[![Linux: preview][linux-badge]](#installation)
+[![Made with Rust][rust-badge]](https://www.rust-lang.org)
 
-![La portada, con los servidores como campamentos](docs/capturas/portada.png)
+[Installation](#installation) · [What's new](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-> Los servidores, los jugadores y los mods de las capturas son inventados.
+</div>
 
-## Abrirlo
+Set up a server, turn it on and send each friend a code. They paste it into their own
+bonfire and join. Nobody touches the router, creates an account or needs to know about
+networks. It runs Minecraft Java for now, with more games to come.
 
-Es un solo archivo para Windows 11 de 64 bits: `bonfire.exe`, con doble clic. En
-Windows 10 debería ir igual, pero todavía no se ha probado. No está firmado, así
-que Windows puede avisar la primera vez: **Más información** y **Ejecutar de
-todas formas**.
+![The home page, with each server as a camp](docs/capturas/portada.png)
 
-La ventana usa WebView2, que ya viene con Windows 11. Si falta, bonfire lo dice al
-abrirse: se descarga de
-[la página de Microsoft](https://developer.microsoft.com/es-es/microsoft-edge/webview2/consumer/).
+| | |
+|---|---|
+| **Host** | Vanilla, Paper, Fabric, NeoForge and Forge, each with the Java it needs. Start from a new world, one you already play, a downloaded map or a modpack. |
+| **Play** | One button opens Minecraft. With Prism Launcher it joins by itself; with any other, the server shows up in Multiplayer. Voice chat and the live map come through the same connection. |
+| **Look after it** | Automatic backups, schedules, restarts after a crash, and a hint about which mod is stopping the server from starting. |
 
-Cuando haya una versión nueva, aparece un botón abajo a la izquierda para ponerla
-sin volver a instalar nada.
+![A server that is on, with friends around the fire](docs/capturas/servidor.png)
 
-## Qué hace
+- **Servers are instances.** Rename them, give them an icon, group, copy or export them,
+  and create shortcuts that start them. Each one camps in its own landscape.
+- **Bring what you have.** A server made by hand, an instance from Prism or another
+  launcher, a modpack or a world. It always works on a copy.
+- **Mods with their real name**, icon, version and source. Search Modrinth and Hangar from
+  the window. CurseForge files come through your browser, with no API key. Friends get the
+  same mods in a file their launcher opens.
+- **Change a modpack's version** without losing the world, and go back within 7 days.
+- **Know who plays.** When they joined and for how long. Kick or ban with a click, or give
+  someone back what they lost from a backup, without touching anyone else's things.
+- **Settings in plain words**, plus an advanced page with the start command and
+  `server.properties` as switches.
 
-- **Crear:** Original, Paper, Fabric, NeoForge y Forge, con el Java que
-  necesite cada versión. También a partir de un modpack.
-- **Empezar con el mundo que quieras:** uno nuevo, el que ya jugabas en este PC o
-  un mapa descargado. Se trabaja sobre una copia.
-- **Traer lo que ya tienes:** un servidor hecho a mano, una instancia de Prism o
-  de otro launcher, un modpack descargado o un mundo tuyo.
-- **Como instancias:** nombre, icono, grupo, copiar, exportar y accesos directos
-  que lo encienden. Cada uno acampa en su paisaje, con su color de fuego: bosque,
-  nieve, desierto, costa, cerezos o cueva.
-- **Mods y plugins:** de Modrinth y Hangar, buscando desde la ventana. De
-  CurseForge, bajando el archivo con el navegador: bonfire lo reconoce al llegar.
-  Si uno no deja encender el servidor, señala el más probable y enciende sin él.
-- **Modpacks:** cambiar de versión sin perder el mundo, y volver atrás durante 7
-  días.
-- **Jugar:** un botón abre Minecraft. Con Prism Launcher entras directo; con
-  cualquier otro, el servidor sale solo en Multijugador, sin copiar la dirección.
-  A tus amigos les pasa igual.
-- **Los mods de quien juega:** un botón prepara un archivo con los mismos mods y el
-  servidor ya puesto, y lo abre en Prism o en la app de Modrinth. También sirve
-  para MultiMC y ATLauncher.
-- **Amigos:** una invitación por persona, quién puede encender el servidor, quién
-  es operador y la lista blanca con un clic. El chat de voz y el mapa también les
-  llegan.
-- **Jugadores:** quién ha entrado, cuándo y cuánto lleva. Echar o vetar con un clic,
-  y devolverle a alguien lo que perdió desde una copia, sin tocar lo de los demás.
-- **Cuidar el mundo:** copias automáticas, horario y volver a encender si se cae. Al
-  cerrar, la ventana se puede esconder junto al reloj con todo en marcha.
-- **Ajustes explicados**, y un apartado avanzado con la orden de arranque y
-  `server.properties` con interruptores.
-- **Ajustes de la app**, en el engranaje: qué hace al cerrarla o minimizarla,
-  abrirse con el PC, el tamaño de todo y cuánto ocupa.
+![The list of mods, with icon, version and where each one came from](docs/capturas/mods.png)
 
-![Un servidor encendido, con los amigos junto al fuego](docs/capturas/servidor.png)
+<sub>The servers, players and mods in the screenshots are made up.</sub>
 
-![La lista de mods, con su icono, su versión y de dónde salió cada uno](docs/capturas/mods.png)
+## Installation
 
-## Lo que conviene saber
+Get the latest version from the [releases page][releases].
 
-- Tu PC tiene que estar encendido para que jueguen los demás. Con un servidor en
-  marcha, bonfire no deja que se duerma solo.
-- En conexión directa, tus amigos pueden ver tu dirección IP, como en cualquier
-  partida entre dos PC. Aunque le quites el acceso a alguien, con su código puede
-  seguir viendo si estás conectado.
-- Si dos redes no se dejan conectar directamente, el tráfico pasa cifrado por un
-  servidor intermedio gratuito y se nota más retraso.
-- No envía datos de uso a nadie.
+| System | File | How |
+|---|---|---|
+| Windows 11 | `bonfire-X.Y.Z.msi` | Double click. It installs without administrator rights and opens. |
+| Windows 11 | `bonfire-X.Y.Z.exe` | Nothing to install: put it where you like and double click. |
+| Ubuntu 22.04, Debian 12 or newer | `bonfire_X.Y.Z_amd64.deb` | `sudo apt install ./bonfire_X.Y.Z_amd64.deb` |
+| Other Linux distributions | `bonfire-X.Y.Z-linux-x64.tar.gz` | Unpack it and run `bin/bonfire`. It needs WebKitGTK 4.1. |
 
-## Compilarlo
+- Windows does not know the program yet and may warn you: **More info**, then **Run anyway**.
+- On Windows, a button at the bottom left installs new versions from then on.
+- Windows 10 should work the same, but nobody has tried it yet.
+- **Linux is an early preview.** It is built and opened on every release, but no real game
+  has been hosted there yet.
 
-Hacen falta [Rust](https://rustup.rs) y las herramientas de C++ de Visual Studio.
+### Good to know
+
+- The window only speaks Spanish today.
+- Your PC has to be on for the others to play. While a server runs, it is kept awake.
+- With a direct connection your friends can see your IP address, as in any game between
+  two PCs. When two networks refuse to connect directly, the traffic goes encrypted
+  through a free relay, and it feels slower.
+
+## Future features
+
+- [ ] More games. Terraria and Icarus are the first candidates.
+- [ ] Linux beyond a preview.
+
+## Safety and security
+
+- **One invite, one PC.** The first PC that uses a code keeps it, and you can take the
+  access away at any moment.
+- **Nothing is left open.** A server only listens on your own PC unless you ask otherwise.
+- **Your world comes first.** Anything that could lose it makes a backup before starting.
+- **On Windows, updates are signed** with a key that is not on GitHub, and bonfire takes no
+  others.
+- **No telemetry**, no accounts and no API keys.
+
+[SECURITY.md](SECURITY.md) explains what is protected, what is not, and how to report a
+problem in private.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has
+how to build it.
 
 ```powershell
 cargo run --release -p bonfire
 ```
 
-La primera vez tarda unos minutos.
+## License
 
-## Licencias
+bonfire is free software under the [GNU Affero General Public License v3.0](LICENSE). You
+can use, study, share and change it. If you share a changed version, or let others use one
+over a network, its code has to be available under the same license.
 
-Las letras, los iconos y las librerías son de otras personas. Sus licencias están en
-[app/assets/licencias.txt](app/assets/licencias.txt) y
-[app/assets/licencias-librerias.txt](app/assets/licencias-librerias.txt), y también
-en la ventana, al pulsar el nombre de bonfire. Este proyecto no tiene relación con
-Mojang, Microsoft, CurseForge ni Modrinth.
+The fonts, icons and libraries belong to their authors. Their licenses are in
+[licencias.txt](app/assets/licencias.txt) and
+[licencias-librerias.txt](app/assets/licencias-librerias.txt), and in the window when you
+click on the name. This project has no relation to Mojang, Microsoft, CurseForge or
+Modrinth.
+
+[releases]: https://github.com/feliivk/bonfire/releases/latest
+[license-badge]: https://img.shields.io/badge/license-AGPL--3.0-f2813a?style=flat-square
+[windows-badge]: https://img.shields.io/badge/Windows-11-2b4f56?style=flat-square
+[linux-badge]: https://img.shields.io/badge/Linux-preview-2b4f56?style=flat-square
+[rust-badge]: https://img.shields.io/badge/made_with-Rust-2b4f56?style=flat-square

@@ -9,13 +9,12 @@ use motor::{Access, FriendView, Phase, ServerView, SideView};
 const EVENTS: usize = 6;
 
 #[component]
-pub fn Friends(view: ServerView) -> Element {
-    // Al invitar a alguien se abre su ficha, con el código a la vista.
-    let mut open = use_signal(|| None::<String>);
+pub fn Friends(view: ServerView, open: Signal<Option<String>>) -> Element {
     rsx! {
         div { class: "columns",
             div { class: "stack",
-                Invite { id: view.id.clone(), main: view.phase == Phase::On && open().is_none(), onadded: move |name| open.set(Some(name)) }
+                // Al invitar a alguien se abre su ficha, con el código a la vista.
+                Invite { id: view.id.clone(), main: view.phase == Phase::On && view.friends.is_empty(), onadded: move |name| open.set(Some(name)) }
                 if view.friends.is_empty() {
                     p { class: "lead", "Cuando invites a alguien aparecerá aquí. Podrás ver si está jugando, qué tal va su conexión y qué le dejas hacer." }
                 } else {

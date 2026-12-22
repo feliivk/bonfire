@@ -4,6 +4,7 @@ use crate::art::Flame;
 use crate::engine::{Engine, address};
 use crate::files;
 use crate::kit::Kit;
+use crate::play::{self, Played};
 use crate::profile::Kind;
 use crate::providers::Provider;
 use crate::server::{Phase, Server, Side, State};
@@ -30,6 +31,9 @@ pub struct News {
     pub can_start: bool,
     /// Mods que también tiene que instalar.
     pub mods: Vec<String>,
+    /// Una huella corta de cada uno, para saber si un Minecraft de aquí los lleva.
+    #[serde(default)]
+    pub marks: Vec<String>,
     /// Cuántos mods lleva el servidor en total.
     #[serde(default)]
     pub count: usize,
@@ -117,6 +121,7 @@ impl News {
             players: state.players.iter().map(|p| p.name.clone()).collect(),
             can_start: record.friends.get(friend).is_some_and(|a| a.can_start),
             mods: state.addons.iter().filter(|a| a.for_friends()).map(|a| a.title().to_string()).collect(),
+            marks: play::marks(&state.addons),
             count: state.addons.iter().filter(|a| a.enabled).count(),
             sides: state.sides.iter().map(|(side, _)| side.clone()).collect(),
             pack: record.pack.as_ref().map(|p| PackNews {
@@ -142,6 +147,8 @@ impl News {
         self.players.iter_mut().for_each(|p| cut(p, 24));
         self.mods.truncate(Self::MODS);
         self.mods.iter_mut().for_each(|m| cut(m, 60));
+        self.marks.retain(|m| play::is_mark(m));
+        self.marks.truncate(Self::MODS);
         self.sides.truncate(8);
         self.sides.iter_mut().for_each(|s| cut(&mut s.name, 24));
         if let Some(pack) = &mut self.pack {
@@ -165,6 +172,8 @@ pub struct GuestRecord {
     pub version: String,
     /// Los puertos de la última vez, para que la dirección no cambie.
     ports: Vec<LocalPort>,
+    #[serde(default)]
+    played: Option<Played>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -247,6 +256,18 @@ impl Guest {
     fn id(&self) -> u64 {
         self.state.lock().unwrap().record.id
     }
+
+    pub(crate) fn played(&self) -> Option<Played> {
+        self.state.lock().unwrap().record.played.clone()
+    }
+
+    /// El juego, el nombre y el puerto de este PC, si ya se puede entrar.
+    pub(crate) fn open(&self) -> Option<(String, String, u16)> {
+        let state = self.state.lock().unwrap();
+        let on = state.phase == GuestPhase::Online && state.news.as_ref().is_some_and(|n| n.state == HostState::On);
+        let port = state.record.ports.first().map(|p| p.local).filter(|p| on && *p != 0)?;
+        Some((state.record.game.clone(), state.record.name.clone(), port))
+    }
 }
 
 impl Engine {
@@ -267,6 +288,16 @@ impl Engine {
     pub(crate) fn guest(&self, id: u64) -> Result<Arc<Guest>> {
         let guests = self.0.guests.lock().unwrap();
         guests.iter().find(|g| g.id() == id).cloned().context("Ese servidor ya no está en tu lista.")
+    }
+
+    /// Los servidores de amigos en los que se puede entrar ahora mismo.
+    pub(crate) fn open_guests(&self) -> Vec<(String, String, u16)> {
+        self.0.guests.lock().unwrap().iter().filter_map(|g| g.open()).collect()
+    }
+
+    pub(crate) fn guest_played(&self, id: u64, played: Option<Played>) -> Result<()> {
+        self.guest(id)?.state.lock().unwrap().record.played = played;
+        self.save_guests()
     }
 
     /// Guarda el código y se conecta por detrás. Devuelve su identificador.
@@ -303,6 +334,7 @@ impl Engine {
             game: String::new(),
             version: String::new(),
             ports: vec![],
+            played: None,
         };
         self.follow(Guest::new(record, addr));
         self.save_guests()?;

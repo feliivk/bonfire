@@ -3,8 +3,10 @@
 
 use crate::backup::Zip;
 use crate::engine::{Engine, address};
+use crate::launchers;
 use crate::packs;
 use crate::profile::{Kind, Source};
+use crate::programs::Run;
 use crate::providers::Provider;
 use crate::server::State;
 use crate::shortcut::file_name;
@@ -12,7 +14,7 @@ use anyhow::{Context, Result, ensure};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Lo que hace falta para armar el mismo Minecraft en otro PC.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -37,6 +39,8 @@ pub struct KitFile {
     pub mods: usize,
     pub others: Vec<String>,
     pub missing: usize,
+    /// Los launchers de este PC que lo instalan si se les pide.
+    pub launchers: Vec<String>,
 }
 
 impl Kit {
@@ -48,8 +52,7 @@ impl Kit {
     /// plugins se entra con el Minecraft de siempre.
     pub(crate) fn of(kind: &Kind, state: &State) -> Option<Kit> {
         let record = &state.record;
-        let modded = matches!(kind.source, Source::Fabric | Source::Forge | Source::NeoForge);
-        if !modded || record.pack.is_some() || !state.addons.iter().any(|a| a.for_friends()) {
+        if !kind.source.modded() || record.pack.is_some() || !state.addons.iter().any(|a| a.for_friends()) {
             return None;
         }
         let loader = record.loader.clone().or_else(|| Some(record.build.as_ref()?.label.clone())).filter(|l| !l.is_empty())?;
@@ -135,6 +138,16 @@ impl Engine {
         self.write_kit(kit, source, &news.name, &news.version, &view.address.unwrap_or_default()).await
     }
 
+    /// Abre ese launcher para que lo instale.
+    pub async fn install_kit(&self, kit: &KitFile, launcher: &str) -> Result<()> {
+        let all = self.installers(&kit.path).await?;
+        all.into_iter().find(|(name, _)| name == launcher).context("Ese launcher ya no está en este PC.")?.1.go()
+    }
+
+    async fn installers(&self, pack: &Path) -> Result<Vec<(String, Run)>> {
+        Ok(launchers::installers(&self.programs().await?, pack))
+    }
+
     async fn write_kit(&self, kit: Kit, source: Source, name: &str, version: &str, address: &str) -> Result<KitFile> {
         ensure!(!kit.loader.is_empty(), "No se sabe qué cargador de mods lleva el servidor.");
         let pieces = self.shop().for_players(&kit.uploads).await?;
@@ -158,7 +171,8 @@ impl Engine {
             zip.bytes("overrides/servers.dat", &multiplayer(name, address))
         })
         .context("No se pudo guardar el paquete")?;
-        Ok(KitFile { path, mods: pieces.len(), others: kit.others, missing: kit.missing })
+        let launchers = self.installers(&path).await?.into_iter().map(|(name, _)| name).collect();
+        Ok(KitFile { path, mods: pieces.len(), others: kit.others, missing: kit.missing, launchers })
     }
 }
 

@@ -22,6 +22,11 @@ pub struct Profile {
     pub side_ports: Vec<SidePort>,
     /// Lo que hace el amigo dentro del juego para entrar.
     pub join_steps: Vec<String>,
+    /// Con qué frase sale solo un servidor en el juego abierto en este PC.
+    pub announce: Option<Announce>,
+    /// Los programas con los que se abre, como se llaman en el menú Inicio.
+    #[serde(default)]
+    pub launchers: Vec<String>,
     pub terms: Option<Terms>,
     /// De dónde se pueden traer mundos que ya existen en el PC.
     pub import: Option<Import>,
@@ -58,6 +63,15 @@ pub struct SidePort {
     /// Es una página que se abre en el navegador.
     #[serde(default)]
     pub page: bool,
+}
+
+/// Lo que el juego escucha para saber que hay un servidor en casa.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Announce {
+    pub port: u16,
+    /// Con `{name}` y `{port}`.
+    pub say: String,
 }
 
 /// Condiciones que el usuario acepta él mismo antes de crear el servidor.
@@ -106,6 +120,13 @@ pub enum Source {
     NeoForge,
     /// Lo trajo el usuario: no se descarga ni se actualiza.
     Own,
+}
+
+impl Source {
+    /// Quien entra también puede necesitar mods.
+    pub fn modded(self) -> bool {
+        matches!(self, Source::Fabric | Source::Forge | Source::NeoForge)
+    }
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]

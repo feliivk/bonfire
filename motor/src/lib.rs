@@ -23,9 +23,12 @@ pub mod loaders;
 pub mod log;
 mod mend;
 mod mods;
+mod nearby;
 pub mod packs;
+mod play;
 pub mod prefs;
 pub mod profile;
+pub mod programs;
 pub mod properties;
 pub mod providers;
 mod renew;
@@ -51,6 +54,8 @@ pub use guests::{GuestPhase, GuestView, HostState, News, PackNews, SideView};
 pub use kit::{Kit, KitFile};
 pub use mend::{Fix, Why};
 pub use mods::Results;
+pub use nearby::Nearby;
+pub use play::{Way, Whose};
 pub use renew::{PackChange, PackFrom, UNDO_DAYS, pack_order};
 pub use server::{
     Access, Advanced, BackupPlan, Before, BuildInfo, Event, Job, PackInfo, Phase, Player, Process, Record, Side, Trouble, Usage,

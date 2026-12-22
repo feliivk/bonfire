@@ -3,14 +3,7 @@
 use crate::ui::{Dialog, Icon, Wait, go, icon, reveal};
 use crate::{engine, words};
 use dioxus::prelude::*;
-use motor::KitFile;
-
-/// De quién es el servidor.
-#[derive(Clone, PartialEq)]
-pub enum Whose {
-    Own(String),
-    Friend(u64),
-}
+use motor::{KitFile, Whose};
 
 #[component]
 pub fn KitButton(whose: Whose) -> Element {
@@ -57,14 +50,21 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
             if file.missing > file.others.len() { li { "y {file.missing - file.others.len()} más" } }
         }
     };
+    let busy = use_signal(|| false);
     let path = file.path.clone();
+    let known = file.launchers.first().cloned();
     rsx! {
         Dialog { title: "Listo para tu launcher", onclose,
             p { class: "muted", "«{words::file(&file.path)}» lleva {what} y el servidor ya puesto en Multijugador." }
             ol { class: "steps",
-                li { "Abre tu launcher: Prism, MultiMC, ATLauncher o la app de Modrinth." }
-                li { "Importa el archivo. En algunos basta con arrastrarlo a la ventana." }
-                li { "Juega con la instancia nueva." }
+                if let Some(known) = &known {
+                    li { "Ábrelo en {known} y acepta la instancia nueva." }
+                    li { "Cuando termine de descargarla, vuelve aquí y pulsa Jugar." }
+                } else {
+                    li { "Abre tu launcher: Prism, MultiMC, ATLauncher o la app de Modrinth." }
+                    li { "Importa el archivo. En algunos basta con arrastrarlo a la ventana." }
+                    li { "Juega con la instancia nueva." }
+                }
             }
             if file.missing > 0 {
                 p { class: "muted", "{lacking}" }
@@ -79,7 +79,29 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
             }
             div { class: "row row-end",
                 button { r#type: "button", class: "btn btn-quiet", onclick: move |_| onclose.call(()), "Cerrar" }
-                button { r#type: "button", class: "btn btn-main", onclick: move |_| reveal(&path), Icon { svg: icon::FOLDER } "Ver el archivo" }
+                button {
+                    r#type: "button",
+                    class: if known.is_some() { "btn" } else { "btn btn-main" },
+                    onclick: move |_| reveal(&path),
+                    Icon { svg: icon::FOLDER }
+                    "Ver el archivo"
+                }
+                for (i, name) in file.launchers.iter().cloned().enumerate() {
+                    button {
+                        key: "{name}",
+                        r#type: "button",
+                        class: if i == 0 { "btn btn-main" } else { "btn" },
+                        aria_busy: busy(),
+                        onclick: {
+                            let file = file.clone();
+                            move |_| {
+                                let (file, name) = (file.clone(), name.clone());
+                                go(busy, async move { engine().install_kit(&file, &name).await }, |()| ());
+                            }
+                        },
+                        "Abrir en {name}"
+                    }
+                }
             }
         }
     }

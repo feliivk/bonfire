@@ -119,6 +119,8 @@ fn icon_file(chosen: &Icon, color: Flame, picture: Option<&[u8]>) -> Result<Vec<
 }
 
 #[cfg(windows)]
+pub(crate) use windows::Ready;
+#[cfg(windows)]
 pub use windows::{desktop, downloads, read_link, startup, write_link};
 
 #[cfg(windows)]
@@ -141,10 +143,10 @@ mod windows {
     }
 
     /// Windows pide prepararse antes de usar sus objetos y avisar al terminar.
-    struct Ready(bool);
+    pub(crate) struct Ready(bool);
 
     impl Ready {
-        fn new() -> Ready {
+        pub(crate) fn new() -> Ready {
             // SAFETY: no recibe punteros. Si otro ya lo preparó de otra manera,
             // también se puede seguir, y entonces no hay que avisar al final.
             Ready(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok())

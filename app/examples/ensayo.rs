@@ -20,23 +20,25 @@
 //! - `rotos`: mientras exista, las descargas llegan dañadas.
 //! - `bluemap`: ese plugin ya salió para la 26.4, y el modpack sacó otra versión.
 //! - `navegador.txt`: la última página que se abriría en el navegador.
-//! - `pc`: donde se buscan servidores e instancias que ya se tuvieran.
+//! - `pc`: donde se buscan servidores e instancias que ya se tuvieran. También
+//!   está ahí el launcher de mentira, que apunta en `abierto.txt` qué le piden.
 //! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack, un mapa
 //!   o un mod.
 //! - `Descargas`: la carpeta que se mira.
 //! - `Inicio`: lo que Windows abriría al encender el PC.
-//! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `apagar-pc`,
-//!   `alt`, que es soltar esa tecla, o `menu N`, esa opción del icono junto al
-//!   reloj. Un clic en él no se puede imitar: no hace caso si está detrás de la
-//!   flecha.
+//! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `minimizar`,
+//!   que contesta dónde quedó, `restaurar`, `apagar-pc`, `alt`, que es soltar esa
+//!   tecla, o `menu N`, esa opción del icono junto al reloj. Un clic en él no se
+//!   puede imitar: no hace caso si está detrás de la flecha.
 
 #[path = "../../motor/tests/origen/mod.rs"]
 mod origen;
 
 use motor::addons::Installed;
 use motor::art::Flame;
+use motor::programs::Program;
 use motor::sources::Endpoints;
-use motor::{Config, Engine, NewServer, NewWay, Phase, Places};
+use motor::{Config, Engine, Nearby, NewServer, NewWay, Phase, Places};
 use origen::Origin;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -76,7 +78,18 @@ fn places() -> Places {
         saves: Some(here.join("saves")),
         downloads: Some(dir().join("Descargas")),
         startup: Some(dir().join("Inicio")),
+        programs: Some(programs),
+        // Un ensayo no sale en el Minecraft de quien esté jugando.
+        nearby: Nearby::Nobody,
     }
+}
+
+fn programs() -> Vec<Program> {
+    if number("ENSAYO_PC").is_none() {
+        return vec![];
+    }
+    let one = |name: &str, file: &str| Program { name: name.into(), path: Some(dir().join("pc").join(file)), app: None };
+    vec![one("Modrinth App", "modrinth.exe"), one("Prism Launcher", "prismlauncher.exe")]
 }
 
 /// Lo que el navegador del usuario bajaría de una página.
@@ -123,6 +136,21 @@ fn windows_does(what: &str) {
         match what.split_once(' ') {
             Some(("menu", n)) => SendMessageW(icon, WM_COMMAND, n.parse().unwrap(), 0),
             _ if what == "cerrar" => PostMessageW(window, WM_CLOSE, 0, 0) as isize,
+            _ if what == "minimizar" => {
+                SendMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
+                // Junto al reloj la lleva la página, que tarda un poco más.
+                std::thread::sleep(Duration::from_millis(600));
+                let place = if IsIconic(window) != 0 {
+                    "barra"
+                } else if IsWindowVisible(window) == 0 {
+                    "reloj"
+                } else {
+                    "sigue"
+                };
+                std::fs::write(dir().join("ventana-dijo.txt"), place).unwrap();
+                return;
+            }
+            _ if what == "restaurar" => ShowWindow(window, SW_RESTORE) as isize,
             _ if what == "apagar-pc" => SendMessageW(window, WM_QUERYENDSESSION, 0, 0),
             // Lo que manda el navegador, que se queda esperando la respuesta.
             _ if what == "alt" => {
@@ -178,6 +206,9 @@ fn main() {
         let properties = std::fs::read_to_string(files.join("server.properties")).unwrap();
         std::fs::write(files.join("server.properties"), properties + "server-ip=127.0.0.1\n").unwrap();
         origen::pc::prism(&dir().join("pc"));
+        for program in programs() {
+            std::fs::copy(origen::fake_server(), program.path.unwrap()).unwrap();
+        }
     }
     bonfire::run(
         config(&dir().join("bonfire")),

@@ -3,6 +3,7 @@
 
 use crate::app::{Page, SNAP, open};
 use crate::camp::Spark;
+use crate::play::{Choose, Entry};
 use crate::power::{self, Do};
 use crate::ui::{
     Confirm, Dialog, Flames, Icon, Menu, MenuItem, Progress, Switch, Wait, attempt, check, go, icon, reveal, say, under_button,
@@ -12,7 +13,7 @@ use dioxus::prelude::*;
 use motor::art::{self, Icon as Look};
 use motor::drawings::DRAWINGS;
 use motor::shortcut::file_name;
-use motor::{GuestPhase, Phase, ServerView};
+use motor::{GuestPhase, Phase, ServerView, Whose};
 use std::path::PathBuf;
 
 #[derive(Clone, PartialEq)]
@@ -29,6 +30,7 @@ pub enum Ask {
     Export(String),
     Delete(String),
     Forget(u64),
+    Play(Whose),
 }
 
 static MENU: GlobalSignal<Option<(Target, (f64, f64))>> = Signal::global(|| None);
@@ -78,6 +80,7 @@ pub fn Instances() -> Element {
         let gone = match &*ASKED.read() {
             Some(Ask::Style(id) | Ask::Copy(id) | Ask::Export(id) | Ask::Delete(id)) => !server(id),
             Some(Ask::Forget(id)) => !guest(*id),
+            Some(Ask::Play(whose)) => Entry::of(whose, &snap).is_none(),
             None => false,
         };
         if gone {
@@ -99,7 +102,13 @@ pub fn Instances() -> Element {
         Target::Server(id) => server(&id).map(|view| rsx! { ServerMenu { view, at } }),
         Target::Guest(id) => guest(id).map(|view| {
             rsx! {
-                Menu { label: "Opciones de {view.name}", at, rows: 1usize, onclose: close_menu,
+                Menu { label: "Opciones de {view.name}", at, rows: 2usize, onclose: close_menu,
+                    MenuItem {
+                        svg: icon::PLAY,
+                        label: WITH,
+                        locked: Entry::of(&Whose::Friend(id), &snap).is_none(),
+                        onpick: move |_| pick(Ask::Play(Whose::Friend(id))),
+                    }
                     MenuItem { svg: icon::TRASH, label: "Quitar de la lista…", danger: true, onpick: move |_| pick(Ask::Forget(id)) }
                 }
             }
@@ -110,6 +119,7 @@ pub fn Instances() -> Element {
         Ask::Copy(id) => server(&id).map(|view| rsx! { Copy { view } }),
         Ask::Export(id) => server(&id).map(|view| rsx! { Export { view } }),
         Ask::Delete(id) => server(&id).map(|view| rsx! { Delete { view } }),
+        Ask::Play(whose) => Entry::of(&whose, &snap).map(|about| rsx! { Choose { whose, about, onclose: close } }),
         Ask::Forget(id) => {
             guest(id).map(|view| rsx! { Forget { id, name: view.name, ended: matches!(view.phase, GuestPhase::Ended(_)) } })
         }
@@ -119,6 +129,9 @@ pub fn Instances() -> Element {
         {window}
     }
 }
+
+/// Para cambiar lo que se eligió la primera vez.
+const WITH: &str = "Elegir con qué jugar…";
 
 fn close_menu(_: ()) {
     *MENU.write() = None;
@@ -145,10 +158,10 @@ fn ServerMenu(view: ServerView, at: (f64, f64)) -> Element {
     };
     let power_id = id.clone();
     let (style, copy, export, delete) = (id.clone(), id.clone(), id.clone(), id.clone());
-    let (shortcut, folder) = (id.clone(), id);
+    let (shortcut, folder, played) = (id.clone(), id.clone(), id);
     let name = view.record.name.clone();
     rsx! {
-        Menu { label: "Opciones de {view.record.name}", at, rows: 7usize, onclose: close_menu,
+        Menu { label: "Opciones de {view.record.name}", at, rows: 8usize, onclose: close_menu,
             MenuItem {
                 svg,
                 label,
@@ -157,6 +170,12 @@ fn ServerMenu(view: ServerView, at: (f64, f64)) -> Element {
                     close_menu(());
                     power::ask(what, &power_id);
                 },
+            }
+            MenuItem {
+                svg: icon::PLAY,
+                label: WITH,
+                locked: view.phase != Phase::On,
+                onpick: move |_| pick(Ask::Play(Whose::Own(played.clone()))),
             }
             div { class: "menu-line", role: "separator" }
             MenuItem { svg: icon::EDIT, label: "Nombre, icono y grupo…", onpick: move |_| pick(Ask::Style(style.clone())) }

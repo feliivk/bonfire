@@ -3,13 +3,14 @@
 use crate::app::{Page, SNAP, open};
 use crate::camp::{Camp, Light};
 use crate::friends::Sides;
-use crate::instance::{Ask, ask};
-use crate::kit::{KitButton, Whose};
+use crate::instance::{Ask, MoreButton, Target, ask};
+use crate::kit::KitButton;
+use crate::play::PlayButton;
 use crate::ui::{CopyButton, Icon, Notice, Wait, check, go, icon, paste};
 use crate::{engine, words};
 use dioxus::prelude::*;
 use motor::art::Flame;
-use motor::{GuestPhase, HostState};
+use motor::{GuestPhase, HostState, Whose};
 
 /// El servidor en el que se acaba de entrar por primera vez.
 static NEW: GlobalSignal<Option<u64>> = Signal::global(|| None);
@@ -115,15 +116,20 @@ pub fn GuestPage(id: u64) -> Element {
                 h1 { "data-long": words::length(&view.name), "{view.name}" }
                 p { class: "status", role: "status", "data-tone": tone.id(), i {} span { "{state}" } }
             }
-            if host == Some(HostState::Off) && news.as_ref().is_some_and(|n| n.can_start) {
-                button { class: "btn btn-main", aria_busy: busy(), onclick: turn_on,
-                    if busy() { "Pidiendo" Wait {} } else { Icon { svg: icon::POWER } "Encender" }
+            div { class: "row",
+                if host == Some(HostState::On) {
+                    PlayButton { whose: Whose::Friend(id), main: !view.playing }
+                } else if host == Some(HostState::Off) && news.as_ref().is_some_and(|n| n.can_start) {
+                    button { class: "btn btn-main", aria_busy: busy(), onclick: turn_on,
+                        if busy() { "Pidiendo" Wait {} } else { Icon { svg: icon::POWER } span { "Encender" } }
+                    }
+                } else if matches!(view.phase, GuestPhase::Away(_)) {
+                    button { class: "btn", onclick: move |_| _ = check(engine().retry_guest(id)),
+                        Icon { svg: icon::RELOAD }
+                        span { "Reintentar" }
+                    }
                 }
-            } else if matches!(view.phase, GuestPhase::Away(_)) {
-                button { class: "btn", onclick: move |_| _ = check(engine().retry_guest(id)),
-                    Icon { svg: icon::RELOAD }
-                    "Reintentar"
-                }
+                MoreButton { target: Target::Guest(id), name: view.name.clone() }
             }
         }
         div { class: "page",
@@ -168,7 +174,7 @@ pub fn GuestPage(id: u64) -> Element {
                         if let Some(address) = view.address.clone() {
                             p { class: "address", "{address}" }
                             div { class: "row",
-                                CopyButton { class: if host != Some(HostState::Off) && online { "btn-main" } else { "" }, label: "Copiar dirección", text: move |()| address.clone() }
+                                CopyButton { class: if host.is_none() && online { "btn-main" } else { "" }, label: "Copiar dirección", text: move |()| address.clone() }
                             }
                             ol { class: "steps",
                                 for step in steps {

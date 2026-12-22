@@ -54,6 +54,17 @@ fn info(text: &str) {
     say("INFO", text);
 }
 
+/// Si lo abren como a un launcher, deja escrito junto a él qué le pidieron.
+fn launched() -> bool {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let asked = args.first().is_some_and(|a| a.starts_with("--launch") || a.starts_with("--import"));
+    if asked {
+        let note = std::env::current_exe().unwrap().with_file_name("abierto.txt");
+        std::fs::write(note, args.join("|") + ".").unwrap();
+    }
+    asked
+}
+
 fn read(file: &str) -> String {
     std::fs::read_to_string(file).unwrap_or_default()
 }
@@ -93,7 +104,7 @@ fn list(names: &[String]) {
 
 #[tokio::main]
 async fn main() {
-    if motor::interrupt_if_asked() {
+    if motor::interrupt_if_asked() || launched() {
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();

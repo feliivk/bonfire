@@ -7,6 +7,7 @@ use crate::fall::Fall;
 use crate::files::{self, Dirs};
 use crate::log::{Level, Line};
 use crate::mend::Fix;
+use crate::play::Played;
 use crate::profile::Value;
 use crate::providers::Provider;
 use crate::schedule::Schedule;
@@ -102,6 +103,8 @@ pub struct Record {
     /// Si la ventana se cerró de golpe, así se encuentra el que quedó encendido.
     #[serde(default)]
     pub process: Option<Process>,
+    #[serde(default)]
+    pub(crate) played: Option<Played>,
     pub created: NaiveDateTime,
 }
 
@@ -168,6 +171,7 @@ impl Record {
             schedule: None,
             schedule_done: None,
             process: None,
+            played: None,
             created: Local::now().naive_local(),
         }
     }
@@ -185,6 +189,7 @@ impl Record {
             schedule: None,
             schedule_done: None,
             process: None,
+            played: None,
             created: Local::now().naive_local(),
             ..self.clone()
         }

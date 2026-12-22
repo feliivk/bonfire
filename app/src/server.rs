@@ -9,13 +9,14 @@ use crate::camp::{Camp, Light};
 use crate::console::Console;
 use crate::friends::Friends;
 use crate::instance::{MoreButton, Target};
+use crate::play::PlayButton;
 use crate::power::{Do, act, ask};
 use crate::settings::Settings;
 use crate::ui::{Icon, Notice, Progress, Wait, go, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
 use motor::art::Icon as Look;
-use motor::{Phase, ServerView, Trouble, Why};
+use motor::{Phase, ServerView, Trouble, Who, Whose, Why};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
@@ -30,6 +31,7 @@ pub enum Tab {
 pub fn ServerPage(id: ReadSignal<String>) -> Element {
     let view = use_memo(move || SNAP.read().servers.iter().find(|s| s.id == id()).cloned());
     let mut tab = use_signal(|| Tab::Friends);
+    let friend = use_signal(|| None::<String>);
     let Some(view) = view() else { return rsx! {} };
 
     let record = &view.record;
@@ -41,6 +43,10 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
     tabs.extend([(Tab::Backups, "Copias"), (Tab::Console, "Consola")]);
 
     let (tone, state) = words::server(&view);
+    // Lo siguiente es jugar cuando ya hay con quién y no queda un código por mandar.
+    let inside = view.players.iter().any(|p| p.who == Who::Owner);
+    let sending = view.friends.iter().any(|f| !f.joined_before && friend().as_ref() == Some(&f.name));
+    let play = tab() == Tab::Friends && !view.friends.is_empty() && !inside && !sending;
     let trouble = match &view.phase {
         Phase::NotInstalled(t) | Phase::Crashed(t) => Some(t.clone()),
         _ => None,
@@ -57,7 +63,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                     if record.icon != Look::Fire {
                         img { src: pics::server_icon(&view.id, record), alt: "" }
                     }
-                    h1 { "data-long": words::length(&record.name), "{record.name}" }
+                    h1 { "data-long": words::length(&record.name), title: "{record.name}", "{record.name}" }
                 }
                 p { class: "status", role: "status", "data-tone": tone.id(), i {} span { "{state}" } }
                 if let Some(job) = view.job.clone() {
@@ -68,7 +74,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                 match &view.phase {
                     Phase::Installing => rsx! {},
                     Phase::NotInstalled(_) => rsx! {
-                        button { class: "btn btn-main", onclick: move |_| act(Do::Install, &id()), Icon { svg: icon::RELOAD } "Reintentar" }
+                        button { class: "btn btn-main", onclick: move |_| act(Do::Install, &id()), Icon { svg: icon::RELOAD } span { "Reintentar" } }
                     },
                     Phase::Off | Phase::Crashed(_) => rsx! {
                         button {
@@ -76,20 +82,21 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                             disabled: view.job.is_some(),
                             onclick: move |_| act(Do::Start, &id()),
                             Icon { svg: icon::POWER }
-                            "Encender"
+                            span { "Encender" }
                         }
                     },
                     Phase::Starting(_) => rsx! {
                         button { class: "btn", onclick: move |_| act(Do::Stop, &id()), "Cancelar" }
                     },
                     Phase::On => rsx! {
-                        button { class: "btn", onclick: move |_| ask(Do::Stop, &id()), Icon { svg: icon::POWER } "Apagar" }
+                        PlayButton { whose: Whose::Own(id()), main: play }
+                        button { class: "btn", onclick: move |_| ask(Do::Stop, &id()), Icon { svg: icon::POWER } span { "Apagar" } }
                     },
                     Phase::Orphan => rsx! {
-                        button { class: "btn btn-main", onclick: move |_| act(Do::Stop, &id()), Icon { svg: icon::POWER } "Apagar" }
+                        button { class: "btn btn-main", onclick: move |_| act(Do::Stop, &id()), Icon { svg: icon::POWER } span { "Apagar" } }
                     },
                     Phase::Stopping => rsx! {
-                        button { class: "btn", aria_busy: true, "Apagando" Wait {} }
+                        button { class: "btn", aria_busy: true, span { "Apagando" } Wait {} }
                     },
                 }
                 MoreButton { target: Target::Server(id()), name: record.name.clone() }
@@ -125,7 +132,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                 Refused { key: "{player.name}", id: id(), player }
             }
             match tab() {
-                Tab::Friends => rsx! { Friends { view: view.clone() } },
+                Tab::Friends => rsx! { Friends { view: view.clone(), open: friend } },
                 Tab::Settings => rsx! { Settings { view: view.clone() } },
                 Tab::Addons => rsx! { Addons { view: view.clone() } },
                 Tab::Backups => rsx! { Backups { view: view.clone() } },

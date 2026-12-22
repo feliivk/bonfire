@@ -8,6 +8,7 @@ use crate::engine::Engine;
 use crate::files;
 use crate::packs::{self, Target};
 use crate::profile::{Profile, Source};
+use crate::programs::{Program, Run};
 use crate::providers::Provider;
 use crate::server::{Advanced, PackInfo, Server, usual_world};
 use crate::setup::{Place, adding};
@@ -25,6 +26,14 @@ use std::sync::Arc;
 const PRISM: &str = "mmc-pack.json";
 /// La de la aplicación de CurseForge.
 const CURSE: &str = "minecraftinstance.json";
+
+/// Prism Launcher y sus parientes: su carpeta de datos, el archivo de sus ajustes
+/// y cómo se llaman. Son los que saben abrir una instancia ya dentro de un servidor.
+const FAMILY: [(&str, &str, &str); 3] = [
+    ("PrismLauncher", "prismlauncher.cfg", "Prism Launcher"),
+    ("PolyMC", "polymc.cfg", "PolyMC"),
+    ("multimc", "multimc.cfg", "MultiMC"),
+];
 
 /// Cómo llama Prism Launcher a la carpeta del juego.
 const GAMES: [&str; 2] = ["minecraft", ".minecraft"];
@@ -151,9 +160,9 @@ struct Piece {
     cached_version: Option<String>,
 }
 
-fn prism(tree: &Tree) -> Result<Instance> {
-    let raw = tree.bytes(PRISM, 4 << 20).unwrap_or_default();
-    let list: Pieces = serde_json::from_slice(&raw).context("La ficha de esa instancia está dañada.")?;
+/// Qué Minecraft usa, según su ficha.
+fn prism_target(raw: &[u8]) -> Result<Target> {
+    let list: Pieces = serde_json::from_slice(raw).context("La ficha de esa instancia está dañada.")?;
     let piece = |uid: &str| {
         let found = list.components.iter().find(|c| c.uid == uid)?;
         found.version.clone().or(found.cached_version.clone())
@@ -162,7 +171,11 @@ fn prism(tree: &Tree) -> Result<Instance> {
     let version = piece("net.minecraft").context("Esa instancia no dice qué Minecraft usa.")?;
     let loader = PIECES.iter().find_map(|(uid, source)| Some((*source, piece(uid)?)));
     let (source, loader) = loader.map_or((Source::Mojang, None), |(source, loader)| (source, Some(loader)));
+    Ok((source, version, loader))
+}
 
+fn prism(tree: &Tree) -> Result<Instance> {
+    let target = prism_target(&tree.bytes(PRISM, 4 << 20).unwrap_or_default())?;
     let told = ini(&tree.text("instance.cfg").unwrap_or_default());
     let get = |key: &str| told.get(key).filter(|v| !v.trim().is_empty()).cloned();
     let game = GAMES.into_iter().find(|g| tree.under(g).next().is_some()).unwrap_or(GAMES[0]);
@@ -173,7 +186,7 @@ fn prism(tree: &Tree) -> Result<Instance> {
     let cards = tree.under(&index).filter_map(|file| prism_card(&tree.text(&format!("{index}/{file}"))?)).collect();
     Ok(Instance {
         name: get("name").unwrap_or_default(),
-        target: (source, version, loader),
+        target,
         icon: get("iconKey").and_then(|key| picture(tree, &key)),
         pack: prism_pack(&told),
         more: more(tree, game, brought),
@@ -239,10 +252,16 @@ fn prism_card(text: &str) -> Option<(String, Card)> {
 /// exportar una pone el suyo dentro.
 fn picture(tree: &Tree, key: &str) -> Option<Vec<u8>> {
     files::inside(key)?;
-    let ends = ["png", "jpg", "jpeg", "webp"];
-    let all = tree.folder().and_then(|dir| Some(dir.parent()?.parent()?.join("icons")));
-    let shared = || ends.iter().find_map(|end| std::fs::read(all.as_ref()?.join(format!("{key}.{end}"))).ok());
-    ends.iter().find_map(|end| tree.bytes(&format!("{key}.{end}"), 8 << 20)).or_else(shared)
+    let own = DRAWN.iter().find_map(|end| tree.bytes(&format!("{key}.{end}"), 8 << 20));
+    own.or_else(|| shared_picture(tree.folder()?, key))
+}
+
+const DRAWN: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+
+fn shared_picture(instance: &Path, key: &str) -> Option<Vec<u8>> {
+    files::inside(key)?;
+    let all = instance.parent()?.parent()?.join("icons");
+    DRAWN.iter().find_map(|end| std::fs::read(all.join(format!("{key}.{end}"))).ok())
 }
 
 // ── La aplicación de CurseForge ───────────────────────────────
@@ -457,6 +476,72 @@ fn each(home: &Path) -> Vec<PathBuf> {
     all
 }
 
+/// Lo justo de una instancia para saber si con ella se puede entrar en un sitio.
+pub(crate) struct Brief {
+    pub dir: PathBuf,
+    pub name: String,
+    pub source: Source,
+    pub version: String,
+    /// Los archivos de los que están encendidos.
+    pub mods: HashSet<String>,
+    /// Cuándo se jugó por última vez.
+    pub played: u64,
+    key: Option<String>,
+}
+
+impl Brief {
+    pub(crate) fn icon(&self) -> Option<Vec<u8>> {
+        shared_picture(&self.dir, self.key.as_ref()?)
+    }
+}
+
+/// Las que puede abrir Prism Launcher. Solo lee su ficha: una instancia entera
+/// son miles de archivos.
+pub(crate) fn briefs(home: &Path) -> Vec<Brief> {
+    let read = |dir: PathBuf| {
+        let (source, version, _) = prism_target(&std::fs::read(dir.join(PRISM)).ok()?).ok()?;
+        let mut told = ini(&std::fs::read_to_string(dir.join("instance.cfg")).ok()?);
+        let mut get = |key: &str| told.remove(key).filter(|v| !v.trim().is_empty());
+        let mods = GAMES.iter().filter_map(|game| std::fs::read_dir(dir.join(game).join("mods")).ok()).flatten().flatten();
+        Some(Brief {
+            name: get("name").unwrap_or_else(|| pretty(&dir)),
+            source,
+            version,
+            mods: mods.filter_map(|e| e.file_name().into_string().ok()).filter(|name| name.ends_with(".jar")).collect(),
+            played: get("lastLaunchTime").and_then(|t| t.parse().ok()).unwrap_or(0),
+            key: get("iconKey"),
+            dir,
+        })
+    };
+    each(home).into_iter().filter_map(read).collect()
+}
+
+/// El programa que abre las instancias de esa carpeta. Si la carpeta está en otro
+/// sitio, no dice de quién es, y sirve el primero que haya.
+pub(crate) fn opener<'a>(home: &Path, programs: &'a [Program]) -> Option<&'a Program> {
+    let installed = |name: &str| programs.iter().find(|p| p.is(name) && p.path.is_some());
+    let beside = |settings: &str| home.parent().is_some_and(|up| up.join(settings).is_file());
+    match FAMILY.iter().find(|(_, settings, _)| beside(settings)) {
+        Some((.., name)) => installed(name),
+        None => FAMILY.iter().find_map(|(.., name)| installed(name)),
+    }
+}
+
+/// Los que instalan un paquete de mods si se les pasa. Primero el que después
+/// entra directo; a los demás launchers hay que arrastrárselo.
+pub(crate) fn installers(programs: &[Program], pack: &Path) -> Vec<(String, Run)> {
+    let known: [(&str, &[&str]); 2] = [("Prism Launcher", &["--import"]), ("Modrinth App", &[])];
+    let pack = pack.to_string_lossy();
+    let mut out = vec![];
+    for (name, before) in known {
+        for program in programs.iter().filter(|p| p.is(name)) {
+            let args = before.iter().copied().chain([&*pack]).map(String::from).collect();
+            out.extend(program.with(args).map(|run| (program.name.clone(), run)));
+        }
+    }
+    out
+}
+
 /// Los mundos de cada instancia, con el nombre de la suya.
 pub(crate) fn worlds(homes: &[PathBuf]) -> Vec<World> {
     let of = |dir: PathBuf| {
@@ -545,7 +630,7 @@ pub(crate) fn homes() -> Vec<PathBuf> {
     };
     data.dedup();
     let mut out: Vec<PathBuf> = vec![];
-    for (name, settings) in [("PrismLauncher", "prismlauncher.cfg"), ("PolyMC", "polymc.cfg"), ("multimc", "multimc.cfg")] {
+    for (name, settings, _) in FAMILY {
         for at in data.iter().map(|d| d.join(name)).filter(|d| d.is_dir()) {
             let told = std::fs::read_to_string(at.join(settings)).map(|t| ini(&t)).unwrap_or_default();
             // Una ruta entera sustituye a la de siempre.

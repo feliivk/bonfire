@@ -1,13 +1,14 @@
 //! Enciende un servidor que ya está en bonfire y entra en él como lo haría un
 //! amigo, por el túnel, para probarlo con un Minecraft de verdad:
 //!
-//! `cargo run --release -p motor --example anfitrion -- C:\carpeta [internet]`
+//! `cargo run --release -p motor --example anfitrion -- C:\carpeta [internet] [jugar «instancia»]`
 //!
 //! En la carpeta tiene que haber una `bonfire` con el servidor. Deja escrita la
 //! dirección en `direccion.txt`, manda al servidor cada línea de `orden.txt` y
 //! espera a que aparezca un archivo `fin`. La orden `admitir` mete en la lista
 //! blanca a quien se haya quedado fuera. Si no enciende por un mod, hace lo que
-//! propone la ventana.
+//! propone la ventana. Con `jugar` abre él el Minecraft de esa instancia, como el
+//! botón de la ventana, y lo anuncia al que esté abierto en este PC.
 
 use anyhow::{Context, Result, ensure};
 use motor::sources::Endpoints;
@@ -17,14 +18,14 @@ use std::time::{Duration, Instant};
 use tokio::time::sleep;
 use tunel::Network;
 
-async fn open(dir: &Path, network: Network) -> Result<Engine> {
+async fn open(dir: &Path, network: Network, places: Places) -> Result<Engine> {
     Engine::open(Config {
         dir: dir.into(),
         endpoints: Endpoints { news: None, ..Default::default() },
         network,
         helper: std::env::current_exe()?,
         system_java: true,
-        places: motor::Places::default(),
+        places,
     })
     .await
 }
@@ -36,14 +37,25 @@ async fn main() -> Result<()> {
     }
     let mut args = std::env::args().skip(1);
     let dir = PathBuf::from(args.next().context("Falta la carpeta")?);
-    let far = args.next().is_some_and(|a| a == "internet");
+    let words: Vec<String> = args.collect();
+    let far = words.iter().any(|a| a == "internet");
+    let with = words.iter().position(|a| a == "jugar").and_then(|i| words.get(i + 1));
     let network = if far { Network::Internet } else { Network::Local };
     let (end, told, orders) = (dir.join("fin"), dir.join("direccion.txt"), dir.join("orden.txt"));
     let _ = (std::fs::remove_file(&end), std::fs::remove_file(&told));
     // Sin internet no podría volver a encontrar el servidor de la última vez.
     let _ = std::fs::remove_dir_all(dir.join("amigo"));
 
-    let (host, guest) = (open(&dir.join("bonfire"), network).await?, open(&dir.join("amigo"), network).await?);
+    // Quien entra mira los launchers de verdad de este PC, y solo si se pide.
+    let theirs = match with {
+        Some(_) => {
+            let Places { launchers, programs, nearby, .. } = Places::usual();
+            Places { launchers, programs, nearby, ..Places::default() }
+        }
+        None => Places::default(),
+    };
+    let host = open(&dir.join("bonfire"), network, Places::default()).await?;
+    let guest = open(&dir.join("amigo"), network, theirs).await?;
     let id = host.snapshot().servers.first().context("No hay ningún servidor en esa carpeta")?.id.clone();
     let view = || host.snapshot().servers.into_iter().find(|s| s.id == id).context("ya no está");
     host.edit(&id, |r| r.lan = false)?;
@@ -101,6 +113,16 @@ async fn main() -> Result<()> {
     let address = mine.address.context("sin dirección")?;
     println!("el amigo tiene la dirección {address} y también {:?}", mine.sides);
     std::fs::write(&told, &address)?;
+    if let Some(with) = with {
+        let whose = Whose::Friend(mine.id);
+        let ways = guest.ways(&whose).await?;
+        for w in &ways {
+            println!("{} · {} · le faltan {} · directo: {} · seguro: {}", w.name, w.launcher, w.lacks, w.direct, w.sure);
+        }
+        let way = ways.iter().find(|w| w.name == *with).context("Esa instancia no sirve para este servidor")?;
+        guest.play_with(&whose, &way.id).await?;
+        println!("{:>4} s  abierto {}", clock.elapsed().as_secs(), way.name);
+    }
 
     let (mut before, mut shut) = ((0, None), 0);
     while !end.exists() && clock.elapsed() < Duration::from_secs(3600) {

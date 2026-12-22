@@ -8,8 +8,10 @@ use crate::files::{self, Dirs};
 use crate::guests::{Guest, GuestView, News, SideView};
 use crate::http::Http;
 use crate::log::Line;
+use crate::nearby::Nearby;
 use crate::prefs::Prefs;
 use crate::profile::{Facts, Kind, Profile, Source, builtin};
+use crate::programs::{self, Program};
 use crate::server::{Access, Event, Job, Launched, Phase, Player, Record, Server, State, Usage, Who};
 use crate::sources::{Endpoints, Release, Sources};
 use crate::{detect, launchers, renew, shortcut, tune, worlds};
@@ -55,6 +57,10 @@ pub struct Places {
     pub downloads: Option<PathBuf>,
     /// Lo que Windows abre al encender el PC.
     pub startup: Option<PathBuf>,
+    /// Los programas instalados, para abrir el launcher.
+    pub programs: Option<fn() -> Vec<Program>>,
+    /// A quién se le cuenta que hay un servidor encendido.
+    pub nearby: Nearby,
 }
 
 impl Places {
@@ -65,6 +71,8 @@ impl Places {
             saves: worlds::saves(),
             downloads: shortcut::downloads(),
             startup: shortcut::startup(),
+            programs: Some(programs::programs),
+            nearby: Nearby::Game,
         }
     }
 }

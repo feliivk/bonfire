@@ -2,7 +2,7 @@
 //! otros nuevos y los que llegan a Descargas.
 
 use crate::import::EVERY;
-use crate::kit::{KitButton, Whose};
+use crate::kit::KitButton;
 use crate::renew::{Follow, Next, Undo, Versions};
 use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, SortBy, use_finding};
 use crate::ui::{Dialog, Icon, Notice, Pic, Segments, Wait, attempt, browse, check, go, icon, say};
@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use motor::addons::Addon;
 use motor::profile::Addons as Rules;
 use motor::providers::{Project, Provider, Query, Sort, Upload, best};
-use motor::{Arrival, Arrived, Phase, Results, ServerView};
+use motor::{Arrival, Arrived, Phase, Results, ServerView, Whose};
 use std::cmp::Reverse;
 use std::path::PathBuf;
 use tokio::time::sleep;

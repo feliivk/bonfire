@@ -11,11 +11,22 @@ import = "minecraft"
 icon = "server-icon.png"
 # Casi todos los mapas de aventura funcionan con ellos.
 map_settings = { bloques_comandos = true }
+# Como se llaman en el menú Inicio.
+launchers = [
+  "Prism Launcher", "Minecraft Launcher", "Modrinth App", "CurseForge", "ATLauncher", "MultiMC", "PolyMC", "GDLauncher",
+  "FTB App", "Technic Launcher",
+]
 join_steps = [
   "Abre Minecraft Java en la versión {version}.",
-  "Entra en Multijugador y elige Añadir servidor.",
-  "Pega la dirección y guárdala: siempre será la misma.",
+  "Entra en Multijugador: el servidor sale solo, al final de la lista.",
+  "Si no sale, elige Añadir servidor y pega la dirección. Siempre será la misma.",
 ]
+
+# Con esta frase avisa el propio Minecraft de un mundo abierto en LAN. Dicha solo
+# a este PC, el servidor sale en Multijugador sin añadirlo, con cualquier launcher.
+[announce]
+port = 4445
+say = "[MOTD]{name}[/MOTD][AD]{port}[/AD]"
 
 # El juego de cada amigo busca el chat de voz en la dirección del servidor y con
 # el número que ponga ahí. Si es cero o negativo, usa el mismo del juego.

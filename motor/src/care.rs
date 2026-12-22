@@ -85,8 +85,10 @@ impl Engine {
     pub(crate) async fn tend(self) {
         // Sin él solo se deja de ver cuánta memoria gasta.
         let mut system = System::new().ok();
+        let mut voice = None;
         loop {
             sleep(PULSE).await;
+            self.announce(&mut voice);
             let now = Local::now().naive_local();
             for server in self.servers() {
                 if let Some(system) = &mut system {

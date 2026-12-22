@@ -13,6 +13,7 @@ Cada línea sale tal cual en la ventana de actualizar.
 - El chat de voz y el mapa del servidor también llegan a tus amigos por el túnel. Si algo se lo impide, dice qué.
 - Al cerrar puedes esconder la ventana junto al reloj, y el servidor sigue encendido. Si apagas el PC, antes guarda el mundo.
 - Si se va la luz mientras restaura una copia o cambia un modpack, lo termina o lo deshace al volver.
+- Las copias automáticas se hacen aunque jueguen solo un rato cada día.
 - Los servidores con mods se apagan en menos de medio minuto.
 
 ## 0.2.0 · 22 de diciembre de 2026

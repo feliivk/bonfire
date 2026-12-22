@@ -2,7 +2,7 @@
 
 use crate::backup::{self, Reason};
 use crate::engine::Engine;
-use crate::server::{Phase, Server, Usage, What};
+use crate::server::{Phase, Server, State, Usage, What};
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{Local, NaiveDateTime};
@@ -12,6 +12,26 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::time::{sleep, timeout};
 
 const PULSE: Duration = Duration::from_secs(2);
+
+/// Minutos que se espera desde que se enciende hasta hacer una copia: mientras
+/// entra la gente, se notaría.
+const CALM: i64 = 10;
+
+/// Si toca una copia automática. Las horas se cuentan desde la última copia y no
+/// desde que se encendió: jugando tres horas cada noche no llegaría nunca.
+fn backup_due(state: &State, now: NaiveDateTime) -> bool {
+    let Some(hours) = state.record.backups.hours else { return false };
+    // Una hora que todavía no llega es de cuando el reloj del PC estaba mal.
+    let apart = |at: Option<NaiveDateTime>, minutes: i64| {
+        at.map(|at| (now - at).num_minutes()).is_none_or(|gone| gone < 0 || gone >= minutes)
+    };
+    let every = i64::from(hours) * 60;
+    state.phase == Phase::On
+        && state.played
+        && apart(state.since, CALM)
+        && apart(state.backup_tried, every)
+        && apart(state.backups.first().map(|b| b.at), every)
+}
 
 /// Atiende `--apagar <pid>`: pulsa Ctrl+C en otro programa. Va en un proceso
 /// aparte porque en Windows hay que entrar en la consola del otro. Devuelve
@@ -123,12 +143,7 @@ impl Engine {
     fn backup_if_due(&self, server: &Arc<Server>, now: NaiveDateTime) {
         {
             let mut state = server.state();
-            let Some(hours) = state.record.backups.hours else { return };
-            if state.phase != Phase::On || !state.played {
-                return;
-            }
-            let last = [state.since, state.backup_tried, state.backups.first().map(|b| b.at)].into_iter().flatten().max();
-            if last.is_some_and(|last| (now - last).num_minutes() < i64::from(hours) * 60) {
+            if !backup_due(&state, now) {
                 return;
             }
             state.backup_tried = Some(now);
@@ -239,5 +254,44 @@ impl Engine {
         server.state().backups = backup::list(&dir);
         self.touch();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backup::Backup;
+    use crate::files::Dirs;
+    use crate::server::Record;
+    use crate::tree::tests::temp;
+    use chrono::TimeDelta;
+
+    #[test]
+    fn jugar_un_rato_cada_noche_tambien_hace_copias() {
+        let dir = temp("toca-copia");
+        Server::save_new(&dir, &Record::new("Isla".into(), "minecraft", "paper", "26.3")).unwrap();
+        let server = Server::load("isla".into(), dir.clone(), &Dirs { root: dir.clone() }).unwrap();
+        let now = Local::now().naive_local();
+        let ago = |minutes: i64| now - TimeDelta::minutes(minutes);
+        let copies = |minutes| {
+            vec![Backup { file: "x".into(), at: ago(minutes), reason: Reason::Automatic, version: "26.3".into(), size: 1 }]
+        };
+        let mut state = server.state();
+        (state.phase, state.played, state.since) = (Phase::On, true, Some(ago(60)));
+        assert!(backup_due(&state, now), "todavía no hay ninguna");
+        state.backups = copies(5 * 60);
+        assert!(!backup_due(&state, now), "son cada seis horas");
+        state.backups = copies(7 * 60);
+        assert!(backup_due(&state, now), "aunque solo lleve una encendido");
+        state.since = Some(ago(3));
+        assert!(!backup_due(&state, now), "acaba de abrir");
+        (state.since, state.backup_tried) = (Some(ago(60)), Some(ago(30)));
+        assert!(!backup_due(&state, now), "la última falló hace poco");
+        (state.backups, state.backup_tried) = (copies(-24 * 60), None);
+        assert!(backup_due(&state, now), "esa es de cuando el reloj iba adelantado");
+        state.played = false;
+        assert!(!backup_due(&state, now), "nadie jugó desde la última");
+        drop(state);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

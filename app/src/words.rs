@@ -1,0 +1,256 @@
+//! Cómo se cuenta cada cosa: estados, fechas, tamaños y listas de nombres.
+
+use chrono::{Datelike, NaiveDateTime};
+use motor::{GuestPhase, GuestView, HostState, Phase, Player, ServerView, What, Who};
+
+/// El color del punto que acompaña a un estado.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tone {
+    Off,
+    Busy,
+    On,
+    Bad,
+}
+
+impl Tone {
+    pub fn id(self) -> &'static str {
+        match self {
+            Tone::Off => "off",
+            Tone::Busy => "busy",
+            Tone::On => "on",
+            Tone::Bad => "bad",
+        }
+    }
+}
+
+/// «Ana, Luis y 3 más».
+pub fn names<S: AsRef<str>>(all: &[S], most: usize) -> String {
+    let shown: Vec<&str> = all.iter().take(most).map(AsRef::as_ref).collect();
+    let extra = all.len() - shown.len();
+    let (last, rest) = match (extra, shown.split_last()) {
+        (_, None) => return String::new(),
+        (0, Some((last, rest))) => (last.to_string(), rest.to_vec()),
+        (n, _) => (format!("{n} más"), shown.clone()),
+    };
+    if rest.is_empty() {
+        return last;
+    }
+    let sound = last.to_lowercase();
+    let and = if (sound.starts_with('i') || sound.starts_with("hi")) && !sound.starts_with("hie") { "e" } else { "y" };
+    format!("{} {and} {last}", rest.join(", "))
+}
+
+/// El nombre con el que el dueño conoce a quien juega.
+pub fn who(player: &Player) -> &str {
+    match &player.who {
+        Who::Friend(friend) => friend,
+        _ => &player.name,
+    }
+}
+
+fn playing<S: AsRef<str>>(players: &[S]) -> String {
+    match players.len() {
+        0 => "Encendido, sin nadie jugando".into(),
+        1 => format!("{} está jugando", players[0].as_ref()),
+        _ => format!("{} están jugando", names(players, 3)),
+    }
+}
+
+fn how_many(players: usize) -> String {
+    if players == 0 { "Nadie jugando".into() } else { format!("{players} jugando") }
+}
+
+/// El estado en la página del servidor.
+pub fn server(view: &ServerView) -> (Tone, String) {
+    match &view.phase {
+        Phase::Installing => (Tone::Busy, "Instalando".into()),
+        Phase::NotInstalled(_) => (Tone::Bad, "Sin instalar".into()),
+        Phase::Off => (Tone::Off, "Apagado".into()),
+        Phase::Starting(step) => (Tone::Busy, format!("Encendiendo: {}", lower(step))),
+        Phase::On => (Tone::On, playing(&view.players.iter().map(who).collect::<Vec<_>>())),
+        Phase::Stopping => (Tone::Busy, "Guardando el mundo y apagando".into()),
+        Phase::Crashed(_) => (Tone::Bad, "Se cerró".into()),
+        Phase::Orphan => (Tone::Busy, "Quedó encendido de la última vez".into()),
+    }
+}
+
+/// El mismo estado, para la lista de la izquierda.
+pub fn server_short(view: &ServerView) -> (Tone, String) {
+    match &view.phase {
+        Phase::Starting(_) => (Tone::Busy, "Encendiendo".into()),
+        Phase::On => (Tone::On, how_many(view.players.len())),
+        Phase::Stopping => (Tone::Busy, "Apagando".into()),
+        Phase::Orphan => (Tone::Busy, "Quedó encendido".into()),
+        _ => server(view),
+    }
+}
+
+pub fn guest(view: &GuestView, short: bool) -> (Tone, String) {
+    let tell = |tone, text: &str| (tone, text.to_string());
+    match (&view.phase, &view.news) {
+        (GuestPhase::Connecting, _) => tell(Tone::Busy, if short { "Conectando" } else { "Buscando el PC de tu amigo" }),
+        (GuestPhase::Reconnecting, _) => {
+            tell(Tone::Busy, if short { "Reconectando" } else { "Se cortó la conexión. Volviendo a conectar" })
+        }
+        (GuestPhase::Away(_), _) => tell(Tone::Off, if short { "Sin conexión" } else { "Tu amigo no está conectado" }),
+        (GuestPhase::Ended(_), _) => tell(Tone::Bad, "Sin acceso"),
+        (GuestPhase::Online, None) => tell(Tone::On, "Conectado"),
+        (GuestPhase::Online, Some(news)) => match news.state {
+            HostState::On if short => (Tone::On, how_many(news.players.len())),
+            HostState::On => (Tone::On, playing(&news.players)),
+            HostState::Off => tell(Tone::Off, "Apagado"),
+            HostState::Starting => tell(Tone::Busy, "Encendiendo"),
+            HostState::Stopping => tell(Tone::Busy, "Apagando"),
+        },
+    }
+}
+
+pub fn event(what: &What) -> String {
+    match what {
+        What::Created => "Servidor creado".into(),
+        What::On => "Encendido".into(),
+        What::OnBy(friend) => format!("Lo encendió {friend}"),
+        What::Off => "Apagado".into(),
+        What::Crashed(why) => format!("Se cerró: {}", lower(why)),
+        What::Joined { player, friend: Some(friend) } if friend != player => format!("Entró {player} ({friend})"),
+        What::Joined { player, .. } => format!("Entró {player}"),
+        What::Left { player } => format!("Salió {player}"),
+        What::Backup => "Copia guardada".into(),
+        What::BackupFailed(_) => "No se pudo hacer la copia".into(),
+        What::Restored => "Copia restaurada".into(),
+        What::Updated(version) => format!("Actualizado a la {version}"),
+    }
+}
+
+/// Para seguir una frase: «Falta memoria» → «falta memoria».
+fn lower(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map(|c| c.to_lowercase().chain(letters).collect()).unwrap_or_default()
+}
+
+/// «hoy», «ayer», «12 dic» o «12 dic 2025».
+pub fn day(at: NaiveDateTime, now: NaiveDateTime) -> String {
+    const MONTHS: [&str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    let month = MONTHS[at.month0() as usize];
+    match (now.date() - at.date()).num_days() {
+        0 => "hoy".into(),
+        1 => "ayer".into(),
+        _ if at.year() == now.year() => format!("{} {month}", at.day()),
+        _ => format!("{} {month} {}", at.day(), at.year()),
+    }
+}
+
+/// Lo mismo con la hora.
+pub fn when(at: NaiveDateTime, now: NaiveDateTime) -> String {
+    format!("{}, {}", day(at, now), at.format("%H:%M"))
+}
+
+/// Algo que está por pasar: «hoy a las 18:00», «el viernes a las 18:00».
+pub fn coming(at: NaiveDateTime, now: NaiveDateTime) -> String {
+    const DAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+    let day = match (at.date() - now.date()).num_days() {
+        0 => "hoy".into(),
+        1 => "mañana".into(),
+        _ => format!("el {}", DAYS[at.weekday().num_days_from_monday() as usize]),
+    };
+    format!("{day} a las {}", at.format("%H:%M"))
+}
+
+pub fn lasting(since: NaiveDateTime, now: NaiveDateTime) -> String {
+    let minutes = (now - since).num_minutes().max(0);
+    match (minutes / 1440, minutes / 60 % 24, minutes % 60) {
+        (0, 0, 0) => "menos de un minuto".into(),
+        (0, 0, m) => format!("{m} min"),
+        (0, h, 0) => format!("{h} h"),
+        (0, h, m) => format!("{h} h {m} min"),
+        (1, h, _) => format!("1 día y {h} h"),
+        (d, h, _) => format!("{d} días y {h} h"),
+    }
+}
+
+/// Un número con coma y un decimal como mucho.
+fn decimal(value: f64) -> String {
+    let text = format!("{value:.1}");
+    text.strip_suffix(".0").unwrap_or(&text).replace('.', ",")
+}
+
+pub fn size(bytes: u64) -> String {
+    let mb = bytes as f64 / 1_048_576.0;
+    if mb < 1.0 {
+        "menos de 1 MB".into()
+    } else if mb < 1000.0 {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{} GB", decimal(mb / 1024.0))
+    }
+}
+
+/// Memoria, que en el motor va en megas.
+pub fn memory(mb: u32) -> String {
+    format!("{} GB", decimal(f64::from(mb) / 1024.0))
+}
+
+pub fn downloads(n: u64) -> String {
+    match n {
+        0..1000 => format!("{n} descargas"),
+        1000..1_000_000 => format!("{} mil descargas", n / 1000),
+        _ => {
+            let millions = decimal(n as f64 / 1e6);
+            format!("{millions} {} de descargas", if millions == "1" { "millón" } else { "millones" })
+        }
+    }
+}
+
+/// «35 ms, directo».
+pub fn link(link: &motor::Link) -> String {
+    let way = if link.direct { "directo" } else { "con intermediario" };
+    format!("{} ms, {way}", link.rtt.as_millis())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    fn at(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(hour, minute, 0).unwrap()
+    }
+
+    #[test]
+    fn listas_de_nombres() {
+        assert_eq!(names::<&str>(&[], 3), "");
+        assert_eq!(names(&["Ana"], 3), "Ana");
+        assert_eq!(names(&["Ana", "Luis"], 3), "Ana y Luis");
+        assert_eq!(names(&["Ana", "Inés"], 3), "Ana e Inés");
+        assert_eq!(names(&["Ana", "Hierro"], 3), "Ana y Hierro");
+        assert_eq!(names(&["Ana", "Luis", "Marta", "Nico", "Eva"], 3), "Ana, Luis, Marta y 2 más");
+    }
+
+    #[test]
+    fn fechas() {
+        let now = at(21, 21, 46);
+        assert_eq!(when(at(21, 9, 5), now), "hoy, 09:05");
+        assert_eq!(when(at(20, 23, 59), now), "ayer, 23:59");
+        assert_eq!(when(at(12, 8, 0), now), "12 dic, 08:00");
+        assert_eq!(day(at(12, 8, 0).with_year(2025).unwrap(), now), "12 dic 2025");
+        assert_eq!(coming(at(21, 22, 0), now), "hoy a las 22:00");
+        assert_eq!(coming(at(22, 0, 0), now), "mañana a las 00:00");
+        assert_eq!(coming(at(25, 19, 0), now), "el viernes a las 19:00");
+        assert_eq!(lasting(at(21, 21, 46), now), "menos de un minuto");
+        assert_eq!(lasting(at(21, 19, 31), now), "2 h 15 min");
+        assert_eq!(lasting(at(19, 19, 46), now), "2 días y 2 h");
+    }
+
+    #[test]
+    fn cantidades() {
+        assert_eq!(size(55_327_850), "53 MB");
+        assert_eq!(size(1_300_000_000), "1,2 GB");
+        assert_eq!(size(300), "menos de 1 MB");
+        assert_eq!(memory(1536), "1,5 GB");
+        assert_eq!(memory(4096), "4 GB");
+        assert_eq!(downloads(950), "950 descargas");
+        assert_eq!(downloads(12_300), "12 mil descargas");
+        assert_eq!(downloads(1_000_000), "1 millón de descargas");
+        assert_eq!(downloads(4_200_000), "4,2 millones de descargas");
+    }
+}

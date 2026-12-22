@@ -1,0 +1,99 @@
+/* Fogata · colores, letras y medidas. Los fondos son el cielo, el suelo y la
+ * hierba del dibujo, para que la ventana y la escena sean el mismo sitio. */
+:root {
+  color-scheme: dark;
+
+  --color-night: oklch(18.5% 0.024 241);
+  --color-paper: oklch(23% 0.024 209);
+  --color-paper-2: oklch(27% 0.027 200);
+  --color-paper-3: oklch(32% 0.03 195);
+  --color-rule: oklch(34% 0.03 193);
+  --color-rule-2: oklch(56% 0.035 192);
+
+  --color-ink: oklch(94.5% 0.035 100);
+  --color-ink-2: oklch(80% 0.028 165);
+  --color-muted: oklch(70% 0.03 185);
+  --color-on-accent: oklch(19% 0.03 230);
+
+  --color-brasa: oklch(74% 0.165 50);
+  --color-sol: oklch(83% 0.155 84);
+  --color-musgo: oklch(78% 0.155 150);
+  --color-alma: oklch(79% 0.115 208);
+  --color-lavanda: oklch(77% 0.12 300);
+  --color-cereza: oklch(74% 0.15 10);
+  --color-accent: var(--color-brasa);
+
+  --color-ok: oklch(78% 0.155 150);
+  --color-warn: oklch(84% 0.13 85);
+  --color-error: oklch(78% 0.125 25);
+  --color-error-paper: oklch(28% 0.05 25);
+  --color-focus: var(--color-ink);
+  --color-backdrop: oklch(13% 0.02 240 / 0.72);
+  --color-shadow: oklch(12% 0.02 240 / 0.6);
+
+  --font-display: "Departure Mono", ui-monospace, monospace;
+  --font-body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "DejaVu Sans Mono", ui-monospace, monospace;
+
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  /* Departure Mono está dibujada sobre 11 px: sus tamaños son múltiplos. */
+  --text-pixel: 0.6875rem;
+  --text-lg: 1.375rem;
+  --text-xl: 2.0625rem;
+  --text-2xl: 2.75rem;
+
+  --space-3xs: 0.125rem;
+  --space-2xs: 0.25rem;
+  --space-xs: 0.5rem;
+  --space-sm: 0.75rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2.5rem;
+  --space-2xl: 4rem;
+
+  --control: 2.75rem;
+  --control-s: 2.25rem;
+  --rail: 15.5rem;
+  /* Hasta dónde llega el contenido en una ventana muy ancha. */
+  --measure: 72rem;
+  --rule-hair: 1px;
+
+  /* Esquinas comidas de un píxel, como las del dibujo. */
+  --radius-control: 3px;
+  --radius-panel: 6px;
+
+  --dur-press: 100ms;
+  --dur-hover: 160ms;
+  --dur-tab: 250ms;
+  --dur-dialog: 300ms;
+  --dur-light: 900ms;
+  --dur-fire: 1300ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* El píxel del dibujo, ajustado a la pantalla para que todos midan igual. */
+  --px-s: 3px;
+  --px-m: 4px;
+  --px-l: 5px;
+  --px-xl: 6px;
+}
+
+@media (resolution: 1.25dppx) {
+  :root { --px-s: 3.2px; --px-m: 4px; --px-l: 5.6px; --px-xl: 6.4px; }
+}
+@media (resolution: 1.5dppx) {
+  :root { --px-s: 3.3333px; --px-m: 4px; --px-l: 5.3333px; --px-xl: 6px; }
+}
+@media (resolution: 1.75dppx) {
+  :root { --px-s: 3.4286px; --px-m: 4px; --px-l: 5.1429px; --px-xl: 6.2857px; }
+}
+
+[data-flame="brasa"] { --color-accent: var(--color-brasa); }
+[data-flame="sol"] { --color-accent: var(--color-sol); }
+[data-flame="musgo"] { --color-accent: var(--color-musgo); }
+[data-flame="alma"] { --color-accent: var(--color-alma); }
+[data-flame="lavanda"] { --color-accent: var(--color-lavanda); }
+[data-flame="cereza"] { --color-accent: var(--color-cereza); }

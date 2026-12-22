@@ -1,0 +1,36 @@
+[package]
+name = "fogata"
+version = "0.1.0"
+edition = "2024"
+description = "Servidores de juegos para amigos, sin abrir puertos"
+
+[dependencies]
+anyhow = "1"
+arboard = { version = "3.7.0", default-features = false }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+data-encoding = "2"
+dioxus = { version = "0.7.10", default-features = false, features = ["desktop", "macro", "html", "signals", "hooks", "launch", "document"] }
+image = { version = "0.25", default-features = false }
+motor = { path = "../motor" }
+rfd = "0.17"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"
+
+# Solo para `examples/ensayo.rs`, que abre la ventana con sitios de mentira.
+[dev-dependencies]
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+tokio = { version = "1", features = ["io-util", "net"] }
+tunel = { path = "../tunel" }
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }

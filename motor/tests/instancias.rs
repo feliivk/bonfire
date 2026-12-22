@@ -147,7 +147,7 @@ async fn copia_agrupa_exporta_y_vuelve_a_traer() {
     engine.rename_group("Con amigos", "Los de siempre").unwrap();
     assert!(engine.snapshot().servers.iter().all(|s| s.record.group == "Los de siempre"));
     engine.fold("Los de siempre", true).unwrap();
-    assert_eq!(engine.folded(), ["Los de siempre"]);
+    assert!(engine.prefs().folded.contains("Los de siempre"));
 
     let to = disk.0.join("Zombis.zip");
     engine.export(&id, &to, true).await.unwrap();
@@ -630,4 +630,40 @@ async fn el_acceso_directo_enciende_ese_servidor() {
         assert_eq!(link.file_name().unwrap().to_string_lossy(), "¿Quién juega.lnk");
         assert!(home.0.join("servidores").join(&id).join("icono.ico").exists());
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn se_abre_con_el_pc_solo_si_se_pide() {
+    let (origin, home, start) = (Origin::start(0, Duration::ZERO).await, Folder::new("inicio"), Folder::new("inicio-pc"));
+    std::fs::create_dir_all(&start.0).unwrap();
+    let away = open(&home.0.join("sin"), &origin).await.unwrap();
+    assert_eq!(away.opens_with_pc(), None, "sin esa carpeta no se ofrece");
+    let places = Places { startup: Some(start.0.clone()), ..Places::default() };
+    let engine = open_at(&home.0.join("con"), &origin, places).await.unwrap();
+    assert_eq!(engine.opens_with_pc(), Some(false));
+    let (old, now) = (start.0.join("viejo.exe"), origen::fake_server());
+    engine.mend_startup(&now);
+    assert_eq!(engine.opens_with_pc(), Some(false), "nadie lo pidió");
+    #[cfg(windows)]
+    {
+        use motor::shortcut::{HIDDEN, read_link};
+        // Windows puede devolver la misma ruta escrita de otra manera.
+        let same = |a: &Path, b: &Path| a.canonicalize().unwrap() == b.canonicalize().unwrap();
+        let link = start.0.join("bonfire.lnk");
+        std::fs::write(&old, "").unwrap();
+        engine.open_with_pc(true, &old).unwrap();
+        assert_eq!(engine.opens_with_pc(), Some(true));
+        // Con otra copia abierta, manda la que se eligió.
+        engine.mend_startup(&now);
+        let (target, words) = read_link(&link).unwrap();
+        assert!(same(&target, &old) && words == HIDDEN, "{} {words}", target.display());
+        // Si esa ya no está, la relevan.
+        std::fs::remove_file(&old).unwrap();
+        engine.mend_startup(&now);
+        assert!(same(&read_link(&link).unwrap().0, &now));
+    }
+    engine.open_with_pc(false, &now).unwrap();
+    engine.open_with_pc(false, &now).unwrap();
+    assert_eq!(engine.opens_with_pc(), Some(false));
+    let _ = old;
 }

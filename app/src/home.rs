@@ -4,6 +4,7 @@ use crate::app::{Page, SNAP, open};
 use crate::camp::{Camp, Den, Light};
 use crate::instance::{MoreButton, Target, menu_here};
 use crate::power::{self, Do};
+use crate::prefs::Gear;
 use crate::ui::{Dialog, Icon, Wait, check, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
@@ -26,23 +27,33 @@ pub fn grouped(snap: &Snapshot) -> Vec<(String, Vec<ServerView>)> {
     groups
 }
 
+/// El claro con el fuego que esté encendido y quienes jueguen, sean del servidor
+/// que sean.
+#[component]
+pub fn Scene(children: Element) -> Element {
+    let snap = SNAP.read();
+    let lights: Vec<(Light, Flame)> = snap.servers.iter().map(|s| (Light::of(s), s.record.flame)).collect();
+    let best = |wanted| lights.iter().find(|(light, _)| *light == wanted).copied();
+    let (light, flame) = best(Light::High).or(best(Light::Low)).unwrap_or((Light::Out, Flame::Brasa));
+    let campers: Vec<String> = snap.servers.iter().flat_map(|s| s.players.iter().map(|p| words::who(p).to_string())).collect();
+    rsx! {
+        Camp { flame, light, campers, {children} }
+    }
+}
+
 #[component]
 pub fn Home() -> Element {
     let snap = SNAP.read();
     if snap.servers.is_empty() && snap.guests.is_empty() {
         return rsx! { Welcome {} };
     }
-    let lights: Vec<(Light, Flame)> = snap.servers.iter().map(|s| (Light::of(s), s.record.flame)).collect();
-    let best = |wanted| lights.iter().find(|(light, _)| *light == wanted).copied();
-    let (light, flame) = best(Light::High).or(best(Light::Low)).unwrap_or((Light::Out, Flame::Brasa));
-    let players: Vec<String> = snap.servers.iter().flat_map(|s| s.players.iter().map(|p| words::who(p).to_string())).collect();
-    let on = lights.iter().filter(|(light, _)| *light == Light::High).count();
-    let now = words::overview(on, players.len());
+    let on = snap.servers.iter().filter(|s| Light::of(s) == Light::High).count();
+    let now = words::overview(on, snap.servers.iter().map(|s| s.players.len()).sum());
     let groups = grouped(&snap);
     let named = groups.iter().any(|(name, _)| !name.is_empty());
     let own = !snap.servers.is_empty();
     rsx! {
-        Camp { flame, light, campers: players,
+        Scene {
             div { class: "camp-name",
                 h1 { "Servidores" }
                 if own {
@@ -52,8 +63,11 @@ pub fn Home() -> Element {
                     }
                 }
             }
-            if own {
-                button { class: "btn btn-main", onclick: move |_| open(Page::Create), Icon { svg: icon::PLUS } "Crear servidor" }
+            div { class: "row",
+                if own {
+                    button { class: "btn btn-main", onclick: move |_| open(Page::Create), Icon { svg: icon::PLUS } "Crear servidor" }
+                }
+                Gear {}
             }
         }
         div { class: "page",
@@ -80,7 +94,7 @@ pub fn Home() -> Element {
 #[component]
 fn Group(name: String, servers: Vec<ServerView>, named: bool) -> Element {
     let key = use_hook(|| name.clone());
-    let mut folded = use_signal(|| engine().folded().contains(&key));
+    let mut folded = use_signal(|| engine().prefs().folded.contains(&key));
     let mut renaming = use_signal(|| false);
     let shut = named && folded();
     let label = if name.is_empty() { "Sin grupo" } else { name.as_str() };
@@ -241,7 +255,7 @@ fn Welcome() -> Element {
     let games: Vec<&str> = engine().games().iter().map(|g| g.name.as_str()).collect();
     let games = words::names(&games, 6);
     rsx! {
-        Camp { flame: Flame::Brasa, light: Light::Out }
+        Scene { Gear {} }
         div { class: "page",
             div { class: "welcome",
                 div { class: "stack",

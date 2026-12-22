@@ -139,24 +139,6 @@ impl Engine {
         Ok(())
     }
 
-    /// Los grupos que se dejaron cerrados en la portada.
-    pub fn folded(&self) -> Vec<String> {
-        self.0.prefs.lock().unwrap().folded.iter().cloned().collect()
-    }
-
-    pub fn fold(&self, group: &str, folded: bool) -> Result<()> {
-        let mut prefs = self.0.prefs.lock().unwrap();
-        if folded {
-            prefs.folded.insert(group.into())
-        } else {
-            prefs.folded.remove(group)
-        };
-        prefs.save(&self.0.dirs.prefs())?;
-        drop(prefs);
-        self.touch();
-        Ok(())
-    }
-
     pub fn set_icon(&self, id: &str, icon: Icon) -> Result<()> {
         ensure!(!matches!(icon, Icon::Picture(_)), "Falta la imagen.");
         self.edit(id, |r| r.icon = icon)

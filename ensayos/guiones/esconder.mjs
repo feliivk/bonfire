@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { program, run } from '../mando.mjs';
+import { out, program, run } from '../mando.mjs';
 import { crear, encender, jugar, puerto, windows } from '../pasos.mjs';
 import { anchos } from '../revisa.mjs';
 
@@ -69,6 +69,22 @@ await run({ fresh: false }, async (p, ok) => {
   const home = join(p.dir, 'bonfire/servidores'), [id] = readdirSync(home);
   const last = JSON.parse(readFileSync(join(home, id, 'actividad.json'), 'utf8'))[0];
   ok(JSON.stringify(last.what).includes('Off'), 'y se apagó bien: ' + JSON.stringify(last.what));
+});
+
+// Al encender el PC, Windows lo abre ya escondido.
+await run({ fresh: false, args: [join(out, 'esconder'), '--escondido'] }, async (p, ok) => {
+  await p.wait(1200);
+  ok(await p.js('document.visibilityState') === 'hidden', 'no se ve al abrirse');
+  const again = spawn(program, [p.dir, '--escondido'], { stdio: 'ignore' });
+  ok(await new Promise(r => again.on('exit', r)) === 0, 'si ya estaba, el segundo se va');
+  await p.wait(300);
+  ok(await p.js('document.visibilityState') === 'hidden', 'y no la enseña');
+  windows(p, menu(1, OPEN));
+  await seen(p, true);
+  await p.resize(1180, 740);
+  await p.click('Mundo de los viernes');
+  await encender(p);
+  await p.shot('171-tras-esconderse');
 });
 
 // Con un cambio a medias, primero se termina.

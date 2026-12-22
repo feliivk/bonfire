@@ -24,6 +24,7 @@
 //! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack, un mapa
 //!   o un mod.
 //! - `Descargas`: la carpeta que se mira.
+//! - `Inicio`: lo que Windows abriría al encender el PC.
 //! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `apagar-pc` o
 //!   `menu N`, esa opción del icono junto al reloj. Un clic en él no se puede
 //!   imitar: no hace caso si está detrás de la flecha.
@@ -73,6 +74,7 @@ fn places() -> Places {
         launchers: vec![here.join("instances")],
         saves: Some(here.join("saves")),
         downloads: Some(dir().join("Descargas")),
+        startup: Some(dir().join("Inicio")),
     }
 }
 
@@ -163,6 +165,7 @@ fn main() {
         })
     });
     let _ = ENDPOINTS.set(told.recv().unwrap());
+    std::fs::create_dir_all(dir().join("Inicio")).unwrap();
     if number("ENSAYO_PC").is_some() {
         let files = origen::handmade(&dir().join("pc/Servidores"));
         // Que solo escuche en este PC: si no, Windows pide permiso.

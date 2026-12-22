@@ -77,22 +77,15 @@
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
-  /* El píxel del dibujo, ajustado a la pantalla para que todos midan igual. */
-  --px-xs: 2px;
-  --px-s: 3px;
-  --px-m: 4px;
-  --px-l: 5px;
-  --px-xl: 6px;
-}
-
-@media (resolution: 1.25dppx) {
-  :root { --px-xs: 2.4px; --px-s: 3.2px; --px-m: 4px; --px-l: 5.6px; --px-xl: 6.4px; }
-}
-@media (resolution: 1.5dppx) {
-  :root { --px-s: 3.3333px; --px-m: 4px; --px-l: 5.3333px; --px-xl: 6px; }
-}
-@media (resolution: 1.75dppx) {
-  :root { --px-xs: 2.2857px; --px-s: 3.4286px; --px-m: 4px; --px-l: 5.1429px; --px-xl: 6.2857px; }
+  /* El píxel del dibujo, de 2 a 6. Se ajusta a los puntos de la pantalla para
+   * que todos midan igual; `--dot` es uno de esos puntos, y lo pone window.rs.
+   * La centésima de menos es para que 4 no suba a 5 por un redondeo. */
+  --dot: 1px;
+  --px-xs: round(up, 1.99px, var(--dot));
+  --px-s: round(up, 2.99px, var(--dot));
+  --px-m: round(up, 3.99px, var(--dot));
+  --px-l: round(up, 4.99px, var(--dot));
+  --px-xl: round(up, 5.99px, var(--dot));
 }
 
 [data-flame="brasa"] { --color-accent: var(--color-brasa); }

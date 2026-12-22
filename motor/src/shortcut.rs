@@ -1,10 +1,15 @@
-//! Accesos directos en el escritorio que encienden un servidor.
+//! Accesos directos: los del escritorio, que encienden un servidor, y el que
+//! abre bonfire al encender el PC.
 
 use crate::art::{self, Flame, Icon};
 use crate::engine::Engine;
 use crate::files::{self, slug};
 use anyhow::{Context, Result};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+
+/// Con esta palabra se abre escondido, junto al reloj.
+pub const HIDDEN: &str = "--escondido";
 
 /// Lo que se le puede pedir a bonfire al abrirlo.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +76,37 @@ impl Engine {
             .context("Windows no dejó crear el acceso directo.")?;
         Ok(link)
     }
+
+    fn startup_link(&self) -> Option<PathBuf> {
+        Some(self.0.places.startup.as_ref()?.join("bonfire.lnk"))
+    }
+
+    /// Si se abre al encender el PC. `None` donde no se puede elegir.
+    pub fn opens_with_pc(&self) -> Option<bool> {
+        Some(self.startup_link()?.is_file())
+    }
+
+    pub fn open_with_pc(&self, on: bool, program: &Path) -> Result<()> {
+        let link = self.startup_link().context("Esto todavía solo se puede en Windows.")?;
+        if on {
+            return write_link(&link, program, HIDDEN, program, "Abre bonfire escondido junto al reloj")
+                .context("Windows no dejó que se abra al encender el PC.");
+        }
+        match std::fs::remove_file(&link) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                Err(e).with_context(|| format!("No se pudo quitar. Bórralo tú: está en {}", link.display()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Si el programa cambió de carpeta, Windows ya no lo encontraría.
+    pub fn mend_startup(&self, program: &Path) {
+        let Some(link) = self.startup_link().filter(|link| link.is_file()) else { return };
+        if read_link(&link).is_ok_and(|(target, _)| !target.is_file()) {
+            let _ = self.open_with_pc(true, program);
+        }
+    }
 }
 
 /// Un .ico con el dibujo del servidor a varios tamaños.
@@ -83,7 +119,7 @@ fn icon_file(chosen: &Icon, color: Flame, picture: Option<&[u8]>) -> Result<Vec<
 }
 
 #[cfg(windows)]
-pub use windows::{desktop, downloads, read_link, write_link};
+pub use windows::{desktop, downloads, read_link, startup, write_link};
 
 #[cfg(windows)]
 mod windows {
@@ -96,7 +132,7 @@ mod windows {
         IPersistFile, STGM_READ,
     };
     use windows::Win32::UI::Shell::{
-        FOLDERID_Desktop, FOLDERID_Downloads, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink,
+        FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_Startup, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink,
     };
     use windows::core::{GUID, Interface, PCWSTR};
 
@@ -132,6 +168,11 @@ mod windows {
     /// La carpeta de Descargas, aunque el usuario la haya movido.
     pub fn downloads() -> Option<PathBuf> {
         known(&FOLDERID_Downloads)
+    }
+
+    /// La carpeta Inicio de este usuario.
+    pub fn startup() -> Option<PathBuf> {
+        known(&FOLDERID_Startup)
     }
 
     fn known(folder: &GUID) -> Option<PathBuf> {
@@ -193,6 +234,16 @@ pub fn downloads() -> Option<PathBuf> {
     let named = told.lines().find_map(|l| l.strip_prefix("XDG_DOWNLOAD_DIR=")).map(|v| v.trim_matches('"'));
     let named = named.map(|v| v.strip_prefix("$HOME/").map_or_else(|| PathBuf::from(v), |rest| home.join(rest)));
     [named, Some(home.join("Downloads"))].into_iter().flatten().find(|d| d.is_dir())
+}
+
+#[cfg(not(windows))]
+pub fn startup() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn read_link(_: &Path) -> Result<(PathBuf, String)> {
+    anyhow::bail!("Los accesos directos todavía solo existen en Windows.")
 }
 
 #[cfg(not(windows))]

@@ -19,6 +19,7 @@ mod packs;
 mod pick;
 mod pics;
 mod power;
+mod prefs;
 mod renew;
 mod scratch;
 mod server;
@@ -30,7 +31,7 @@ mod window;
 mod words;
 mod world;
 
-use motor::shortcut::Order;
+use motor::shortcut::{HIDDEN, Order};
 use motor::{AlreadyOpen, Config, Engine, files, update};
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -85,6 +86,7 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
         update::wait_for(pid, Duration::from_secs(30));
     }
     update::tidy(program());
+    let hidden = args.iter().any(|a| a == HIDDEN);
     let (folder, order) = (config.dir.clone(), Order::read(args));
 
     let runtime = tokio::runtime::Runtime::new().expect("no se pudo preparar el programa");
@@ -92,6 +94,8 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     let opened = files::adopt_old(&folder).and_then(|()| runtime.block_on(Engine::open(config)));
     match opened {
         Ok(engine) => _ = ENGINE.set(engine),
+        // Al encender el PC no hay nada que enseñar si ya estaba abierto.
+        Err(e) if e.is::<AlreadyOpen>() && hidden => exit(0),
         Err(e) if e.is::<AlreadyOpen>() => {
             if !window::bring_to_front(&folder, order.as_ref()) {
                 window::complain(&e.to_string());
@@ -103,6 +107,7 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
             exit(1);
         }
     }
+    engine().mend_startup(program());
     if let Some(order) = order {
         window::give(order);
     }
@@ -112,5 +117,5 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
         let _ = window::AGAIN.set(rehearsal.again.clone());
         (rehearsal.started)(engine().clone());
     }
-    window::launch(app::App, rehearsal.map(|r| r.browser_args))
+    window::launch(app::App, hidden, rehearsal.map(|r| r.browser_args))
 }

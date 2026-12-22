@@ -30,7 +30,11 @@ impl Dirs {
     }
 
     pub fn backups(&self, id: &str) -> PathBuf {
-        self.root.join("copias").join(id)
+        self.all_backups().join(id)
+    }
+
+    pub fn all_backups(&self) -> PathBuf {
+        self.root.join("copias")
     }
 
     pub fn java(&self) -> PathBuf {
@@ -211,7 +215,7 @@ pub fn inside(relative: &str) -> Option<PathBuf> {
 
 /// Lo que queda libre en el disco de una carpeta, si se puede saber.
 #[cfg(windows)]
-fn free_space(dir: &Path) -> Option<u64> {
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let path: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
@@ -222,7 +226,7 @@ fn free_space(dir: &Path) -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-fn free_space(_: &Path) -> Option<u64> {
+pub(crate) fn free_space(_: &Path) -> Option<u64> {
     None
 }
 

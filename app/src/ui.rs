@@ -219,7 +219,7 @@ pub mod icon {
     }
     icons! {
         ARCHIVE = "archive", CHECK = "check", CHEVRON = "chevron-down", CLOSE = "close", COPY = "copy", DOWNLOAD = "download",
-        EDIT = "pencil", FOLDER = "folder", HOME = "home", IMAGE = "image", INFO = "circle-info", JOIN = "login",
+        EDIT = "pencil", FOLDER = "folder", GEAR = "gear", HOME = "home", IMAGE = "image", INFO = "circle-info", JOIN = "login",
         LINK = "external-link", MONITOR = "monitor", MORE = "more-horizontal", PACKAGE = "package", PLUS = "plus", POWER = "power",
         RELOAD = "reload", SEARCH = "search", TRASH = "trash", UNDO = "undo", UPLOAD = "upload", WARNING = "warning-diamond",
     }

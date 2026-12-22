@@ -203,6 +203,9 @@ summary::marker { color: var(--color-muted); }
 
 @keyframes burn { to { transform: translateX(-100%); } }
 
+/* Quien prefiera el fuego quieto. */
+[data-still] :is(.fire, .spark) div { animation: none; }
+
 /* ── La escena ─────────────────────────────────────────────── */
 
 .camp {
@@ -303,6 +306,8 @@ summary::marker { color: var(--color-muted); }
 .camp-title { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .camp-title img { flex: none; width: 48px; height: 48px; }
 .camp-head > .row { flex: none; flex-wrap: nowrap; }
+/* Sin un nombre al otro lado, el botón se queda a la derecha igual. */
+.camp-head > .btn:only-child { margin-left: auto; }
 .camp-head .btn-icon { width: var(--control); }
 
 .camp-name > .status { max-width: 26rem; }
@@ -1148,11 +1153,12 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .tab { font-size: var(--text-sm); }
   /* Sin sitio para los dos, el nombre y el botón van debajo del dibujo. */
   .camp { height: auto; min-height: 0; }
-  .camp:has(.camp-head > *) { padding-top: 11rem; }
-  .camp:has(.camp-head > *) .camp-land { bottom: auto; left: 50%; top: calc(11rem - 84 * var(--px)); }
-  .camp:not(:has(.camp-head > *)) { height: 11rem; }
-  .camp-head:not(:has(> *)) { display: none; }
-  .camp-head { position: relative; flex-direction: column; gap: var(--space-md); padding-block: var(--space-md) var(--space-xs); background: var(--color-paper); }
+  .camp:has(.camp-name) { padding-top: 11rem; }
+  .camp:has(.camp-name) .camp-land { bottom: auto; left: 50%; top: calc(11rem - 84 * var(--px)); }
+  .camp:not(:has(.camp-name)) { height: 11rem; }
+  .camp:not(:has(.camp-name)) .camp-land { left: 50%; }
+  .camp-head:has(.camp-name) { position: relative; flex-direction: column; gap: var(--space-md); padding-block: var(--space-md) var(--space-xs); background: var(--color-paper); }
+  .camp-head:has(> .btn-icon):has(.camp-name) { flex-direction: row; }
   .setting { grid-template-columns: minmax(0, 1fr); }
   .setting > .input, .setting > .stack-s, .setting > .order { width: 100%; }
   .hit { grid-template-columns: auto minmax(0, 1fr); }

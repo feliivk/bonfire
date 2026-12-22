@@ -35,6 +35,7 @@ mod server;
 mod setup;
 pub mod shortcut;
 pub mod sources;
+mod space;
 pub mod text;
 mod tree;
 mod tune;
@@ -56,5 +57,6 @@ pub use server::{
     What, Who,
 };
 pub use setup::{NewServer, NewWay};
+pub use space::Space;
 pub use tune::Startup;
 pub use tunel::Link;

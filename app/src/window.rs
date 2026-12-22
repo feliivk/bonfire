@@ -53,6 +53,8 @@ pub static CLOSING: Notify = Notify::const_new();
 pub static ENDING: Notify = Notify::const_new();
 /// Ya se apagó todo: la próxima vez se cierra de verdad.
 static LEAVING: AtomicBool = AtomicBool::new(false);
+/// Se abrió con el PC, y empieza junto al reloj.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 /// Lo que el navegador trae de serie y aquí estorba.
 const SCRIPT: &str = r#"
@@ -63,6 +65,12 @@ for (const kind of ['dragover', 'drop']) addEventListener(kind, e => e.preventDe
 addEventListener('keydown', e => {
   if (e.key === 'F5' || e.key === 'F7' || ((e.ctrlKey || e.metaKey) && 'rpjgu'.includes(e.key.toLowerCase()))) e.preventDefault();
 }, true);
+// Lo que mide un punto de la pantalla, para que los píxeles del dibujo ocupen
+// puntos enteros. Cambia al pasar a otro monitor y con el tamaño de los ajustes.
+(function dot() {
+  document.documentElement.style.setProperty('--dot', 1 / devicePixelRatio + 'px');
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', dot, { once: true });
+})();
 // Un dibujo que no llega deja ver el que tiene detrás.
 for (const kind of ['error', 'load']) addEventListener(kind, e => {
   if (e.target.tagName === 'IMG') e.target.toggleAttribute('data-broken', kind === 'error');
@@ -101,14 +109,19 @@ fn head() -> String {
 const BROWSER_ARGS: &str = "--lang=es --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --enable-features=OverlayScrollbar,FluentOverlayScrollbar,FluentScrollbar";
 
+/// Con todo al 100 %. Más estrecha no caben los botones.
+const NARROWEST: f64 = 400.0;
+
 /// En un ensayo llegan más argumentos para el navegador, y la ventana queda
 /// fuera de la pantalla y sin quitarle el foco a nadie.
-pub fn launch(root: fn() -> Element, rehearsal: Option<String>) -> ! {
+pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) -> ! {
+    HIDDEN.store(hidden, Ordering::Relaxed);
     let aside = rehearsal.is_some();
     let mut window = WindowBuilder::new()
         .with_title(TITLE)
+        .with_visible(!hidden)
         .with_inner_size(LogicalSize::new(1180.0, 780.0))
-        .with_min_inner_size(LogicalSize::new(400.0, 480.0))
+        .with_min_inner_size(LogicalSize::new(NARROWEST, 480.0))
         // Dioxus la deja siempre encima mientras se desarrolla.
         .with_always_on_top(false);
     if aside {
@@ -170,6 +183,19 @@ pub fn use_close_button() {
 
 pub fn show() {
     window().set_visible(true);
+}
+
+pub fn starts_hidden() -> bool {
+    HIDDEN.load(Ordering::Relaxed)
+}
+
+/// Agranda o achica todo lo que hay en la ventana. Un número raro en el archivo
+/// de ajustes la dejaría sin poder usarse.
+pub fn zoom(percent: u16) {
+    let factor = f64::from(percent.clamp(50, 200)) / 100.0;
+    let window = window();
+    window.set_zoom_level(factor);
+    window.set_min_inner_size(Some(LogicalSize::new(NARROWEST * factor, 480.0)));
 }
 
 /// Cada servidor tiene su propio límite; este es por si algo se atasca.

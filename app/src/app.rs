@@ -7,11 +7,13 @@ use crate::guest::{GuestPage, Join};
 use crate::home::{Home, grouped};
 use crate::instance::{Instances, Target, menu_here};
 use crate::power::{self, Careful, Do};
+use crate::prefs::{PREFS, Prefs, change};
 use crate::server::ServerPage;
 use crate::ui::{Dialog, Icon, Notice, Toasts, Wait, check, icon, tell};
 use crate::{engine, pics, tray, window, words};
 use dioxus::prelude::*;
 use motor::art::{Flame, Icon as Look};
+use motor::prefs::OnClose;
 use motor::shortcut::Order;
 use motor::{GuestPhase, HostState, Phase, Snapshot};
 use std::time::Duration;
@@ -29,6 +31,7 @@ pub enum Page {
     Guest(u64),
     Create,
     Join,
+    Prefs,
 }
 
 /// Cambia de página con la foto al día: lo recién creado ya tiene que estar.
@@ -73,6 +76,13 @@ async fn obey() {
 
 #[component]
 pub fn App() -> Element {
+    use_hook(|| {
+        window::zoom(PREFS.peek().zoom);
+        // Aquí y no más tarde: escondida, la página ya no avanza.
+        if window::starts_hidden() {
+            check(tray::hide());
+        }
+    });
     pics::use_pictures();
     use_updates();
     use_future(|| async {
@@ -99,7 +109,7 @@ pub fn App() -> Element {
         .unwrap_or_default()
     });
     rsx! {
-        div { class: "app", "data-flame": flame().id(),
+        div { class: "app", "data-flame": flame().id(), "data-still": if !PREFS.read().fire_moves { "" },
             Rail { page: page() }
             // Con otra clave se monta de nuevo: cada página empieza desde arriba.
             for page in [page()] {
@@ -111,6 +121,7 @@ pub fn App() -> Element {
                         Page::Guest(id) => rsx! { GuestPage { id } },
                         Page::Create => rsx! { Create {} },
                         Page::Join => rsx! { Join {} },
+                        Page::Prefs => rsx! { Prefs {} },
                     }
                 }
             }
@@ -279,11 +290,17 @@ pub fn turning_off(snap: &Snapshot) -> String {
     told.join(" ")
 }
 
-/// Al cerrar con algo en marcha se pregunta; si no, se cierra sin más.
+fn crowded(snap: &Snapshot) -> bool {
+    snap.servers.iter().any(|s| !s.players.is_empty())
+}
+
+/// Al cerrar con algo en marcha se pregunta, salvo que ya se haya elegido qué
+/// hacer; si no hay nada, se cierra sin más.
 #[component]
 fn Closing() -> Element {
     let mut asking = use_signal(|| false);
     let mut busy = use_signal(|| false);
+    let mut always = use_signal(|| false);
     let mut leave = move || {
         asking.set(true);
         if !busy.replace(true) {
@@ -291,19 +308,24 @@ fn Closing() -> Element {
         }
     };
     window::use_close_button();
-    tray::use_tray(move || {
-        let crowd = engine().snapshot().servers.iter().any(|s| !s.players.is_empty());
-        if crowd { asking.set(true) } else { leave() }
-    });
+    tray::use_tray(move || if crowded(&engine().snapshot()) { asking.set(true) } else { leave() });
     use_future(move || async move {
         loop {
             window::CLOSING.notified().await;
             refresh();
             if turning_off(&SNAP.peek()).is_empty() {
                 window::leave(None).await;
-            } else {
-                window::show();
-                asking.set(true);
+                continue;
+            }
+            match PREFS.peek().on_close {
+                OnClose::Hide if check(tray::hide()).is_some() => {}
+                // Con gente dentro no se apaga sin avisar.
+                OnClose::Leave if !crowded(&SNAP.peek()) => leave(),
+                _ => {
+                    window::show();
+                    always.set(false);
+                    asking.set(true);
+                }
             }
         }
     });
@@ -316,20 +338,36 @@ fn Closing() -> Element {
         return rsx! {};
     }
     let own = any_on(&SNAP.read());
+    let choose = move |what: OnClose| {
+        if always() {
+            change(|p| p.on_close = what);
+        }
+    };
     rsx! {
         Dialog { title: "¿Cerrar bonfire?", onclose: move |_| if !busy() { asking.set(false) },
             p { class: "muted", "{turning_off(&SNAP.read())}" }
             if !busy() {
                 p { class: "muted", "Si escondes la ventana, todo sigue en marcha. Vuelve con su icono, junto al reloj o detrás de la flecha ^." }
+                div { class: "field",
+                    label { class: "check",
+                        input { r#type: "checkbox", checked: always(), onchange: move |e| always.set(e.checked()) }
+                        span { class: "small", "Hacer siempre lo que elija ahora. Se cambia en Ajustes." }
+                    }
+                }
             }
             div { class: "row row-end",
                 button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| asking.set(false), "Cancelar" }
-                button { r#type: "button", class: "btn", aria_busy: busy(), onclick: move |_| leave(),
+                button { r#type: "button", class: "btn", aria_busy: busy(),
+                    onclick: move |_| {
+                        choose(OnClose::Leave);
+                        leave();
+                    },
                     if busy() { "Guardando" Wait {} } else if own { "Apagar y cerrar" } else { "Cerrar" }
                 }
                 if !busy() {
                     button { r#type: "button", class: "btn btn-main",
                         onclick: move |_| {
+                            choose(OnClose::Hide);
                             asking.set(false);
                             // Que el diálogo se quite antes de que la página se pare.
                             spawn(async {

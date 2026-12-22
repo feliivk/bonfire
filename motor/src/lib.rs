@@ -47,6 +47,7 @@ mod tree;
 mod tune;
 pub mod update;
 pub mod version;
+mod why;
 pub mod worlds;
 
 pub use care::interrupt_if_asked;
@@ -69,3 +70,4 @@ pub use setup::{NewServer, NewWay};
 pub use space::Space;
 pub use tune::Startup;
 pub use tunel::Link;
+pub use why::explain;

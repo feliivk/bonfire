@@ -37,7 +37,7 @@ async fn look() {
         Ok(None) => Look::Current,
         // Sin internet, la novedad que ya se conocía sigue valiendo.
         Err(_) if matches!(*LOOK.peek(), Look::Fresh(_)) => return,
-        Err(e) => Look::Failed(format!("{e:#}")),
+        Err(e) => Look::Failed(motor::explain(&e)),
     };
     if *LOOK.peek() != Look::Installing {
         *LOOK.write() = found;

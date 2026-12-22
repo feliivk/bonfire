@@ -35,7 +35,7 @@ pub fn Join() -> Element {
                 *NEW.write() = Some(id);
                 open(Page::Guest(id));
             }
-            Err(e) => error.set(Some(format!("{e:#}"))),
+            Err(e) => error.set(Some(motor::explain(&e))),
         }
     };
     let mut write = move |text: String| {

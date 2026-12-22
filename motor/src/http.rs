@@ -158,8 +158,8 @@ fn redirects() -> Policy {
         let before = hop.previous();
         let (lost, fell) = (before.len() > 10, before.last().is_some_and(|from| falls(from, hop.url())));
         match (lost, fell) {
-            (true, _) => hop.error("da demasiadas vueltas"),
-            (_, true) => hop.error("manda a una página sin cifrar"),
+            (true, _) => hop.error("La página da demasiadas vueltas."),
+            (_, true) => hop.error("La página manda a otra sin cifrar."),
             _ => hop.follow(),
         }
     })

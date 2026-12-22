@@ -152,7 +152,7 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
             } else {
                 String::new()
             };
-            window::complain(&format!("No se pudo abrir bonfire.\n\n{e:#}{back}"));
+            window::complain(&format!("No se pudo abrir bonfire.\n\n{}{back}", motor::explain(&e)));
             exit(1);
         }
     }

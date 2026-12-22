@@ -54,7 +54,7 @@ async fn a_quien_perdio_sus_cosas_se_le_devuelven() {
 
     // Está jugando: sale un momento, porque al salir el juego guardaría encima.
     let _still = play(&on.address, "Steve").await;
-    until(&engine, "Steve", |s| !s.servers[0].players.is_empty()).await;
+    until(&engine, "Steve", |s| matches!(&s.servers[0].events[0].what, What::Joined { .. })).await;
     assert!(regular(&engine, &id, "Steve").await.since.is_some());
     engine.give_back(&id, "Steve", &copy.from).await.unwrap();
     assert!(view(&engine, &id).players.is_empty());

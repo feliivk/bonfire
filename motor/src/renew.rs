@@ -252,10 +252,25 @@ fn recover(server: &Server) -> Result<bool> {
 /// si tuvo que hacer algo.
 pub(crate) fn settle(server: &Server, game: &Profile) -> Result<bool> {
     let restored = backup::recover(&server.files()).context("Una copia quedó a medio restaurar")?;
+    let back = server.record().before.as_ref().is_some_and(|b| b.back);
     if restored {
-        accept_world(server, game)?;
+        accept_world(server, game, if back { arrive } else { |_| () })?;
+    } else if back {
+        server.edit(stay)?;
     }
     Ok(recover(server).context("El modpack quedó a medio cambiar")? || restored)
+}
+
+/// Ya está el mundo de la versión de antes: solo queda seguir hasta ella.
+fn arrive(record: &mut Record) {
+    record.before = None;
+}
+
+/// No llegó a cambiar nada, así que se puede volver a pedir.
+fn stay(record: &mut Record) {
+    if let Some(before) = &mut record.before {
+        before.back = false;
+    }
 }
 
 /// En qué carpeta está el mundo, según el archivo del juego. `None` si no hay
@@ -277,6 +292,10 @@ pub(crate) fn world_in(root: &Path, game: &Profile) -> Result<Option<String>> {
 /// valer solo donde estaba antes.
 pub(crate) fn name_world(server: &Server, game: &Profile) -> Result<()> {
     let Some(rules) = &game.properties else { return Ok(()) };
+    let bukkit = server.files().join(properties::BUKKIT);
+    if let Some(yml) = files::read(&bukkit)?.map(|raw| files::text(&raw)).filter(|yml| properties::container(yml).is_some()) {
+        files::save(&bukkit, properties::contained(&yml).as_bytes())?;
+    }
     let (path, world) = (server.files().join(&rules.file), server.record().world.clone());
     let Some(raw) = files::read(&path)? else { return Ok(()) };
     let before = files::text(&raw);
@@ -297,10 +316,11 @@ pub(crate) fn follow_world(server: &Server, game: &Profile) -> Result<()> {
 
 /// El mundo de una copia trae sus reglas, y hay que mandarlas todas otra vez. Si
 /// entonces estaba en otra carpeta, vuelve a ser esa: con el nombre de ahora se
-/// abriría un mundo vacío.
-pub(crate) fn accept_world(server: &Server, game: &Profile) -> Result<()> {
+/// abriría un mundo vacío. `also` se apunta a la vez.
+pub(crate) fn accept_world(server: &Server, game: &Profile, also: fn(&mut Record)) -> Result<()> {
     let then = world_in(&server.files(), game)?;
     server.edit(|r| {
+        also(r);
         r.applied.clear();
         if let Some(world) = then {
             if let Some(chosen) = r.advanced.properties.get_mut(WORLD) {
@@ -345,7 +365,7 @@ impl Engine {
             (None, Some(known)) => (known, files.into_iter().collect()),
             (None, None) => return,
         };
-        let _ = server.edit(|r| (r.pack, r.from_pack) = (Some(pack), own));
+        server.mark(|r| (r.pack, r.from_pack) = (Some(pack), own));
     }
 
     /// Sus mods se cuidan uno a uno, como si no fueran de un modpack.
@@ -486,7 +506,7 @@ impl Engine {
             r.strangers.retain(|file| plan.keep.contains(file));
             (r.pack, r.from_pack, r.loose) = (pack.clone(), files, false);
             let version = record.pack.as_ref().map(|p| p.version.clone()).unwrap_or_default();
-            r.before = Some(Before { at: Local::now().naive_local(), version, copy });
+            r.before = Some(Before { at: Local::now().naive_local(), version, copy: copy.file, back: false });
         })?;
         if let Some(PackInfo { title, version, .. }) = pack {
             server.event(What::PackChanged { title, version });
@@ -550,12 +570,12 @@ impl Engine {
         self.finish_cut(&server).await?;
         let before = server.record().before.clone().context(GONE)?;
         let trail: Trail = files::read_json(&server.old().join(TRAIL))?.context(GONE)?;
-        let kept = self.0.dirs.backups(id).join(&before.copy).exists();
+        let kept = backup::opens(&self.0.dirs.backups(id).join(&before.copy));
         ensure!(kept, "Falta la copia del mundo de entonces, y con el de ahora esa versión podría dañarlo.");
-        let aside = self.bring_back(&server, &before.copy, anyway).await?;
-        // Con el mundo de entonces ya puesto, solo queda seguir: si se corta aquí,
-        // se termina al volver a abrir.
-        server.edit(|r| r.before = None)?;
+        // Se apunta antes: si se corta con ese mundo ya puesto, hay que terminar de
+        // volver, porque los mods de ahora lo estropearían.
+        server.edit(|r| r.before.iter_mut().for_each(|b| b.back = true))?;
+        let aside = self.bring_back(&server, &before.copy, anyway, arrive).await?;
         let pack = trail.record.pack.clone();
         {
             let _working = self.work(&server, "Volviendo a la versión de antes");
@@ -734,7 +754,7 @@ mod tests {
         let chosen = |r: &mut Record| _ = r.advanced.properties.insert(WORLD.into(), "nueva".into());
         server.edit(chosen).unwrap();
         put(&server.files(), "server.properties", "level-name=vieja\n");
-        accept_world(&server, &game()).unwrap();
+        accept_world(&server, &game(), |_| ()).unwrap();
         assert_eq!((world().as_str(), server.record().advanced.properties[WORLD].as_str()), ("vieja", "vieja"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -792,6 +812,34 @@ mod tests {
         }
     }
 
+    /// El mundo de entonces ya está puesto y todavía no han vuelto sus mods: con los
+    /// de ahora se estropearía.
+    #[test]
+    fn el_mundo_y_los_mods_de_antes_vuelven_los_dos_o_ninguno() {
+        let (dir, server) = halfway("vuelta-cortada");
+        let root = server.files();
+        let side = |name: &str| root.with_added_extension(name);
+        let before = Before { at: Local::now().naive_local(), version: "v1".into(), copy: "x.zip".into(), back: true };
+        server.edit(|r| r.before = Some(before.clone())).unwrap();
+
+        // Se cortó sacando la copia del zip: no cambió nada.
+        put(&root, "world/level.dat", "v2");
+        put(&side("restaurando"), "world/level.dat", "v1");
+        assert!(!settle(&server, &game()).unwrap());
+        assert_eq!(server.record().before, Some(Before { back: false, ..before.clone() }), "se puede volver a pedir");
+        assert!(root.join("mods/a-2.jar").exists());
+
+        // Se cortó con el de ahora ya fuera.
+        server.edit(|r| r.before = Some(before)).unwrap();
+        relocate(&root.join("world"), &side("cambiado").join("world")).unwrap();
+        put(&side("restaurando"), "world/level.dat", "v1");
+        assert!(settle(&server, &game()).unwrap());
+        assert_eq!(names(&root), ["config/a.toml", "mods/a-1.jar", "world/level.dat"]);
+        assert_eq!(std::fs::read_to_string(root.join("world/level.dat")).unwrap(), "v1");
+        assert!(server.record().before.is_none() && !server.old().exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn olvidar_la_de_antes_no_toca_la_de_ahora() {
         let (dir, server) = halfway("olvidar");
@@ -799,7 +847,12 @@ mod tests {
         // Se corta con media carpeta borrada: lo que queda ya no sirve para volver.
         server
             .edit(|r| {
-                r.before = Some(Before { at: Local::now().naive_local(), version: "v1".into(), copy: "la-de-antes.zip".into() })
+                r.before = Some(Before {
+                    at: Local::now().naive_local(),
+                    version: "v1".into(),
+                    copy: "la-de-antes.zip".into(),
+                    back: false,
+                })
             })
             .unwrap();
         assert!(!settle(&server, &game()).unwrap() && server.old().join(TRAIL).exists(), "mientras se pueda volver, espera");

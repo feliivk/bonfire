@@ -9,7 +9,7 @@ use crate::files;
 use crate::packs::{self, Target};
 use crate::profile::{Profile, Source};
 use crate::programs::{Program, Run};
-use crate::providers::Provider;
+use crate::providers::{Provider, is_picture};
 use crate::server::{Advanced, PackInfo, Server, usual_world};
 use crate::setup::{Place, adding};
 use crate::tree::Tree;
@@ -461,7 +461,7 @@ fn curse_card(one: CurseAddon) -> Option<(String, Card)> {
         project,
         title: one.name.0.unwrap_or_default(),
         author: one.primary_author.0.unwrap_or_default(),
-        icon: one.thumbnail_url.0.filter(|u| u.starts_with("https://")),
+        icon: one.thumbnail_url.0.filter(|url| is_picture(url)),
         upload: upload.id.0.unwrap_or_default(),
         date: upload.file_date.0.and_then(|d| day(&d)),
         file: file.clone(),
@@ -525,6 +525,7 @@ impl Instance {
         let kind = packs::kind_for(game, *source, version)?;
         let name = if self.name.is_empty() { pretty(path) } else { self.name.clone() };
         let saves = tree.folder().map(|root| worlds::under(&root.join(&self.game).join("saves")));
+        let mods = detect::jars(tree, &format!("{}mods", self.game)).len();
         Ok(Found {
             path: path.into(),
             shape: Shape::Instance,
@@ -544,7 +545,8 @@ impl Instance {
             port: None,
             lan: false,
             icon: self.icon.clone(),
-            mods: detect::jars(tree, &format!("{}mods", self.game)).len(),
+            mods,
+            own: mods,
             files: vec![],
             size: tree.weigh(&|name| self.place(name).is_some()),
             running: false,

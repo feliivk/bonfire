@@ -115,33 +115,62 @@ fn listed(file: &str) -> Vec<String> {
     list.iter().filter_map(|one| Some(one["name"].as_str()?.to_string())).collect()
 }
 
-fn list(file: &str, names: &[String]) {
-    let all: Vec<Json> = names.iter().map(|name| json!({ "uuid": account(name), "name": name })).collect();
+/// Mete a alguien en una lista, o lo saca. Como en el de verdad, por su cuenta y no
+/// por su nombre; y se fía de la última que vio con ese nombre, aunque sea de cuando
+/// las cuentas se comprobaban de otra forma.
+fn enlist(file: &str, name: &str, inside: bool) {
+    let seen: Vec<Json> = serde_json::from_str(&read(KNOWN)).unwrap_or_default();
+    let seen = seen.iter().find(|one| one["name"] == name).and_then(|one| one["uuid"].as_str());
+    put(file, name, seen.unwrap_or(&account(name)), inside);
+}
+
+fn put(file: &str, name: &str, id: &str, inside: bool) {
+    let mut all: Vec<Json> = serde_json::from_str(&read(file)).unwrap_or_default();
+    all.retain(|one| one["uuid"] != id);
+    all.extend(inside.then(|| json!({ "uuid": id, "name": name })));
     std::fs::write(file, serde_json::to_string_pretty(&all).unwrap()).unwrap();
 }
 
-/// Mete un nombre en una lista, o lo saca.
-fn enlist(file: &str, name: &str, inside: bool) {
-    let mut names: Vec<String> = listed(file).into_iter().filter(|n| n != name).collect();
-    names.extend(inside.then(|| name.to_string()));
-    list(file, &names);
+/// Quien entra pasa a ser la última cuenta con ese nombre.
+fn remember(name: &str) {
+    let mut all: Vec<Json> = serde_json::from_str(&read(KNOWN)).unwrap_or_default();
+    all.retain(|one| one["name"] != name);
+    std::fs::write(KNOWN, serde_json::to_string_pretty(&all).unwrap()).unwrap();
+    put(KNOWN, name, &account(name), true);
 }
 
-/// Siempre la misma para cada nombre, como en un servidor sin cuentas de pago.
+/// El número de una cuenta: uno si se comprueba con Mojang y otro si no.
 fn account(name: &str) -> String {
     let sum = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |sum, b| (sum ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-    format!("{:08x}-0000-3000-8000-{:012x}", sum >> 32, sum & 0xffff_ffff_ffff)
+    let kind = if property("online-mode") == "false" { 3 } else { 4 };
+    format!("{:08x}-0000-{kind}000-8000-{:012x}", sum >> 32, sum & 0xffff_ffff_ffff)
+}
+
+fn is_operator(name: &str) -> bool {
+    let all: Vec<Json> = serde_json::from_str(&read(OPERATORS)).unwrap_or_default();
+    all.iter().any(|one| one["uuid"] == account(name))
 }
 
 /// Lo primero que hace Minecraft al apagarse es cerrar su puerto.
 static DOOR: Notify = Notify::const_new();
 
-/// Quién está dentro, para poder echarlo.
-static INSIDE: LazyLock<Mutex<HashMap<String, Arc<Notify>>>> = LazyLock::new(Default::default);
+/// El sitio de cada nombre: dos personas no caben, y la que llega echa a la otra.
+#[derive(Default)]
+struct Seat {
+    taken: tokio::sync::Mutex<()>,
+    out: Notify,
+}
+
+static SEATS: LazyLock<Mutex<HashMap<String, Arc<Seat>>>> = LazyLock::new(Default::default);
+
+fn seat(player: &str) -> Arc<Seat> {
+    SEATS.lock().unwrap().entry(player.into()).or_default().clone()
+}
 
 fn kick(player: &str) {
-    if let Some(out) = INSIDE.lock().unwrap().get(player) {
-        out.notify_one();
+    let seat = seat(player);
+    if seat.taken.try_lock().is_err() {
+        seat.out.notify_one();
     }
 }
 
@@ -225,7 +254,7 @@ async fn main() {
     };
     info(&format!("Preparing level \"{}\"", *WORLD));
     if !Path::new(OPERATORS).exists() {
-        list(OPERATORS, &[]);
+        std::fs::write(OPERATORS, "[]").unwrap();
     }
     std::fs::create_dir_all(world("region")).unwrap();
     let lock = std::fs::File::create(world("session.lock")).unwrap();
@@ -260,6 +289,10 @@ async fn main() {
     });
     let mut orders = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = orders.next_line().await {
+        // Con `lento.txt`, tarda esos milisegundos en atender cada una.
+        if let Ok(wait) = read("lento.txt").trim().parse() {
+            sleep(Duration::from_millis(wait)).await;
+        }
         obey(&line);
     }
     // Minecraft sigue encendido aunque se cierre quien lo abrió. Este no para
@@ -376,22 +409,31 @@ async fn play(stream: TcpStream) {
         info(&format!("Disconnecting {who}: You are not white-listed on this server!"));
         return info(&format!("{who} lost connection: You are not white-listed on this server!"));
     }
+    let seat = seat(&name);
+    kick(&name);
+    let _sitting = seat.taken.lock().await;
     info(&format!("{name} joined the game"));
     info(&format!("{name}[/{from}] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)"));
-    enlist(KNOWN, &name, true);
-    let out = INSIDE.lock().unwrap().entry(name.clone()).or_default().clone();
+    remember(&name);
     let _ = write.write_all(b"hola\n").await;
     let mut dead = false;
     let why = loop {
         tokio::select! {
             line = lines.next_line() => match line {
-                Ok(Some(text)) => {
-                    dead |= text == "muero";
-                    info(&format!("<{name}> {text}"));
-                }
+                Ok(Some(text)) => match text.strip_prefix("/op ") {
+                    // Quien es operador también da el permiso desde dentro.
+                    Some(other) if is_operator(&name) => {
+                        enlist(OPERATORS, other, true);
+                        info(&format!("[{name}: Made {other} a server operator]"));
+                    }
+                    _ => {
+                        dead |= text == "muero";
+                        info(&format!("<{name}> {text}"));
+                    }
+                },
                 _ => break "Disconnected",
             },
-            () = out.notified() => break "Kicked by an operator",
+            () = seat.out.notified() => break "Kicked by an operator",
         }
     };
     // Como el de verdad: dice que se fue y después guarda lo que llevaba.

@@ -11,6 +11,7 @@ use crate::providers::Provider;
 use crate::server::{Phase, Server, Side, State};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
@@ -19,6 +20,9 @@ use tokio::time::sleep;
 use tunel::{EndpointAddr, InviteCode, JoinError, Joined, Link, LocalPort, SecretKey, Status, join, tidy};
 
 const GUESTS: &str = "conexiones.json";
+
+/// Lo que ya había sigue en su sitio: guardar ahora lo borraría.
+const KEPT: &str = "No se pudo abrir la lista de los servidores de tus amigos, quizá porque la usa otro programa. Cierra bonfire y ábrelo otra vez.";
 
 /// Lo que se le contesta a quien pide encender un servidor y no puede.
 pub(crate) const REFUSALS: [&str; 2] =
@@ -290,24 +294,41 @@ impl Guest {
 }
 
 impl Engine {
-    pub(crate) fn load_guests(&self) {
+    pub(crate) async fn load_guests(&self) {
         let file = self.0.dirs.root.join(GUESTS);
-        let records = files::read_json::<Vec<GuestRecord>>(&file).unwrap_or_else(|_| {
+        let mut raw = files::read(&file);
+        // Un antivirus o una copia de seguridad la pueden tener abierta un momento.
+        for _ in 0..15 {
+            if raw.is_ok() {
+                break;
+            }
+            sleep(Duration::from_millis(200)).await;
+            raw = files::read(&file);
+        }
+        let records = match raw.map(|raw| raw.map(|raw| serde_json::from_slice::<Vec<GuestRecord>>(&raw))) {
+            Ok(None) => vec![],
+            Ok(Some(Ok(records))) => records,
             // Sin apartarla, la siguiente que se guarde se escribiría encima.
-            let aside = file.with_extension("dañado.json");
-            let kept = std::fs::rename(&file, &aside).is_ok();
-            let kept = if kept { " Lo que había quedó en conexiones.dañado.json." } else { "" };
-            self.warn(format!(
-                "No se pudo leer la lista de los servidores de tus amigos, y empieza vacía. Pídeles otro código.{kept}"
-            ));
-            None
-        });
-        for record in records.unwrap_or_default() {
+            Ok(Some(Err(_))) if std::fs::rename(&file, file.with_extension("dañado.json")).is_ok() => {
+                self.warn(
+                    "La lista de los servidores de tus amigos está dañada, y empieza vacía. Pídeles otro código. Lo que había quedó en conexiones.dañado.json."
+                        .into(),
+                );
+                vec![]
+            }
+            _ => {
+                self.0.guests_kept.store(true, Ordering::Relaxed);
+                self.warn(KEPT.into());
+                vec![]
+            }
+        };
+        for record in records {
             self.follow(Guest::new(record, None));
         }
     }
 
     fn save_guests(&self) -> Result<()> {
+        ensure!(!self.0.guests_kept.load(Ordering::Relaxed), KEPT);
         let guests = self.0.guests.lock().unwrap();
         let records: Vec<GuestRecord> = guests.iter().map(|g| g.state.lock().unwrap().record.clone()).collect();
         files::save_json(&self.0.dirs.root.join(GUESTS), &records)
@@ -346,13 +367,16 @@ impl Engine {
                 );
             }
         }
-        let id = {
+        let (known, id) = {
             let guests = self.0.guests.lock().unwrap();
-            if let Some(known) = guests.iter().find(|g| g.state.lock().unwrap().record.code == code) {
-                return Ok(known.id());
-            }
-            guests.iter().map(|g| g.id()).max().unwrap_or(0) + 1
+            let known = guests.iter().find(|g| g.state.lock().unwrap().record.code == code).map(|g| g.id());
+            (known, guests.iter().map(|g| g.id()).max().unwrap_or(0) + 1)
         };
+        // Quien lo pega otra vez quiere volver a probar.
+        if let Some(known) = known {
+            return self.retry_guest(known).map(|()| known);
+        }
+        ensure!(!self.0.guests_kept.load(Ordering::Relaxed), KEPT);
         let record = GuestRecord {
             id,
             code,
@@ -372,6 +396,10 @@ impl Engine {
 
     fn follow(&self, guest: Arc<Guest>) {
         self.0.guests.lock().unwrap().push(guest.clone());
+        self.connect(&guest);
+    }
+
+    fn connect(&self, guest: &Arc<Guest>) {
         let task = tokio::spawn(self.clone().keep(guest.clone()));
         *guest.task.lock().unwrap() = Some(task);
         self.touch();
@@ -520,7 +548,20 @@ impl Engine {
     }
 
     pub fn retry_guest(&self, id: u64) -> Result<()> {
-        self.guest(id)?.wake.notify_waiters();
+        let guest = self.guest(id)?;
+        let ended = {
+            let mut state = guest.state.lock().unwrap();
+            let ended = matches!(state.phase, GuestPhase::Ended(_));
+            if ended {
+                state.phase = GuestPhase::Connecting;
+            }
+            ended
+        };
+        if ended {
+            self.connect(&guest)
+        } else {
+            guest.wake.notify_waiters()
+        }
         Ok(())
     }
 

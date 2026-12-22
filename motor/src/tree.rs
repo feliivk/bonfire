@@ -13,6 +13,8 @@ use zip::ZipArchive;
 pub struct Tree {
     /// Rutas con `/` y lo que ocupa cada archivo.
     pub files: BTreeMap<String, u64>,
+    /// Los enlaces a un sitio que ahora no está, como un disco sin conectar.
+    pub broken: Vec<String>,
     from: From,
 }
 
@@ -24,24 +26,23 @@ enum From {
 }
 
 /// Con más que esto, seguro que se eligió la carpeta equivocada.
-const MOST: usize = 300_000;
+pub(crate) const MOST: usize = 1_000_000;
 pub(crate) const DEEPEST: usize = 40;
 
 /// Carpetas que son parte del contenido aunque vengan solas.
 const OWN: [&str; 6] = ["mods", "plugins", "config", "world", "servidor", "overrides"];
 
-fn walk(dir: &Path, at: &str, depth: usize, out: &mut BTreeMap<String, u64>) -> Result<()> {
+fn walk(dir: &Path, at: &str, depth: usize, out: &mut BTreeMap<String, u64>, broken: &mut Vec<String>) -> Result<()> {
     ensure!(out.len() < MOST && depth < DEEPEST, "Ahí hay demasiados archivos. Elige la carpeta del servidor.");
     for entry in std::fs::read_dir(dir).with_context(|| format!("No se pudo leer {}", dir.display()))? {
         let entry = entry?;
         let name = format!("{at}{}", entry.file_name().to_string_lossy());
         // Un enlace a otro disco cuenta como lo que hay al otro lado.
         let linked = entry.file_type()?.is_symlink();
-        let Ok(info) = (if linked { std::fs::metadata(entry.path()) } else { entry.metadata() }) else { continue };
-        if info.is_dir() {
-            walk(&entry.path(), &format!("{name}/"), depth + 1, out)?;
-        } else {
-            out.insert(name, info.len());
+        match if linked { std::fs::metadata(entry.path()) } else { entry.metadata() } {
+            Ok(info) if info.is_dir() => walk(&entry.path(), &format!("{name}/"), depth + 1, out, broken)?,
+            Ok(info) => _ = out.insert(name, info.len()),
+            Err(_) => broken.push(name),
         }
     }
     Ok(())
@@ -51,8 +52,9 @@ impl Tree {
     pub fn open(path: &Path) -> Result<Tree> {
         let mut files = BTreeMap::new();
         if path.is_dir() {
-            walk(path, "", 0, &mut files)?;
-            return Ok(Tree { files, from: From::Folder(path.into()) });
+            let mut broken = vec![];
+            walk(path, "", 0, &mut files, &mut broken)?;
+            return Ok(Tree { files, broken, from: From::Folder(path.into()) });
         }
         let file = File::open(path).with_context(|| format!("No se pudo abrir {}", path.display()))?;
         let mut zip = ZipArchive::new(BufReader::new(file)).context("Ese archivo no es un zip o está dañado.")?;
@@ -71,6 +73,7 @@ impl Tree {
         let cut = base.map_or(0, |b| b.len());
         Ok(Tree {
             files: files.into_iter().map(|(name, size)| (name[cut..].to_string(), size)).collect(),
+            broken: vec![],
             from: From::Zip(Mutex::new(zip), places.into_iter().map(|(name, i)| (name[cut..].to_string(), i)).collect()),
         })
     }
@@ -84,6 +87,12 @@ impl Tree {
 
     pub fn has(&self, file: &str) -> bool {
         self.files.contains_key(file)
+    }
+
+    /// Cómo se llama de verdad: Windows encuentra `Mundo` aunque se pida `mundo`.
+    pub fn real(&self, file: &str) -> Option<&str> {
+        let same = || self.files.keys().find(|name| cfg!(windows) && files::same_name(name, file));
+        self.files.get_key_value(file).map(|(name, _)| name).or_else(same).map(String::as_str)
     }
 
     /// Lo que hay dentro de `folder/`, con la ruta a partir de ahí.

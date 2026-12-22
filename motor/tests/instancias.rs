@@ -175,6 +175,37 @@ async fn antes_de_abrir_el_mundo_sin_un_mod_se_guarda() {
     engine.enable_addon(&id, "jei-1.0.jar", true).unwrap();
     turn().await;
     assert_eq!(copies(), [Reason::Safety]);
+    // Con otra versión del mismo mod tampoco se pierde nada.
+    let files = engine.server_folder(&id).unwrap();
+    std::fs::remove_file(files.join("mods/jei-1.0.jar")).unwrap();
+    put(&files, "mods/jei-1.1.jar", origen::addon("jei", "1.1"));
+    turn().await;
+    assert_eq!(copies(), [Reason::Safety]);
+
+    // La copia de después ya lo llevaba todo, pero alguien la borró. Y la carpeta del
+    // mundo cambió de nombre a mano.
+    engine.backup(&id).await.unwrap();
+    let kept = home.0.join("copias").join(&id);
+    std::fs::remove_file(kept.join(&view(&engine, &id).backups[0].file)).unwrap();
+    std::fs::rename(files.join("mundo"), files.join("isla")).unwrap();
+    let named = text(files.join("server.properties")).replace("level-name=mundo", "level-name=isla");
+    put(&files, "server.properties", named);
+    engine.enable_addon(&id, "jei-1.1.jar", false).unwrap();
+    turn().await;
+    assert_eq!(copies(), [Reason::Safety; 2]);
+    assert_eq!(unpacked(&kept.join(&view(&engine, &id).backups[0].file), "isla/level.dat"), b"mundo de siempre");
+
+    // Si no se puede guardar, se pregunta en vez de abrirlo.
+    engine.enable_addon(&id, "create-1.0.jar", false).unwrap();
+    let world = std::fs::File::options().read(true).write(true).open(files.join("isla/region/r.0.0.mca")).unwrap();
+    world.lock().unwrap();
+    assert!(engine.start(&id).await.unwrap_err().is::<NotSaved>());
+    assert!(matches!(view(&engine, &id).phase, Phase::Crashed(t) if t.unsaved && t.help.contains("isla/region/r.0.0.mca")));
+    drop(world);
+    engine.start_unsaved(&id).await.unwrap();
+    until(&engine, "que se encienda igual", |s| s.servers.iter().any(|v| v.id == id && v.phase == Phase::On)).await;
+    off(&engine, &id).await;
+    assert_eq!(copies(), [Reason::Safety; 2]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -479,6 +510,8 @@ async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
     assert!(format!("{broken:#}").contains("Todo quedó como estaba"), "{broken:#}");
     assert_eq!(photo(&root), before);
     assert_eq!(view(&engine, &id).record.pack, old.record.pack);
+    on(&engine, &id).await;
+    off(&engine, &id).await;
 
     // Ahora sí: la instancia ya está al día y pide otra compilación de Forge.
     pc::instance(&disk.0, "v3.4", "47.4.10", &next);
@@ -497,6 +530,7 @@ async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
     assert!(before.version == "v3.3" && now.backups.iter().any(|b| b.file == before.copy));
     assert!(matches!(&now.events[0].what, What::PackChanged { version, .. } if version == "v3.4"));
     on(&engine, &id).await;
+    assert_eq!(view(&engine, &id).backups.len(), now.backups.len(), "ese mundo ya estaba en la copia de antes");
     assert!(engine.undo_pack(&id, false).await.is_err(), "encendido no");
     off(&engine, &id).await;
 

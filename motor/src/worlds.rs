@@ -1,6 +1,7 @@
 //! Los mundos que ya están en el PC, para seguirlos con amigos: los de quien
 //! juega solo, el de otro servidor o un mapa descargado.
 
+use crate::backup::reachable;
 use crate::nbt::{Leaf, leaves, unpack};
 use crate::tree::Tree;
 use crate::version::Version;
@@ -208,7 +209,9 @@ pub(crate) fn parts(from: &Path) -> Result<Vec<Part>> {
         let main = Part { tree: tree.clone(), at: home.clone(), whole: true };
         return Ok([main].into_iter().chain(ASIDE.map(part)).collect());
     }
-    let mut all = vec![Part { tree: Tree::open(from)?.into(), at: String::new(), whole: true }];
+    let tree = Tree::open(from)?;
+    reachable(tree.broken.first())?;
+    let mut all = vec![Part { tree: tree.into(), at: String::new(), whole: true }];
     for end in ASIDE {
         let mut name = from.file_name().unwrap_or_default().to_os_string();
         name.push(end);

@@ -22,7 +22,7 @@ use chrono::NaiveDateTime;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use std::{fmt, mem};
@@ -110,6 +110,8 @@ pub(crate) struct Inner {
     pub temp: OnceLock<PathBuf>,
     pub servers: Mutex<BTreeMap<String, Arc<Server>>>,
     pub guests: Mutex<Vec<Arc<Guest>>>,
+    /// No se pudo leer la lista de antes, así que tampoco se escribe.
+    pub guests_kept: AtomicBool,
     /// Sube con cada cambio, para que la ventana se vuelva a dibujar.
     pub tick: watch::Sender<u64>,
     /// Las listas de versiones, con cuándo se pidieron.
@@ -261,6 +263,7 @@ impl Engine {
             temp: OnceLock::new(),
             servers: Mutex::new(servers),
             guests: Default::default(),
+            guests_kept: Default::default(),
             tick: watch::Sender::new(0),
             releases: Default::default(),
             prefs: Mutex::new(prefs),
@@ -271,7 +274,7 @@ impl Engine {
         }));
         crate::care::listen_to_interrupts();
         engine.find_orphans();
-        engine.load_guests();
+        engine.load_guests().await;
         for server in engine.servers() {
             let engine = engine.clone();
             tokio::spawn(async move {
@@ -392,6 +395,7 @@ impl Engine {
             memory: record.memory,
             advanced: record.advanced.clone(),
             addons: state.addons.iter().filter(|a| a.enabled).map(|a| a.file.clone()).collect(),
+            keys: addons::keys(&state.addons),
         }
     }
 
@@ -420,7 +424,7 @@ impl Engine {
         if let Some(host) = &*server.host.lock().unwrap() {
             let state = server.state();
             let kind = self.kind(&state.record).ok();
-            host.set_open(state.phase.alive());
+            host.set_open(state.running());
             host.announce(|friend| serde_json::to_string(&News::of(kind, &state, friend)).unwrap_or_default());
         }
         self.touch();
@@ -520,7 +524,11 @@ impl Engine {
                 Some(name) => r.friends.get_mut(name),
             };
             if let Some(who) = who {
+                let ruled = who.operator;
                 change(who);
+                // Apuntado desde ya: si el servidor se cierra ahora, el juego seguiría
+                // diciendo que lo es.
+                r.demote.extend(who.player.clone().filter(|_| ruled && !who.operator));
             }
         })?;
         self.sync_operators(&server)?;

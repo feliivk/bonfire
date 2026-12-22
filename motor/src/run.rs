@@ -1,6 +1,7 @@
 //! Arrancar, escuchar y apagar el programa del servidor.
 
 use crate::accounts::who;
+use crate::care::NotSaved;
 use crate::command;
 use crate::engine::Engine;
 use crate::explain;
@@ -152,7 +153,19 @@ impl Engine {
             Ok(true) => {}
             // Se arrepintió antes de que se abriera nada.
             Ok(false) => server.state().phase = Phase::Off,
-            Err(e) => server.state().phase = Phase::Crashed(Trouble::new("No se pudo encender", explain(e))),
+            Err(e) => {
+                let trouble = match e.downcast_ref::<NotSaved>() {
+                    Some(NotSaved(why)) => Trouble {
+                        unsaved: true,
+                        ..Trouble::new(
+                            "No se pudo guardar el mundo antes de abrirlo",
+                            format!("Le faltan mods que tenía la última vez, y al abrirlo así pierde lo que era de ellos. {why}"),
+                        )
+                    },
+                    None => Trouble::new("No se pudo encender", explain(e)),
+                };
+                server.state().phase = Phase::Crashed(trouble);
+            }
         }
         self.changed(server);
         result.map(drop)
@@ -176,6 +189,7 @@ impl Engine {
             self.host_or_warn(server).await;
         }
         let launched = self.write_files(server)?;
+        self.reset_operators(server, game, &launched)?;
 
         let line = command::build(&game.launch, &record, build, &java, self.temp())?;
         let (program, args) = line.split_first().context("El perfil del juego no dice cómo arrancarlo.")?;
@@ -202,7 +216,7 @@ impl Engine {
         }
         // Ya está abierto: aunque no se pueda apuntar, hay que vigilarlo. Solo se
         // perdería reconocerlo si bonfire se cerrara de golpe.
-        let _ = server.edit(|r| r.process = process);
+        server.mark(|r| r.process = process);
         server.running.send_replace(true);
         tokio::spawn(self.clone().watch(server.clone(), child, stdin, inbox));
         Ok(true)
@@ -354,8 +368,8 @@ impl Engine {
         }
         let notable = ready || joined.is_some() || gone || knocked;
         if ready {
-            let on = server.state().launched.as_ref().map(|l| l.addons.iter().cloned().collect()).unwrap_or_default();
-            let _ = server.edit(|r| (r.opened, r.same) = (on, None));
+            let on = server.state().launched.as_ref().map(|l| l.keys.clone()).unwrap_or_default();
+            server.mark(|r| (r.opened, r.same) = (on, None));
             self.recall_operators(server, game);
             self.apply_settings(server);
             server.event(What::On);
@@ -398,7 +412,7 @@ impl Engine {
         let Ok(game) = self.game(&record.game) else { return };
         for (key, value, command) in game.commands(&record.version, &record.settings, &record.applied) {
             if server.state().send(&command) {
-                let _ = server.edit(|r| r.applied.insert(key, value));
+                server.mark(|r| _ = r.applied.insert(key, value));
             }
         }
     }
@@ -436,7 +450,7 @@ impl Engine {
             (crash.then_some(trouble), again, lost)
         };
         server.note(|diary| diary.went(None, Local::now().naive_local()));
-        let _ = server.edit(|r| r.process = None);
+        server.mark(|r| r.process = None);
         server.running.send_replace(false);
         server.event(match crash {
             Some(trouble) => What::Crashed(trouble.title),
@@ -573,7 +587,7 @@ impl Engine {
             if started(process.pid) == Some(process.started) {
                 server.state().phase = Phase::Orphan;
             } else {
-                let _ = server.edit(|r| r.process = None);
+                server.mark(|r| r.process = None);
             }
         }
     }
@@ -610,7 +624,7 @@ impl Engine {
 
     /// El que quedó encendido ya no está.
     pub(crate) fn orphan_gone(&self, server: &Server) {
-        let _ = server.edit(|r| r.process = None);
+        server.mark(|r| r.process = None);
         server.state().phase = Phase::Off;
         server.event(What::Off);
         self.changed(server);
@@ -637,7 +651,7 @@ impl Engine {
         }
         let store = Store::open(&server.dir.join("amigos.json"))?;
         let mut host = Host::start(&record.name, ports, store, self.0.network).await?;
-        host.set_open(server.state().phase.alive());
+        host.set_open(server.state().running());
         if let Some(mut requests) = host.take_requests() {
             let (engine, server) = (self.clone(), server.clone());
             tokio::spawn(async move {
@@ -687,11 +701,20 @@ impl Engine {
         if !allowed {
             return REFUSALS[1].into();
         }
-        if !server.state().phase.idle() {
-            return "ok".into();
+        {
+            // Si está a medias de otra cosa, se enciende al terminar: con pedirlo una
+            // vez basta.
+            let mut state = server.state();
+            if !state.phase.idle() || std::mem::replace(&mut state.called, true) {
+                return "ok".into();
+            }
         }
         server.event(What::OnBy(friend.into()));
-        tokio::spawn(self.start_boxed(server.clone(), |phase| phase.idle()));
+        let (start, server) = (self.start_boxed(server.clone(), |phase| phase.idle()), server.clone());
+        tokio::spawn(async move {
+            let _ = start.await;
+            server.state().called = false;
+        });
         "ok".into()
     }
 

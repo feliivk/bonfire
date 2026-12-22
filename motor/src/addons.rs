@@ -8,6 +8,7 @@ use crate::providers::{Project, Provider, Shop, Upload, best};
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -221,6 +222,13 @@ impl Addon {
         self.enabled && self.record.as_ref().map_or_else(|| self.info.for_players(), |r| r.friends)
     }
 
+    /// Cómo lo llaman los demás mods. Al actualizarlo cambia el archivo, pero esto
+    /// no. Del que no lo dice, el archivo.
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &String> {
+        let own = self.info.ids.is_empty().then_some(&self.file);
+        self.info.ids.iter().chain(own)
+    }
+
     pub fn title(&self) -> &str {
         let told = self.record.as_ref().map(|r| r.title.as_str()).filter(|t| !t.is_empty());
         told.or(self.info.name.as_deref()).unwrap_or_else(|| self.file.trim_end_matches(".jar"))
@@ -245,6 +253,11 @@ impl Addon {
         let told = self.record.as_ref().map(|r| r.author.as_str()).filter(|t| !t.is_empty());
         told.unwrap_or(&self.info.author)
     }
+}
+
+/// Los que están en uso, por su nombre para los demás.
+pub(crate) fn keys(all: &[Addon]) -> BTreeSet<String> {
+    all.iter().filter(|a| a.enabled).flat_map(Addon::keys).cloned().collect()
 }
 
 /// El nombre de un archivo sin la marca de apagado.

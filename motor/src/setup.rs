@@ -2,6 +2,7 @@
 
 use crate::addons::{self, Installed};
 use crate::art::{self, Flame, Icon};
+use crate::backup::{cut_off, reachable};
 use crate::detect::{self, Found, Shape};
 use crate::engine::{Engine, check_name};
 use crate::explain;
@@ -390,6 +391,9 @@ impl Engine {
         let name = server.record().world.clone();
         let (progress, one) = (self.progress(server, "Copiando los archivos"), server.clone());
         let copy = move || -> Result<()> {
+            if world {
+                reachable(cut_off(&tree.broken, &name))?;
+            }
             let goes = |to: &String| (world || !is_world(to, &name)) && !leave.contains(to);
             let place = |file: &str| shape.place(file).filter(goes);
             let total = tree.weigh(&|file| place(file).is_some());
@@ -727,8 +731,8 @@ fn import(game: &Profile, found: &Found) -> Result<Record> {
     record.port = found.port.unwrap_or_default();
     record.created = Local::now().naive_local();
     record.todo = vec![match found.shape {
-        Shape::Server if found.path.is_dir() => Task::Folder { from: found.path.clone(), world: true },
-        Shape::Export if found.path.is_dir() => Task::Folder { from: found.path.join("servidor"), world: true },
+        Shape::Server if found.path.is_dir() => Task::Folder { from: found.path.clone(), world: found.lost.is_none() },
+        Shape::Export if found.path.is_dir() => Task::Folder { from: found.path.join("servidor"), world: found.lost.is_none() },
         _ => Task::Archive(found.path.clone()),
     }];
     if let Some(world) = &found.away {

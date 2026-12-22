@@ -1,13 +1,14 @@
 //! Los servidores como instancias: copiarlos y llevárselos a otra parte.
 
 use crate::art::Icon;
-use crate::backup::{Zip, contents, weigh};
+use crate::backup::{Survey, Zip, reachable, survey, weigh};
 use crate::engine::{Engine, check_name};
 use crate::files;
 use crate::profile::Source;
 use crate::properties;
 use crate::server::{Record, Task, What};
 use crate::setup::is_world;
+use crate::tree::MOST;
 use anyhow::{Context, Result, ensure};
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -72,8 +73,12 @@ impl Engine {
         let (engine, progress) = (self.clone(), self.progress(&server, "Exportando"));
         let (root, to, folder) = (server.files(), to.to_path_buf(), record.world.clone());
         let write = move || {
-            let mut names = contents(&root, &exclude)?;
-            names.retain(|name| world || !is_world(name, &folder));
+            let Survey { files: mut names, mut broken } = survey(&root, &exclude)?;
+            for all in [&mut names, &mut broken] {
+                all.retain(|name| world || !is_world(name, &folder));
+            }
+            reachable(broken.first())?;
+            ensure!(names.len() < MOST, "Tiene demasiados archivos para meterlos en uno solo.");
             let total = weigh(&root, &names);
             files::check_room(&to, total)?;
             Zip::write(&to, |zip| {

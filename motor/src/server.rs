@@ -1,8 +1,9 @@
 //! Un servidor: lo que se guarda de él y cómo está ahora mismo.
 
+use crate::accounts::Ranks;
 use crate::addons::{Addon, Installed};
 use crate::art::{Flame, Icon};
-use crate::backup::{self, Backup};
+use crate::backup::{self, Backup, Print};
 use crate::fall::Fall;
 use crate::files::{self, Dirs};
 use crate::land::Land;
@@ -107,8 +108,8 @@ pub struct Record {
     pub schedule_before: Option<Schedule>,
     #[serde(default)]
     pub schedule_done: Option<NaiveDateTime>,
-    /// Los mods con los que se abrió el mundo, si no hay una copia de después. Al
-    /// abrirlo sin alguno, lo que era suyo desaparece.
+    /// Los mods con los que se abrió el mundo la última vez, por su nombre para los
+    /// demás. Al abrirlo sin alguno, lo que era suyo desaparece.
     #[serde(default)]
     pub(crate) opened: BTreeSet<String>,
     /// La copia que ya lleva lo que hay ahora.
@@ -221,7 +222,8 @@ impl Record {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub(crate) struct Same {
     pub copy: String,
-    pub print: String,
+    #[serde(flatten)]
+    pub print: Print,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -277,6 +279,10 @@ pub struct Before {
     pub version: String,
     /// La copia que se hizo en ese momento.
     pub copy: String,
+    /// Se está volviendo a ella: su mundo va con los mods de entonces, así que
+    /// llegan los dos o ninguno.
+    #[serde(default)]
+    pub(crate) back: bool,
 }
 
 /// Un paso para montar el servidor. Se apuntan antes de empezar y se borran al
@@ -322,7 +328,8 @@ pub struct Access {
     /// que se diga que las dos son suyas.
     #[serde(default)]
     pub pending: Option<String>,
-    /// Si el juego ya sabe que es operador.
+    /// El archivo del juego ya dice que es operador. Sin comprobar las cuentas no se
+    /// usa: ahí el permiso no dura.
     #[serde(default)]
     pub granted: bool,
 }
@@ -369,11 +376,13 @@ pub struct Trouble {
     pub help: String,
     /// Si es por sus mods y se sabe cuáles.
     pub fix: Option<Fix>,
+    /// No se pudo guardar el mundo antes de abrirlo. Se puede seguir sin la copia.
+    pub unsaved: bool,
 }
 
 impl Trouble {
     pub fn new(title: &str, help: impl Into<String>) -> Trouble {
-        Trouble { title: title.into(), help: help.into(), fix: None }
+        Trouble { title: title.into(), help: help.into(), fix: None, unsaved: false }
     }
 }
 
@@ -474,6 +483,8 @@ pub(crate) struct Launched {
     pub memory: u32,
     pub advanced: Advanced,
     pub addons: Vec<String>,
+    /// Los mismos, por su nombre para los demás.
+    pub keys: BTreeSet<String>,
 }
 
 /// Lo que abre un mod en un puerto propio: el chat de voz o el mapa.
@@ -494,6 +505,8 @@ pub(crate) struct State {
     pub refused: Vec<Player>,
     pub stdin: Option<mpsc::UnboundedSender<String>>,
     pub launched: Option<Launched>,
+    /// Un amigo pidió encenderlo, y falta que termine lo que esté haciendo.
+    pub called: bool,
     pub usage: Option<Usage>,
     pub backups: Vec<Backup>,
     pub addons: Arc<Vec<Addon>>,
@@ -516,6 +529,11 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// El programa del servidor está abierto, y lo que hay en su puerto es suyo.
+    pub fn running(&self) -> bool {
+        self.launched.is_some() || self.phase == Phase::Orphan
+    }
+
     pub fn push(&mut self, level: Level, text: &str) {
         self.count += 1;
         let line = Line {
@@ -540,6 +558,8 @@ pub(crate) struct Server {
     pub id: String,
     pub dir: PathBuf,
     state: Mutex<State>,
+    /// Se bloquea siempre antes que `state`.
+    pub ranks: Mutex<Ranks>,
     /// Instalar, arrancar, copiar y restaurar no se pisan entre sí.
     pub busy: tokio::sync::Mutex<()>,
     /// Se bloquea siempre antes que `state`.
@@ -580,6 +600,7 @@ impl Server {
                 refused: vec![],
                 stdin: None,
                 launched: None,
+                called: false,
                 usage: None,
                 backups,
                 addons: Arc::default(),
@@ -595,6 +616,7 @@ impl Server {
                 backup_trouble: None,
                 missed: vec![],
             }),
+            ranks: Default::default(),
             busy: Default::default(),
             host: Default::default(),
             hosting: Default::default(),
@@ -641,11 +663,28 @@ impl Server {
         self.state().record.clone()
     }
 
+    /// Cambia lo que se guarda de este servidor. Si no se puede escribir, sigue como
+    /// estaba: la ventana enseñaría algo que se pierde al cerrarla.
     pub fn edit<T>(&self, change: impl FnOnce(&mut Record) -> T) -> Result<T> {
         let mut state = self.state();
-        let out = change(Arc::make_mut(&mut state.record));
-        files::save_json(&self.dir.join(FILE), &*state.record)?;
+        let mut next = Record::clone(&state.record);
+        let out = change(&mut next);
+        if next != *state.record {
+            files::save_json(&self.dir.join(FILE), &next)?;
+            state.record = Arc::new(next);
+        }
         Ok(out)
+    }
+
+    /// Apunta algo que ya pasó. Aunque no se pueda escribir, mientras bonfire siga
+    /// abierto es así.
+    pub fn mark(&self, change: impl FnOnce(&mut Record)) {
+        let mut state = self.state();
+        let before = state.record.clone();
+        change(Arc::make_mut(&mut state.record));
+        if before != state.record {
+            let _ = files::save_json(&self.dir.join(FILE), &*state.record);
+        }
     }
 
     pub fn event(&self, what: What) {

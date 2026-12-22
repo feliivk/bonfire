@@ -1,6 +1,8 @@
 //! Las páginas de los mods vienen en Markdown o en HTML, a veces mezclados. De
 //! ellas solo se saca el texto: nada de fuera se dibuja tal como llega.
 
+use std::collections::HashSet;
+
 /// Un trozo de página ya limpio.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
@@ -229,10 +231,19 @@ fn entities(text: &str) -> String {
     out
 }
 
+/// Deja el primero de los que se llaman igual, con mayúsculas o sin ellas. La
+/// ventana sigue a cada fila de una lista por su nombre, y con dos iguales se pierde.
+pub(crate) fn once<T>(list: &mut Vec<T>, name: impl Fn(&T) -> &str) {
+    let mut seen = HashSet::new();
+    list.retain(|one| seen.insert(name(one).to_lowercase()));
+}
+
 /// Solo páginas de internet normales, que se abren en el navegador.
 pub fn safe_links(links: impl IntoIterator<Item = (&'static str, Option<String>)>) -> Vec<(&'static str, String)> {
     let safe = |url: &String| url.starts_with("https://") && url.len() < 500 && !url.contains(char::is_whitespace);
-    links.into_iter().filter_map(|(name, url)| Some((name, url.filter(safe)?))).collect()
+    let mut links: Vec<_> = links.into_iter().filter_map(|(name, url)| Some((name, url.filter(safe)?))).collect();
+    once(&mut links, |(_, url)| url);
+    links
 }
 
 #[cfg(test)]
@@ -289,5 +300,7 @@ Notas\n-----\n| a | b |\n|---|---|\n```\ncódigo\n```\nMira https://x.org/ayuda 
         assert!(blocks(&long.repeat(50)).len() <= 3);
         let links = [("a", Some("https://x.org".into())), ("b", Some("javascript:alert(1)".into())), ("c", None)];
         assert_eq!(safe_links(links), [("a", "https://x.org".to_string())]);
+        let twice = ["https://x.org/a", "https://x.org/b", "https://x.org/a"].map(|url| ("a", Some(url.to_string())));
+        assert_eq!(safe_links(twice).len(), 2);
     }
 }

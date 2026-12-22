@@ -12,6 +12,7 @@ use motor::profile::Value;
 use motor::providers::{Provider, Query};
 use motor::schedule::Schedule;
 use motor::*;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -94,6 +95,9 @@ async fn de_crear_a_jugar_con_un_amigo() {
     engine.revoke(&id, "Ana").await.unwrap();
     ordered(&files, "deop AnaMC").await;
     until(&friend, "el fin", |s| matches!(&s.guests[0].phase, GuestPhase::Ended(why) if why.contains("quitó"))).await;
+    // Pegar el mismo código es volver a probar, no otro servidor en la lista.
+    assert_eq!(friend.join(&code).unwrap(), guest);
+    until(&friend, "la respuesta", |s| matches!(&s.guests[0].phase, GuestPhase::Ended(why) if why.contains("no existe"))).await;
     friend.forget(guest).await.unwrap();
     assert!(friend.snapshot().guests.is_empty());
 
@@ -134,6 +138,17 @@ async fn copias_con_el_servidor_encendido_y_vuelta_atras() {
     // Lo que hay ahora ya está guardado: no hace falta otra igual.
     engine.restore(&id, &copy.file, false).await.unwrap();
     assert_eq!(reasons(), [Reason::Safety, Reason::Manual]);
+    // Salvo que la hayan borrado desde el Explorador. Con la ventana abierta, bonfire
+    // todavía la tiene en su lista.
+    let safe = view(&engine, &id).backups[0].file.clone();
+    let kept = home.0.join("copias").join(&id);
+    std::fs::rename(kept.join(&copy.file), kept.join("fuera.zip")).unwrap();
+    engine.restore(&id, &safe, false).await.unwrap();
+    assert_eq!((text(files.join("world/level.dat")).as_str(), reasons()), ("roto", vec![Reason::Safety; 2]));
+    std::fs::rename(kept.join("fuera.zip"), kept.join(&copy.file)).unwrap();
+    std::fs::remove_file(kept.join(&view(&engine, &id).backups[0].file)).unwrap();
+    engine.restore(&id, &copy.file, false).await.unwrap();
+    assert_eq!(text(files.join("world/level.dat")), "mundo nuevo");
 
     // El reloj del PC estuvo adelantado, y la copia de ahora sale como la más vieja.
     for day in 1..=6 {
@@ -145,8 +160,9 @@ async fn copias_con_el_servidor_encendido_y_vuelta_atras() {
     engine.restore(&id, &copy.file, false).await.unwrap();
     let now = view(&engine, &id);
     assert_eq!(now.record.world, "world");
-    let made = now.backups.iter().filter(|b| b.reason == Reason::Safety && b.at.year() < 2099).count();
-    assert_eq!(made, 1, "se borran las que sobran, pero no la que se acaba de hacer");
+    let count =
+        |future: bool| now.backups.iter().filter(|b| b.reason == Reason::Safety && (b.at.year() == 2099) == future).count();
+    assert_eq!((count(false), count(true)), (2, 3), "sobran las de mañana, no las de ahora");
     engine.start(&id).await.unwrap();
     phase(&engine, Phase::On).await;
     assert!(text(files.join("server.properties")).contains("level-name=world"));
@@ -173,15 +189,25 @@ async fn lo_que_no_se_pudo_copiar_se_dice_una_vez() {
     engine.backup(&id).await.unwrap();
     assert_eq!(last(), What::Backup);
     drop(held);
+    // Lo que no está en la copia de ahora no se puede borrar al volver a otra.
+    let rights = |file: PathBuf, args: [&str; 2]| {
+        assert!(std::process::Command::new("icacls").arg(file).args(args).output().unwrap().status.success());
+    };
+    let copy = view(&engine, &id).backups[0].file.clone();
+    rights(files.join("plugins/mapa/x.mv.db"), ["/deny", "*S-1-1-0:(RD)"]);
+    let aside = engine.restore(&id, &copy, false).await.unwrap().unwrap();
+    rights(aside.join("plugins/mapa/x.mv.db"), ["/remove:d", "*S-1-1-0"]);
+    assert_eq!((text(aside.join("plugins/mapa/x.mv.db")).as_str(), files.join("plugins/mapa").exists()), ("datos", false));
 
     // Sin poder guardar lo de ahora no se cambia por lo de una copia, salvo que se
     // pida. Entonces queda aparte.
+    put(&files, "world/level.dat", "otro día");
     let world = std::fs::File::options().read(true).write(true).open(files.join("world/level.dat")).unwrap();
     world.lock().unwrap();
     let copy = view(&engine, &id).backups[0].file.clone();
     let error = engine.restore(&id, &copy, false).await.unwrap_err();
     assert!(error.downcast_ref::<NotSaved>().is_some_and(|e| e.0.contains("world/level.dat")), "{error:#}");
-    assert_eq!(view(&engine, &id).backups.len(), 2);
+    assert_eq!(view(&engine, &id).backups.len(), 3);
     engine.shutdown().await;
 }
 
@@ -250,6 +276,47 @@ async fn un_amigo_con_permiso_lo_enciende() {
     engine.shutdown().await;
     // Con la ventana del anfitrión cerrada, el amigo lo ve ausente y sigue probando.
     until(&friend, "ausente", |s| s.guests[0].phase != GuestPhase::Online).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pedirlo_muchas_veces_es_pedirlo_una() {
+    // Por cada trozo de lo que se baja.
+    let slow = Duration::from_millis(40);
+    let (origin, home, away) = (Origin::start(0, slow).await, Folder::new("insiste"), Folder::new("insiste-amigo"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Insiste")).await;
+    let code = engine.invite(&id, "Luis").await.unwrap();
+    engine.allow(&id, Some("Luis"), |a| a.can_start = true).unwrap();
+    let friend = open(&away.0, &origin).await.unwrap();
+    // Como arriba: en un solo PC, su túnel ocuparía el puerto del servidor apagado.
+    let taken = std::net::TcpListener::bind(("127.0.0.1", view(&engine, &id).record.port)).unwrap();
+    let guest = friend.join_at(&code, engine.host_addr(&id)).unwrap();
+    until(&friend, "noticias", |s| s.guests[0].news.is_some()).await;
+    drop(taken);
+
+    // Mientras se instala un mod no se puede encender: queda para cuando termine.
+    let found = engine.search_addons(&id, &[Provider::Modrinth], Query::of("")).await.unwrap().found;
+    let chunky = found.into_iter().find(|h| h.slug == "chunky").unwrap();
+    let busy = tokio::spawn({
+        let (engine, id) = (engine.clone(), id.clone());
+        async move { engine.add_addon(&id, &chunky, None).await }
+    });
+    until(&engine, "el trabajo", |s| s.servers[0].job.is_some()).await;
+    for _ in 0..6 {
+        friend.ask_to_start(guest).await.unwrap();
+    }
+    assert_eq!(view(&engine, &id).phase, Phase::Off, "sigue con el mod");
+    busy.await.unwrap().unwrap();
+    let on = phase(&engine, Phase::On).await;
+    assert_eq!(on.events.iter().filter(|e| e.what == What::OnBy("Luis".into())).count(), 1, "{:?}", on.events);
+    engine.stop(&id).await.unwrap();
+    let off = |s: &Snapshot| s.guests[0].news.as_ref().is_some_and(|n| n.state == HostState::Off);
+    until(&friend, "que se apague", off).await;
+    // Y otro día se le vuelve a hacer caso.
+    friend.ask_to_start(guest).await.unwrap();
+    phase(&engine, Phase::On).await;
+    engine.shutdown().await;
+    friend.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -544,6 +611,51 @@ async fn una_lista_de_amigos_danada_se_aparta_y_se_dice() {
     let now = engine.snapshot();
     assert!(now.guests.is_empty() && now.warnings.len() == 1 && now.warnings[0].contains("otro código"), "{:?}", now.warnings);
     assert_eq!(text(home.0.join("conexiones.dañado.json")), "[{\"id\": 1, \"co");
+    engine.shutdown().await;
+}
+
+/// Otro programa la tiene abierta para él solo, como hace un antivirus.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn una_lista_de_amigos_ocupada_no_se_borra() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("ocupada"), Folder::new("ocupada-amigo"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Ocupada")).await;
+    let code = engine.invite(&id, "Ana").await.unwrap();
+    let friend = open(&away.0, &origin).await.unwrap();
+    friend.join_at(&code, engine.host_addr(&id)).unwrap();
+    until(&friend, "noticias", |s| s.guests[0].news.is_some()).await;
+    friend.shutdown().await;
+    let list = text(away.0.join("conexiones.json"));
+    let hold = |name: &str| {
+        put(&away.0.join(name), "conexiones.json", &list);
+        let file = away.0.join(name).join("conexiones.json");
+        std::fs::OpenOptions::new().read(true).share_mode(0).open(file).unwrap()
+    };
+
+    // Si la suelta enseguida, ni se nota.
+    let held = hold("un-momento");
+    let letting = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        drop(held);
+    });
+    let friend = open(&away.0.join("un-momento"), &origin).await.unwrap();
+    letting.await.unwrap();
+    let now = friend.snapshot();
+    assert!(now.guests.len() == 1 && now.warnings.is_empty(), "{:?}", now.warnings);
+    friend.shutdown().await;
+
+    // Si no, se dice, y lo que había sigue ahí.
+    let held = hold("todo-el-rato");
+    let friend = open(&away.0.join("todo-el-rato"), &origin).await.unwrap();
+    let now = friend.snapshot();
+    assert!(now.guests.is_empty() && now.warnings[0].contains("otro programa"), "{:?}", now.warnings);
+    drop(held);
+    let error = friend.join_at(&code, None).unwrap_err().to_string();
+    assert!(error.contains("ábrelo otra vez"), "{error}");
+    friend.shutdown().await;
+    assert_eq!(text(away.0.join("todo-el-rato/conexiones.json")), list);
     engine.shutdown().await;
 }
 

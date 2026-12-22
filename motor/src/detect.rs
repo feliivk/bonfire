@@ -3,15 +3,19 @@
 //! desde bonfire.
 
 use crate::addons::safe_name;
+use crate::art::Icon;
+use crate::backup::cut_off;
 use crate::command::{line, split_memory, words};
 use crate::launchers;
 use crate::loaders::{ARGS_FILE, HOMES};
 use crate::packs;
 use crate::profile::{Profile, Said, Source, Value};
 use crate::properties::WORLD;
+use crate::providers::is_picture;
 use crate::renew::{pack_order, version_in};
 use crate::server::{Access, Advanced, BackupPlan, BuildInfo, PackInfo, Record, usual_world};
 use crate::sources::neoforge_game;
+use crate::text::once;
 use crate::tree::Tree;
 use crate::version::Version;
 use crate::worlds::{self, World};
@@ -66,6 +70,8 @@ pub struct Found {
     pub lan: bool,
     pub icon: Option<Vec<u8>>,
     pub mods: usize,
+    /// Cuántos de esos vienen dentro, sin una página de donde salgan.
+    pub own: usize,
     /// Los nombres de los de un servidor, que dicen de qué modpack salió.
     pub(crate) files: Vec<String>,
     pub size: u64,
@@ -131,17 +137,20 @@ pub fn inspect(path: &Path, game: &Profile) -> Result<Found> {
 /// Lo que apuntó otro bonfire, que puede ser de cualquiera: nada de lo que diga
 /// puede llevar fuera de su carpeta, a otra parte de la red ni a la consola.
 fn tame(mut record: Record, game: &Profile) -> Record {
-    let link = |url: &String| url.starts_with("https://");
     record.world = properties::folder(&record.world).unwrap_or_else(|_| usual_world());
+    if !record.icon.exists() {
+        record.icon = Icon::Fire;
+    }
     record.addons.retain(|addon| safe_name(&addon.file));
+    once(&mut record.addons, |addon| &addon.file);
     for addon in &mut record.addons {
-        addon.icon = addon.icon.take().filter(link);
-        if !link(&addon.page) {
+        addon.icon = addon.icon.take().filter(|url| is_picture(url));
+        if !addon.page.starts_with("https://") {
             addon.page.clear();
         }
     }
     if let Some(pack) = &mut record.pack {
-        pack.icon = pack.icon.take().filter(link);
+        pack.icon = pack.icon.take().filter(|url| is_picture(url));
     }
     record.from_pack.retain(|file| safe_name(file));
     record.strangers.retain(|file| safe_name(file));
@@ -169,6 +178,8 @@ fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
     let record = tame(record, game);
     let kind = game.kind(&record.kind)?;
     let folder = kind.addons.as_ref().map(|a| format!("servidor/{}", a.folder)).unwrap_or_default();
+    let mods = jars(tree, &folder).len();
+    let inside = format!("servidor/{}", record.world);
     Ok(Found {
         path: path.into(),
         shape: Shape::Export,
@@ -181,19 +192,20 @@ fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
         advanced: Advanced { java: None, ..record.advanced.clone() },
         memory: Some(record.memory),
         world: record.world.clone(),
-        has_world: tree.has(&format!("servidor/{}/level.dat", record.world)),
+        has_world: has_world(tree, &inside),
         away: None,
-        lost: None,
+        lost: cut_off(&tree.broken, &inside).cloned(),
         settings: record.settings.clone(),
         applied: record.applied.clone(),
         port: Some(record.port),
         // En otra casa, si se abre a la red lo decide quien vive en ella.
         lan: false,
         icon: tree.bytes("icono.png", 4 << 20),
-        mods: jars(tree, &folder).len(),
+        mods,
+        own: mods,
         files: vec![],
         size: weigh(tree, Shape::Export),
-        running: record.process.is_some() && in_use(tree, &format!("servidor/{}", record.world)),
+        running: record.process.is_some() && in_use(tree, &inside),
         accepted: false,
         pack: record.pack.clone(),
         saves: vec![],
@@ -227,6 +239,10 @@ impl Found {
         }
         self
     }
+}
+
+fn has_world(tree: &Tree, at: &str) -> bool {
+    tree.real(&format!("{at}/level.dat")).is_some() && cut_off(&tree.broken, at).is_none()
 }
 
 fn in_use(tree: &Tree, world: &str) -> bool {
@@ -263,18 +279,24 @@ struct Home {
 
 /// Jugar con lo que hay fuera de su carpeta sería jugar con el original, y ninguna
 /// copia lo llevaría. Así que se busca, para traerlo dentro.
-fn home(tree: &Tree, lines: &[(String, String)], said: &Said) -> Home {
+fn home(tree: &Tree, lines: &[(String, String)], said: &Said, version: Option<&str>) -> Home {
     // Lo que se dice al abrirlo vale más que el archivo.
     let name = said.world.clone().or_else(|| properties::told(lines, WORLD).map(|name| name.trim().to_string()));
     let name = name.unwrap_or_else(usual_world);
-    let whole = said.worlds.as_ref().map_or_else(|| name.clone(), |base| format!("{base}/{name}"));
-    let inside = |world| Home { world, ..Home::default() };
+    let worlds = said.worlds.clone().or_else(|| container(tree, &name, version));
+    let whole = worlds.as_ref().map_or_else(|| name.clone(), |base| format!("{base}/{name}"));
+    let inside = |world: String| {
+        // Windows encuentra `mundo` aunque se pida `Mundo`, y dentro de un zip no.
+        let real = tree.real(&format!("{world}/level.dat")).and_then(|file| file.strip_suffix("/level.dat"));
+        let world = real.map_or(world, String::from);
+        Home { lost: cut_off(&tree.broken, &world).cloned(), world, ..Home::default() }
+    };
     let told = match properties::folder(&whole) {
         Ok(world) => return inside(world),
         Err(told) => told,
     };
     let root = tree.folder();
-    let there = root.map(|root| root.join(said.worlds.as_deref().unwrap_or_default()).join(&name)).filter(|p| !elsewhere(p));
+    let there = root.map(|root| root.join(worlds.as_deref().unwrap_or_default()).join(&name)).filter(|p| !elsewhere(p));
     let there = there.and_then(|path| std::path::absolute(path).ok());
     let around = || {
         let (root, there) = (root?.canonicalize().ok()?, there.as_ref()?.canonicalize().ok()?);
@@ -292,6 +314,17 @@ fn home(tree: &Tree, lines: &[(String, String)], said: &Said) -> Home {
     let mut names = last.into_iter().chain([usual_world()]).chain((2..).map(|n| format!("{}-{n}", usual_world())));
     let world = names.find(|world| tree.under(world).next().is_none()).unwrap_or_default();
     Home { world, lost: away.is_none().then_some(told), away }
+}
+
+/// La otra carpeta de los mundos, si el de este servidor está en ella.
+fn container(tree: &Tree, world: &str, version: Option<&str>) -> Option<String> {
+    let yml = tree.text(properties::BUKKIT)?;
+    let base = properties::container(&yml)?;
+    let there = format!("{base}/{world}/level.dat");
+    let outside = || tree.folder().map(|root| root.join(&there)).filter(|p| !elsewhere(p)).is_some_and(|p| p.is_file());
+    let old = version.and_then(Version::parse).is_some_and(|v| Some(v) <= Version::parse(properties::BUKKIT_UNTIL));
+    let only = tree.real(&format!("{world}/level.dat")).is_none();
+    ((old || only) && (tree.has(&there) || outside())).then(|| base.to_string())
 }
 
 fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
@@ -312,7 +345,7 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
     let lines = properties::read(&tree.text("server.properties").unwrap_or_default());
     let line_of = |key: &str| properties::told(&lines, key).map(|value| value.trim().to_string());
     let (args, said) = game.launch.ours.part(script.as_ref().map(|s| s.args.clone()).unwrap_or_default());
-    let Home { world, away, lost } = home(tree, &lines, &said);
+    let Home { world, away, lost } = home(tree, &lines, &said, program.version.as_deref());
     let level = match &away {
         Some(folder) => worlds::read(folder),
         None => worlds::from(Path::new(&world), &world, &|file| tree.bytes(&format!("{world}/{file}"), 64 << 20)),
@@ -351,6 +384,7 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
     let options = script.as_ref().map(|s| s.jvm.clone()).unwrap_or_else(|| args_file(tree, "user_jvm_args.txt"));
     let (memory, options) = split_memory(options);
     let shape = Shape::Server;
+    let mods = if modded { files.len() } else { jars(tree, "plugins").len() };
     Ok(Some(Found {
         name: pretty(path),
         shape,
@@ -366,7 +400,7 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
             properties: own,
         },
         memory,
-        has_world: away.is_some() || tree.has(&format!("{world}/level.dat")),
+        has_world: away.is_some() || has_world(tree, &world),
         settings,
         applied,
         port: said.port.or_else(|| line_of("server-port")).and_then(|p| p.parse().ok()),
@@ -374,7 +408,8 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
         // no se abre a la red de casa sin que nadie lo elija.
         lan: ran && line_of("server-ip").is_none_or(|ip| ip.is_empty() || ip == "0.0.0.0"),
         icon: tree.bytes("server-icon.png", 1 << 20),
-        mods: if modded { files.len() } else { jars(tree, "plugins").len() },
+        mods,
+        own: mods,
         files,
         size: weigh(tree, shape).saturating_add(away.as_deref().map_or(0, worlds::size)),
         running: in_use(tree, &world) || away.as_deref().is_some_and(worlds::in_use),
@@ -910,6 +945,24 @@ mod tests {
         let size = look(&dir).size;
         assert!(size > 3000, "cuenta lo que hay que traer: {size}");
 
+        // Los Bukkit de antes también lo podían decir en su archivo. Desde la 1.16 no
+        // le hacen caso.
+        put(&dir, "bukkit.yml", "settings:\n  world-container: 'mundos/'\n  shutdown-message: Hola\n");
+        assert_eq!(see("", "level-name=isla"), inside("mundos/isla"), "solo está ahí");
+        put(&dir, "mundos/world/level.dat", "otro");
+        assert_eq!(see("", ""), inside("world"));
+        let old = zip(&[("META-INF/versions.list", b"abc\t1.12.2\t1.12.2/paper-1.12.2.jar\n")]);
+        put(&dir, "paper-1.21.11-69.jar", old);
+        assert_eq!((look(&dir).version.as_str(), look(&dir).world.as_str()), ("1.12.2", "mundos/world"));
+        put(&dir, "bukkit.yml", "settings:\n  world-container: ../fuera\n");
+        assert_eq!(see("", "level-name=aldea"), away("aldea"));
+        std::fs::remove_file(dir.join("bukkit.yml")).unwrap();
+        std::fs::remove_dir_all(dir.join("mundos/world")).unwrap();
+        if cfg!(windows) {
+            put(&dir, "ñandú/level.dat", "mundo");
+            assert_eq!(see("", r"level-name=\u00D1AND\u00DA"), inside("ñandú"), "Windows no distingue las mayúsculas");
+        }
+
         // Donde dice que está no hay nada. Se dice, y no se toca el de siempre.
         let lost = |world: &str, told: &str| (world.to_string(), None, Some(told.to_string()), false);
         assert_eq!(see("", "level-name=../nada"), lost("nada", "../nada"));
@@ -971,8 +1024,11 @@ mod tests {
         record.addons = vec![
             one("a.jar", "https://cdn.modrinth.com/a.png", "https://modrinth.com/mod/a"),
             one("b.jar", "file:///C:/x.png", "javascript:alert(1)"),
+            one("c.jar", "https://de-otro.com/que-manda-a-otra-parte.png", ""),
+            one("A.jar", "", ""),
             one("../../fuera.jar", "", ""),
         ];
+        record.icon = Icon::Drawing("../../%FF".into());
         record.from_pack = ["a.jar", "..\\c.jar"].map(String::from).into();
         put(&dir, "bonfire.json", serde_json::to_vec(&record).unwrap());
         put(&dir, "servidor/server.properties", "x=1");
@@ -987,7 +1043,8 @@ mod tests {
         assert!(got.applied.is_empty(), "un salto de línea sería otra orden");
         let addons: Vec<(&str, bool, bool)> =
             got.addons.iter().map(|a| (a.file.as_str(), a.icon.is_some(), a.page.is_empty())).collect();
-        assert_eq!(addons, [("a.jar", true, false), ("b.jar", false, true)]);
+        assert_eq!(addons, [("a.jar", true, false), ("b.jar", false, true), ("c.jar", false, true)]);
+        assert_eq!(got.icon, Icon::Fire);
         assert_eq!(got.from_pack.len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }

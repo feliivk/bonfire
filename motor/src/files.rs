@@ -170,6 +170,12 @@ pub fn flush(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Si dos rutas son la misma para Windows, que no distingue las mayúsculas aunque
+/// lleven tilde.
+pub(crate) fn same_name(one: &str, other: &str) -> bool {
+    one == other || one.to_lowercase() == other.to_lowercase()
+}
+
 /// Borra una carpeta entera, si está.
 pub fn discard(dir: &Path) -> Result<()> {
     match std::fs::remove_dir_all(dir) {

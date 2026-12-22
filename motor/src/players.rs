@@ -230,11 +230,15 @@ fn places<'a>(patterns: &'a [String], world: &'a str, account: &'a str) -> impl 
     patterns.iter().map(move |p| p.replace("{world}", world).replace("{id}", account))
 }
 
+/// A quién no se deja entrar. Mientras el juego escribe el archivo puede no
+/// entenderse.
+fn banned(list: &Path, checked: bool) -> Option<Vec<String>> {
+    files::read(list).ok()?.map_or(Some(vec![]), |raw| allowlist::names(&raw, checked).ok())
+}
+
 /// Todo lo que se sabe de quien ha jugado, primero quien está dentro y después
 /// quien estuvo hace menos.
-fn gather(root: &Path, record: &Record, rules: &Players, diary: &Diary, now: NaiveDateTime) -> Vec<Regular> {
-    let banned =
-        files::read(&root.join(&rules.banned)).ok().flatten().and_then(|raw| allowlist::names(&raw).ok()).unwrap_or_default();
+fn gather(root: &Path, record: &Record, rules: &Players, diary: &Diary, banned: &[String], now: NaiveDateTime) -> Vec<Regular> {
     let mut all: BTreeMap<String, Regular> = BTreeMap::new();
     let blank = |name: &str| Regular {
         name: name.into(),
@@ -267,9 +271,11 @@ fn gather(root: &Path, record: &Record, rules: &Players, diary: &Diary, now: Nai
         (one.since, one.last) = (seen.since, Some(seen.last));
     }
     for name in banned {
-        all.entry(name.to_lowercase()).or_insert_with(|| blank(&name)).banned = true;
+        all.entry(name.to_lowercase()).or_insert_with(|| blank(name)).banned = true;
     }
     let mut all: Vec<Regular> = all.into_values().collect();
+    // Quien lleva el servidor puede tener también una invitación, para su otro PC.
+    all.iter_mut().filter(|one| one.owner).for_each(|one| one.friend = None);
     all.sort_by(|a, b| {
         let order = |r: &Regular| (r.since.is_none(), r.since, Reverse(r.last), Reverse(r.played));
         order(a).cmp(&order(b)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
@@ -356,8 +362,12 @@ impl Engine {
             let state = server.state();
             (state.record.clone(), state.diary.clone())
         };
-        let (root, now) = (server.files(), Local::now().naive_local());
-        Ok(tokio::task::spawn_blocking(move || gather(&root, &record, &rules, &diary, now)).await?)
+        let (root, now, checked) = (server.files(), Local::now().naive_local(), self.checks_accounts(&server));
+        let look = move || {
+            let banned = banned(&root.join(&rules.banned), checked).unwrap_or_default();
+            gather(&root, &record, &rules, &diary, &banned, now)
+        };
+        Ok(tokio::task::spawn_blocking(look).await?)
     }
 
     /// Manda una orden sobre alguien y espera a que se note.
@@ -388,10 +398,8 @@ impl Engine {
     pub async fn ban(&self, id: &str, player: &str, out: bool) -> Result<()> {
         let server = self.server(id)?;
         let rules = self.players_of(&server)?;
-        let list = server.files().join(&rules.banned);
-        // Mientras el juego escribe el archivo puede no entenderse.
-        let listed = || files::read(&list).ok()?.map_or(Some(vec![]), |raw| allowlist::names(&raw).ok());
-        let done = || listed().is_some_and(|all| all.iter().any(|n| n.eq_ignore_ascii_case(player)) == out);
+        let (list, checked) = (server.files().join(&rules.banned), self.checks_accounts(&server));
+        let done = || banned(&list, checked).is_some_and(|all| all.iter().any(|n| n.eq_ignore_ascii_case(player)) == out);
         self.order(&server, if out { &rules.ban } else { &rules.pardon }, player, done).await?;
         server.event(if out { What::Banned(player.into()) } else { What::Pardoned(player.into()) });
         self.changed(&server);

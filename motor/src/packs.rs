@@ -2,7 +2,7 @@
 //! servidor.
 
 use crate::addons;
-use crate::detect::{Found, Shape, pretty};
+use crate::detect::{Found, Shape, jars, pretty};
 use crate::engine::Engine;
 use crate::files::{check_room, inside, slug};
 use crate::http::{Download, Hash, site};
@@ -14,7 +14,7 @@ use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -237,6 +237,10 @@ impl Pack {
 
     pub(crate) fn found(&self, path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
         let kind = kind_for(game, self.source, &self.version)?;
+        let folder = kind.addons.as_ref().map_or("mods", |a| &a.folder);
+        let brought: BTreeSet<String> = OVERRIDES.iter().flat_map(|from| jars(tree, &format!("{from}/{folder}"))).collect();
+        // Una lista también puede mandar a la página de cualquiera.
+        let elsewhere = self.files.iter().filter(|(_, file)| site(&file.url) != HOSTS[0]).count();
         let inside = tree.weigh(&|name| self.place(name).is_some());
         let name = if self.title.trim().is_empty() { pretty(path) } else { self.title.trim().chars().take(32).collect() };
         Ok(Found {
@@ -258,7 +262,8 @@ impl Pack {
             port: None,
             lan: false,
             icon: tree.bytes("icon.png", 4 << 20),
-            mods: self.files.len(),
+            mods: self.files.len() + brought.len(),
+            own: elsewhere + brought.len(),
             files: vec![],
             size: inside.saturating_add(self.outside()),
             running: false,
@@ -369,10 +374,24 @@ mod tests {
             (found.name.as_str(), found.kind.as_str(), found.version.as_str()),
             ("Fabulously Optimized", "fabric", "1.21.1")
         );
-        assert_eq!((found.loader.as_deref(), found.mods, found.size), (Some("0.16.10"), 1, 13));
+        assert_eq!((found.loader.as_deref(), found.mods, found.own, found.size), (Some("0.16.10"), 1, 0, 13));
         assert_eq!(pack.place("overrides/config/a.toml").as_deref(), Some("config/a.toml"));
         assert_eq!(pack.place("server-overrides/server.properties").as_deref(), Some("server.properties"));
         assert_eq!((pack.place("client-overrides/options.txt"), pack.place(INDEX)), (None, None));
+    }
+
+    #[test]
+    fn cuenta_los_programas_que_no_salen_de_modrinth() {
+        let index = r#"{"formatVersion":1,"game":"minecraft","versionId":"1","name":"De alguien",
+            "files":[
+              {"path":"mods/a.jar","hashes":{"sha512":"a"},"downloads":["https://cdn.modrinth.com/a.jar"],"fileSize":1},
+              {"path":"mods/b.jar","hashes":{"sha512":"b"},"downloads":["https://github.com/alguien/b.jar"],"fileSize":1}],
+            "dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.10"}}"#;
+        let inside =
+            ["overrides/mods/c.jar", "server-overrides/mods/c.jar", "overrides/mods/c.txt", "client-overrides/mods/d.jar"];
+        let files: Vec<(&str, &[u8])> = [(INDEX, index.as_bytes())].into_iter().chain(inside.map(|f| (f, &b"x"[..]))).collect();
+        let (_, found) = look(&files).unwrap().unwrap();
+        assert_eq!((found.mods, found.own), (3, 2));
     }
 
     #[test]

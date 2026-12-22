@@ -1,10 +1,11 @@
 //! Copias de seguridad: un zip por copia, con la fecha en el nombre.
 
-use crate::files::{WRITING, check_room, discard, inside, relocate};
+use crate::files::{WRITING, check_room, discard, inside, relocate, same_name};
 use crate::setup::is_world;
 use crate::tree::DEEPEST;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use chrono::{Local, NaiveDateTime, TimeDelta};
+use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -73,13 +74,27 @@ const PRIOR: usize = 3;
 /// copias seguidas quiere poder volver a cómo estaba antes de empezar.
 const FIRSTS: i64 = 7;
 
-/// Las que sobran si se guardan `keep` automáticas. Las manuales no sobran nunca.
-pub fn surplus(all: &[Backup], keep: usize) -> Vec<&Backup> {
-    let of = |reason| all.iter().filter(move |b| b.reason == reason);
-    let newest = all.iter().map(|b| b.at.date()).max().unwrap_or_default();
+/// Las que sobran si se guardan `keep` automáticas. Las manuales no sobran nunca,
+/// y tampoco la última de cada versión de Minecraft: es la única forma de volver.
+pub fn surplus(all: &[Backup], keep: usize, now: NaiveDateTime) -> Vec<&Backup> {
+    // Una fecha que todavía no llega es de cuando el reloj del PC estaba mal. Por
+    // delante de las de ahora, no sobraría nunca y echaría a las buenas.
+    let when = |b: &Backup| if b.at > now + TimeDelta::days(1) { NaiveDateTime::MIN } else { b.at };
+    let mut all: Vec<&Backup> = all.iter().collect();
+    all.sort_by_key(|b| std::cmp::Reverse(when(b)));
+    let of = |reason| all.iter().copied().filter(move |b| b.reason == reason);
     let first = |b: &Backup| of(Reason::Safety).filter(|o| o.at.date() == b.at.date()).all(|o| o.at >= b.at);
-    let spare = |b: &&Backup| (newest - b.at.date()).num_days() >= FIRSTS || !first(b);
-    of(Reason::Automatic).skip(keep.max(1)).chain(of(Reason::Safety).skip(keep.max(PRIOR)).filter(spare)).collect()
+    let spare = |b: &&Backup| (now.date() - when(b).date()).num_days() >= FIRSTS || !first(b);
+    let last = |b: &&Backup| all.iter().find(|o| o.version == b.version).is_some_and(|o| o.file == b.file);
+    let extra = of(Reason::Automatic).skip(keep.max(1)).chain(of(Reason::Safety).skip(keep.max(PRIOR)).filter(spare));
+    extra.filter(|b| !last(b)).collect()
+}
+
+/// Si se puede abrir. De una que alguien movió, o se cortó al pasarla a otro disco,
+/// no se puede fiar nadie.
+pub(crate) fn opens(archive: &Path) -> bool {
+    let zip = File::open(archive).ok().and_then(|file| ZipArchive::new(BufReader::new(file)).ok());
+    zip.is_some_and(|zip| !zip.is_empty())
 }
 
 /// `mods/*.jar` vale para los archivos de esa carpeta: el asterisco no pasa de
@@ -110,10 +125,37 @@ pub(crate) fn excluded(relative: &str, exclude: &[String]) -> bool {
     exclude.iter().any(|e| fits(e, relative))
 }
 
-/// Las rutas de los archivos que no están excluidos, relativas a `root` y con
-/// barras normales.
+/// Lo que hay en una carpeta, menos lo excluido.
+#[derive(Default)]
+pub(crate) struct Survey {
+    /// Las rutas de los archivos, a partir de ella y con barras normales.
+    pub files: Vec<String>,
+    /// Donde no se puede entrar: un enlace a un disco sin conectar, o una carpeta que
+    /// Windows no deja abrir. Desde aquí se ven igual que si no hubiera nada.
+    pub broken: Vec<String>,
+}
+
+/// El sitio por el que no se llega a un mundo, o a parte de él.
+pub(crate) fn cut_off<'a>(broken: &'a [String], world: &str) -> Option<&'a String> {
+    broken.iter().find(|link| is_world(link, world) || is_world(world, link))
+}
+
+/// Que no falte nada por estar en un disco que ahora no se puede leer.
+pub(crate) fn reachable(link: Option<&String>) -> Result<()> {
+    match link {
+        Some(link) => bail!(
+            "No se puede entrar en «{link}». Si está en otro disco, conéctalo; si es un enlace a algo que ya no existe, bórralo."
+        ),
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn contents(root: &Path, exclude: &[String]) -> Result<Vec<String>> {
-    fn walk(dir: &Path, at: &str, depth: usize, exclude: &[String], out: &mut Vec<String>) -> Result<()> {
+    Ok(survey(root, exclude)?.files)
+}
+
+pub(crate) fn survey(root: &Path, exclude: &[String]) -> Result<Survey> {
+    fn walk(dir: &Path, at: &str, depth: usize, exclude: &[String], out: &mut Survey) -> Result<()> {
         ensure!(depth < DEEPEST, "{} tiene demasiadas carpetas unas dentro de otras.", dir.display());
         for entry in std::fs::read_dir(dir).with_context(|| format!("No se pudo leer {}", dir.display()))? {
             let entry = entry?;
@@ -129,16 +171,17 @@ pub(crate) fn contents(root: &Path, exclude: &[String]) -> Result<Vec<String>> {
                 false => Some(kind.is_dir()),
             };
             match folder {
+                Some(true) if std::fs::read_dir(entry.path()).is_err() => out.broken.push(name),
                 Some(true) => walk(&entry.path(), &format!("{name}/"), depth + 1, exclude, out)?,
-                Some(false) => out.push(name),
-                None => {}
+                Some(false) => out.files.push(name),
+                None => out.broken.push(name),
             }
         }
         Ok(())
     }
-    let mut out = vec![];
+    let mut out = Survey::default();
     walk(root, "", 0, exclude, &mut out)?;
-    out.sort();
+    out.files.sort();
     Ok(out)
 }
 
@@ -179,8 +222,8 @@ impl Zip {
         Ok(self.out.write_all(raw)?)
     }
 
-    /// Mete un archivo, y si no se deja leer dice por qué. El servidor puede
-    /// borrar un temporal mientras se copia, y eso no es un fallo.
+    /// Mete un archivo, y si no se deja leer dice por qué. Entonces no queda nada de
+    /// él, y se puede intentar otra vez.
     ///
     /// `on` recibe los bytes de cada trozo, y puede parar.
     fn take(&mut self, name: &str, path: &Path, on: &dyn Fn(u64) -> Result<()>) -> Result<Option<io::Error>> {
@@ -189,7 +232,6 @@ impl Zip {
         let opened = File::open(path).and_then(|mut source| Ok((source.read(&mut self.chunk)?, source)));
         let (mut read, mut source) = match opened {
             Ok(opened) => opened,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Ok(Some(e)),
         };
         self.start(name)?;
@@ -207,6 +249,20 @@ impl Zip {
         Ok(None)
     }
 
+    /// Mete varios, y devuelve los que no se dejaron leer.
+    fn take_all<'a>(
+        &mut self,
+        root: &Path,
+        files: impl Iterator<Item = &'a String>,
+        on: &dyn Fn(u64) -> Result<()>,
+    ) -> Result<Vec<(&'a String, io::Error)>> {
+        let mut left = vec![];
+        for file in files {
+            left.extend(self.take(file, &root.join(file), on)?.map(|e| (file, e)));
+        }
+        Ok(left)
+    }
+
     /// Mete un archivo que no puede faltar.
     pub fn file(&mut self, name: &str, path: &Path, on: &dyn Fn(u64) -> Result<()>) -> Result<()> {
         self.take(name, path, on)?.map_or(Ok(()), Err).with_context(|| format!("No se pudo leer {name}"))
@@ -217,19 +273,42 @@ pub(crate) fn weigh(root: &Path, files: &[String]) -> u64 {
     files.iter().filter_map(|f| root.join(f).metadata().ok()).map(|m| m.len()).sum()
 }
 
+/// Dice si un archivo es de algún mundo. Los complementos los hacen en carpetas con
+/// cualquier nombre.
+fn of_worlds<'a>(files: &'a [String], world: &'a str) -> impl Fn(&str) -> bool + 'a {
+    let homes: Vec<&str> = files.iter().filter_map(|f| f.strip_suffix(HEART)).filter(|home| home.ends_with('/')).collect();
+    move |file| is_world(file, world) || homes.iter().any(|home| file.starts_with(home))
+}
+
 /// Una huella de lo que se copiaría, sin leerlo: con la misma, una copia de ahora
-/// sería igual que la de entonces. `None` si no hay nada.
-pub(crate) fn print(root: &Path, exclude: &[String]) -> Result<Option<String>> {
-    let files = contents(root, exclude)?;
-    let mut all = Sha1::new();
+/// sería igual que la de entonces.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Print {
+    pub all: String,
+    /// Solo la de los mundos, sin la configuración.
+    pub worlds: String,
+}
+
+/// `None` si no hay nada que copiar.
+pub(crate) fn print(root: &Path, exclude: &[String], world: &str) -> Result<Option<Print>> {
+    let Survey { files, broken } = survey(root, exclude)?;
+    reachable(cut_off(&broken, world))?;
+    let of_world = of_worlds(&files, world);
+    let (mut all, mut worlds) = (Sha1::new(), Sha1::new());
     for file in &files {
         let info = root.join(file).metadata().and_then(|info| Ok((info.len(), info.modified()?)));
         // De uno que no se deja mirar no se sabe, así que cuenta como recién cambiado.
         let (size, at) = info.unwrap_or((0, SystemTime::now()));
         let at = at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        all.update(format!("{file}\n{size} {at}\n"));
+        let line = format!("{file}\n{size} {at}\n");
+        all.update(&line);
+        if of_world(file) {
+            worlds.update(&line);
+        }
     }
-    Ok((!files.is_empty()).then(|| all.finalize().iter().map(|byte| format!("{byte:02x}")).collect()))
+    let hex = |sum: Sha1| sum.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok((!files.is_empty()).then(|| Print { all: hex(all), worlds: hex(worlds) }))
 }
 
 /// Qué lleva una copia.
@@ -237,7 +316,7 @@ pub struct Plan<'a> {
     /// La carpeta del mundo.
     pub world: &'a str,
     pub exclude: &'a [String],
-    /// Lo que no puede faltar, dentro del mundo.
+    /// Lo que no puede faltar, dentro de cualquier mundo.
     pub vital: &'a [String],
 }
 
@@ -245,13 +324,38 @@ pub struct Plan<'a> {
 pub struct Made {
     /// El nombre del archivo.
     pub file: String,
-    /// Los que otro programa no dejó leer. Ninguno es del mundo.
+    /// Los que no se dejaron leer. Ninguno es de los que no pueden faltar.
     pub missed: Vec<String>,
 }
 
-/// Lo que se insiste con un archivo del mundo: el antivirus los suelta enseguida.
+/// Las vueltas que se dan por los que no se dejaron leer: el antivirus los suelta
+/// enseguida. Se dan al final y con todos a la vez, porque quien juega está
+/// esperando a que el mundo se vuelva a guardar.
 const TRIES: usize = 12;
+/// Y las que se dan si no falta nada importante.
+const BRIEF: usize = 2;
 const PAUSE: Duration = Duration::from_millis(250);
+
+const HEART: &str = "level.dat";
+
+/// Si a un archivo no se llega porque está en un disco que se desconectó, y no
+/// porque alguien lo haya borrado.
+fn unplugged(root: &Path, file: &str) -> bool {
+    let mut at = root.to_path_buf();
+    if !at.is_dir() {
+        return true;
+    }
+    for part in file.split('/') {
+        at.push(part);
+        if at.symlink_metadata().is_err() {
+            return false;
+        }
+        if at.metadata().is_err() {
+            return true;
+        }
+    }
+    false
+}
 
 /// `progress` recibe lo que lleva y el total, y puede parar.
 pub fn create(
@@ -263,12 +367,13 @@ pub fn create(
     version: &str,
     progress: &dyn Fn(u64, u64) -> Result<()>,
 ) -> Result<Made> {
-    let files = contents(root, plan.exclude)?;
-    ensure!(!files.is_empty(), "Todavía no hay nada que copiar. Enciende el servidor al menos una vez.");
+    let Survey { files, broken } = survey(root, plan.exclude)?;
     // Una copia sin el mundo parecería buena hasta el día que hiciera falta.
-    let heart = format!("{}/level.dat", plan.world);
+    reachable(cut_off(&broken, plan.world))?;
+    ensure!(!files.is_empty(), "Todavía no hay nada que copiar. Enciende el servidor al menos una vez.");
+    let heart = format!("{}/{HEART}", plan.world);
     ensure!(
-        files.iter().any(|file| file.eq_ignore_ascii_case(&heart)) || !root.join(&heart).exists(),
+        files.iter().any(|file| same_name(file, &heart)) || !root.join(&heart).exists(),
         "La copia no llevaría el mundo, porque su carpeta se llama «{}». Cámbiale el nombre.",
         plan.world
     );
@@ -279,30 +384,33 @@ pub fn create(
     // Dos copias en el mismo segundo no se pisan.
     let named = |late| format!("{}_{}_{version}.zip", (now + TimeDelta::seconds(late)).format(DATE), reason.word());
     let name = (0..).map(named).find(|name| !dest.join(name).exists()).unwrap_or_default();
-    let (done, missed) = (Cell::new(0), RefCell::new(vec![]));
+    let of_world = of_worlds(&files, plan.world);
+    let vital = |file: &str| of_world(file) && excluded(file, plan.vital);
+    let (done, missed) = (Cell::new(0), RefCell::new(broken));
     let on = |more: u64| {
         done.set(done.get() + more);
         progress(done.get(), total)
     };
     let fill = |zip: &mut Zip| {
-        for file in &files {
-            let path = root.join(file);
-            let vital = is_world(file, plan.world) && excluded(file, plan.vital);
-            let mut held = zip.take(file, &path, &on)?;
-            for _ in 0..if vital { TRIES } else { 0 } {
-                if held.is_none() {
-                    break;
-                }
-                std::thread::sleep(PAUSE);
-                held = zip.take(file, &path, &on)?;
+        let gone = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
+        let mut left = zip.take_all(root, files.iter(), &on)?;
+        for turn in 0..TRIES {
+            if left.is_empty() || turn >= BRIEF && !left.iter().any(|(file, e)| vital(file) && !gone(e)) {
+                break;
             }
-            match held {
-                Some(e) if vital => {
-                    return Err(e).with_context(|| format!("No se pudo leer {file}, que es parte del mundo"));
-                }
-                Some(_) => missed.borrow_mut().push(file.clone()),
-                None => {}
+            std::thread::sleep(PAUSE);
+            left = zip.take_all(root, left.into_iter().map(|(file, _)| file), &on)?;
+        }
+        for (file, e) in left {
+            // Los temporales se borran mientras se copia, y hay complementos que hacen y
+            // deshacen mundos enteros. Eso no es un fallo.
+            if gone(&e) && !same_name(file, &heart) && !unplugged(root, file) {
+                continue;
             }
+            if vital(file) {
+                return Err(e).with_context(|| format!("No se pudo leer {file}, que es parte del mundo"));
+            }
+            missed.borrow_mut().push(file.clone());
         }
         Ok(())
     };
@@ -499,7 +607,12 @@ fn move_all(from: &Path, to: &Path, at: &str, keep: &dyn Fn(&str) -> bool) -> Re
 
 /// Si dentro de una carpeta hay algo que se queda.
 fn holds(dir: &Path, at: &str, keep: &dyn Fn(&str) -> bool) -> Result<bool> {
-    for entry in std::fs::read_dir(dir)? {
+    let entries = match std::fs::read_dir(dir) {
+        // Una que Windows no deja abrir sí se deja mover, y entera no pierde nada.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Ok(false),
+        entries => entries?,
+    };
+    for entry in entries {
         let entry = entry?;
         let name = format!("{at}/{}", entry.file_name().to_string_lossy());
         if keep(&name) || entry.file_type()?.is_dir() && holds(&entry.path(), &name, keep)? {
@@ -544,7 +657,7 @@ mod tests {
 
     /// Una copia de un servidor con el mundo en `world`.
     fn copy(root: &Path, dest: &Path, exclude: &[String]) -> Result<Made> {
-        let vital = ["**/*.mca", "**/*.dat"].map(String::from);
+        let vital = ["**/*.mca", "**/*.mcc", "**/*.dat"].map(String::from);
         let plan = Plan { world: "world", exclude, vital: &vital };
         create(root, dest, &plan, now(), Reason::Manual, "1.21.11", &|_, _| Ok(()))
     }
@@ -640,6 +753,29 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Al cambiar de modpack cambia la configuración, y el mundo ya está guardado.
+    #[test]
+    fn se_sabe_si_cambio_un_mundo_o_solo_la_configuracion() {
+        let dir = temp("huella");
+        let print = || print(&dir, &["mods".into()], "world").unwrap().unwrap();
+        // El segundo es de un complemento, y al tercero le falta el archivo principal.
+        for file in ["world/level.dat", "minas/level.dat", "world_nether/DIM-1/r.0.0.mca", "config/a.toml", "mods/a.jar"] {
+            write(&dir, file, "1");
+        }
+        let first = print();
+        write(&dir, "mods/a.jar", "otro mod");
+        assert_eq!(print(), first);
+        write(&dir, "config/a.toml", "otra configuración");
+        let second = print();
+        assert!(second.all != first.all && second.worlds == first.worlds);
+        for file in ["world/r.0.0.mca", "minas/r.0.0.mca", "world_nether/DIM-1/r.0.0.mca"] {
+            let before = print();
+            write(&dir, file, "más bloques");
+            assert!(print().worlds != before.worlds, "{file}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn sin_su_mundo_no_hay_copia() {
         let dir = temp("sin-mundo");
@@ -686,11 +822,109 @@ mod tests {
         zip.by_name("world/region/r.0.0.mca").unwrap().read_to_string(&mut text).unwrap();
         assert_eq!(text, "algo");
 
-        let held = hold("world/region/r.0.0.mca");
-        let error = format!("{:#}", copy(&root, &dest, &[]).unwrap_err());
-        assert!(error.contains("world/region/r.0.0.mca, que es parte del mundo"), "{error}");
+        // Un trozo muy grande va en su propio archivo, y un complemento puede tener
+        // más mundos.
+        for file in ["world/region/c.1.1.mcc", "arena/level.dat", "arena/region/r.0.0.mca"] {
+            write(&root, file, "algo");
+        }
+        let mut held = Vec::from(["arena/region/r.0.0.mca", "world/region/c.1.1.mcc"].map(hold));
+        for file in ["arena/region/r.0.0.mca", "world/region/c.1.1.mcc"] {
+            let error = format!("{:#}", copy(&root, &dest, &[]).unwrap_err());
+            assert!(error.contains(&format!("{file}, que es parte del mundo")), "{error}");
+            held.remove(0);
+        }
         assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1, "no deja una copia a medias");
-        drop((others, held));
+        drop(others);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    fn link(at: &Path, to: &Path) {
+        let mut link = std::process::Command::new("cmd");
+        assert!(link.args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap().status.success());
+    }
+
+    /// Con el disco desconectado, su carpeta sigue ahí y no lleva a ninguna parte.
+    #[cfg(windows)]
+    fn unplug(at: &Path) {
+        let _ = std::fs::remove_dir(at);
+        let nowhere = at.with_extension("ninguna");
+        std::fs::create_dir_all(&nowhere).unwrap();
+        link(at, &nowhere);
+        std::fs::remove_dir(&nowhere).unwrap();
+    }
+
+    /// Un enlace roto no siempre se deja borrar.
+    #[cfg(windows)]
+    fn unlink(at: &Path) {
+        std::fs::create_dir_all(at.with_extension("ninguna")).unwrap();
+        std::fs::remove_dir(at).unwrap();
+        std::fs::remove_dir(at.with_extension("ninguna")).unwrap();
+    }
+
+    /// Una copia sin el mundo parecería buena hasta el día que hiciera falta.
+    #[cfg(windows)]
+    #[test]
+    fn sin_el_disco_del_mundo_no_hay_copia() {
+        let dir = temp("sin-disco");
+        let (root, dest, far) = (dir.join("servidor"), dir.join("copias"), dir.join("otro-disco"));
+        for file in ["level.dat", "region/r.0.0.mca", "region/r.1.0.mca"] {
+            write(&far, file, "trozo");
+        }
+        write(&root, "a.txt", "algo");
+        link(&root.join("world"), &far);
+        let vital = ["**/*.mca", "**/*.dat"].map(String::from);
+        let plan = Plan { world: "world", exclude: &[], vital: &vital };
+        let first = Cell::new(true);
+        let halfway = |_: u64, _: u64| {
+            if first.replace(false) {
+                unplug(&root.join("world"));
+            }
+            Ok(())
+        };
+        let error = format!("{:#}", create(&root, &dest, &plan, now(), Reason::Manual, "26.3", &halfway).unwrap_err());
+        assert!(error.contains("world/level.dat, que es parte del mundo"), "{error}");
+        let error = copy(&root, &dest, &[]).unwrap_err().to_string();
+        assert!(error.contains("No se puede entrar en «world»"), "{error}");
+        assert!(print(&root, &[], "world").is_err() && list(&dest).is_empty());
+
+        // De lo que no es del mundo basta con saberlo.
+        unlink(&root.join("world"));
+        link(&root.join("world"), &far);
+        unplug(&root.join("mapas"));
+        assert_eq!(copy(&root, &dest, &[]).unwrap().missed, ["mapas"]);
+        unlink(&root.join("mapas"));
+        std::fs::remove_dir(root.join("world")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Una carpeta que Windows no deja ni abrir.
+    #[cfg(windows)]
+    #[test]
+    fn lo_que_no_se_deja_abrir_queda_aparte_entero() {
+        let dir = temp("cerrada");
+        let (root, dest) = (dir.join("servidor"), dir.join("copias"));
+        write(&root, "world/level.dat", "ayer");
+        write(&root, "plugins/cerrada/datos.txt", "de alguien");
+        let rights = |at: &Path, args: &[&str]| {
+            assert!(std::process::Command::new("icacls").arg(at).args(args).output().unwrap().status.success());
+        };
+        rights(&root.join("plugins/cerrada"), &["/deny", "*S-1-1-0:(RD)"]);
+        if std::fs::read_dir(root.join("plugins/cerrada")).is_ok() {
+            // Un administrador la abre igual desde Git Bash, que le pone el permiso de
+            // hacer copias de seguridad.
+            rights(&root.join("plugins/cerrada"), &["/remove:d", "*S-1-1-0"]);
+            return std::fs::remove_dir_all(&dir).unwrap();
+        }
+        assert_eq!(copy(&root, &dest, &[]).unwrap().missed, ["plugins/cerrada"]);
+        write(&root, "world/level.dat", "hoy");
+        let aside = restore(&dest.join(&list(&dest)[0].file), &root, &[], true, &|| Ok(())).unwrap().aside.unwrap();
+        rights(&aside.join("plugins/cerrada"), &["/remove:d", "*S-1-1-0"]);
+        assert_eq!(read(&aside, "plugins/cerrada/datos.txt").as_deref(), Some("de alguien"));
+        assert_eq!(
+            (read(&aside, "world/level.dat").as_deref(), read(&root, "world/level.dat").as_deref()),
+            (Some("hoy"), Some("ayer"))
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -703,8 +937,7 @@ mod tests {
         write(&far, "level.dat", "ayer");
         write(&far, "region/r.0.0.mca", "trozo");
         write(&root, "server.properties", "level-name=world");
-        let mut link = std::process::Command::new("cmd");
-        assert!(link.args(["/c", "mklink", "/J"]).arg(root.join("world")).arg(&far).output().unwrap().status.success());
+        link(&root.join("world"), &far);
         copy(&root, &dest, &[]).unwrap();
         write(&far, "level.dat", "hoy");
         back(&dest, &root, &[]).unwrap();
@@ -784,9 +1017,25 @@ mod tests {
         let mut all: Vec<Backup> = (0..6).map(|m| make(m, Reason::Automatic)).collect();
         all.extend((10..14).map(|m| make(m, Reason::Manual)));
         all.sort_by_key(|b| std::cmp::Reverse(b.at));
-        let gone: Vec<&str> = surplus(&all, 4).iter().map(|b| b.file.as_str()).collect();
+        let gone: Vec<&str> = surplus(&all, 4, now()).iter().map(|b| b.file.as_str()).collect();
         assert_eq!(gone, ["1", "0"]);
-        assert_eq!(surplus(&all, 0).len(), 5, "siempre queda al menos una");
+        assert_eq!(surplus(&all, 0, now()).len(), 5, "siempre queda al menos una");
+    }
+
+    #[test]
+    fn un_reloj_adelantado_no_echa_a_las_buenas() {
+        let make = |days: i64, version: &str| {
+            let at = now() - TimeDelta::days(days);
+            Backup { file: format!("{days}"), at, reason: Reason::Automatic, version: version.into(), size: 1 }
+        };
+        // La lista llega con la del año que viene delante.
+        let all: Vec<Backup> = [-365, 0, 1, 2, 3].map(|days| make(days, "1.21.11")).into();
+        let gone: Vec<&str> = surplus(&all, 3, now()).iter().map(|b| b.file.as_str()).collect();
+        assert_eq!(gone, ["3", "-365"]);
+        // La última de cada versión es la única forma de volver a ella.
+        let all: Vec<Backup> = [(0, "26.3"), (1, "26.3"), (8, "1.21.11"), (9, "1.21.11")].map(|(d, v)| make(d, v)).into();
+        let gone: Vec<&str> = surplus(&all, 1, now()).iter().map(|b| b.file.as_str()).collect();
+        assert_eq!(gone, ["1", "9"]);
     }
 
     #[test]
@@ -797,7 +1046,7 @@ mod tests {
         };
         let all: Vec<Backup> =
             [(0, 5), (0, 4), (0, 3), (0, 2), (0, 1), (3, 2), (3, 1), (9, 1)].map(|(days, minute)| make(days, minute)).into();
-        let gone: Vec<&str> = surplus(&all, 1).iter().map(|b| b.file.as_str()).collect();
+        let gone: Vec<&str> = surplus(&all, 1, now()).iter().map(|b| b.file.as_str()).collect();
         assert_eq!(gone, ["0-2", "3-2", "9-1"]);
     }
 

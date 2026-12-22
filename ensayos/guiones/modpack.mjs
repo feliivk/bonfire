@@ -100,9 +100,10 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   await p.wait(300);
   await p.shot('55-curseforge');
   await p.type('css:#buscar', 'cursed walking');
+  await p.choose('[aria-label=Ordenar]', 'descargas');
   await p.key('Enter', 'Enter', 13);
   await p.wait(200);
-  ok(/^https:\/\/www\.curseforge\.com\/minecraft\/search\?.*search=cursed(%20|\+)walking/.test(navegador(p)), 'abre la búsqueda: ' + navegador(p));
+  ok(/^https:\/\/www\.curseforge\.com\/minecraft\/search\?.*sortBy=total\+downloads.*search=cursed(%20|\+)walking/.test(navegador(p)), 'abre la búsqueda: ' + navegador(p));
 
   // Lo que llega a Descargas aparece solo; el de jugar dice qué falta.
   bajar(p, 'modpack.zip');

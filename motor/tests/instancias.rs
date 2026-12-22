@@ -7,7 +7,7 @@ use comun::origen::{self, FORGE, Origin, addon, pc, put};
 use comun::*;
 use motor::art::{self, Flame, Icon};
 use motor::profile::{Input, Value};
-use motor::providers::{Project, Provider};
+use motor::providers::{Project, Provider, Query, Sort};
 use motor::text::Block;
 use motor::*;
 use std::collections::BTreeMap;
@@ -187,7 +187,7 @@ async fn monta_un_modpack_de_modrinth_y_el_que_llega_a_descargas() {
     let engine = open_at(&home.0, &origin, places).await.unwrap();
 
     // En Modrinth cada mod se baja de su página, y los de quien juega sobran.
-    let project = engine.search_packs("minecraft", Provider::Modrinth, "aventura", 0).await.unwrap().remove(0);
+    let project = engine.search_packs("minecraft", Provider::Modrinth, Query::of("aventura")).await.unwrap().remove(0);
     let upload = engine.pack_uploads(&project).await.unwrap().remove(0);
     let id = installed(&engine, new("Paseo", NewWay::Pack { project, upload })).await;
     let now = view(&engine, &id);
@@ -205,7 +205,7 @@ async fn monta_un_modpack_de_modrinth_y_el_que_llega_a_descargas() {
     assert!(left.is_empty(), "no quedan descargas: {left:?}");
 
     // Lo de CurseForge lo baja el usuario con su navegador, y aquí se reconoce.
-    let outside = engine.search_packs("minecraft", Provider::CurseForge, "", 0).await.unwrap_err();
+    let outside = engine.search_packs("minecraft", Provider::CurseForge, Query::of("")).await.unwrap_err();
     assert!(outside.to_string().contains("su página"), "{outside}");
     assert_eq!(engine.arrivals("minecraft").await, Arrivals::default());
     put(&down.0, "fotos.zip", origen::packed(&[("playa.jpg", b"una foto")]));
@@ -461,20 +461,32 @@ async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
     assert_eq!(engine.sites(&forge), [Provider::Modrinth]);
 
     let short = |all: &[Project]| all.iter().map(|p| (p.title.clone(), p.provider)).collect::<Vec<_>>();
-    let all = engine.search_addons(&paper, &engine.sites(&paper), "", 0).await.unwrap();
+    let all = engine.search_addons(&paper, &engine.sites(&paper), Query::of("")).await.unwrap();
     assert!(all.failed.is_empty());
     assert_eq!(all.found.iter().filter(|p| p.title == "Chunky").count(), 1, "el que está en dos sitios sale una vez");
     assert!(short(&all.found).contains(&("EssentialsX".into(), Provider::Hangar)));
-    let only = engine.search_addons(&paper, &[Provider::Hangar], "essentials", 0).await.unwrap().found;
+
+    // Cada orden se pide con el nombre que le da cada sitio.
+    let sites = engine.sites(&paper);
+    let by = async |sort| engine.search_addons(&paper, &sites, Query { sort, ..Query::of("") }).await.unwrap();
+    for sort in [Sort::Popularity, Sort::Downloads, Sort::Updated, Sort::Newest] {
+        let other = by(sort).await;
+        assert!(other.failed.is_empty() && other.found.len() == all.found.len(), "{sort:?}: {:?}", other.failed);
+    }
+    let most = by(Sort::Downloads).await.found;
+    assert!(most.is_sorted_by_key(|p| std::cmp::Reverse(p.downloads)), "mezclados siguen en orden");
+    assert_eq!(by(Sort::Newest).await.found[0].title, "Biblioteca común");
+
+    let only = engine.search_addons(&paper, &[Provider::Hangar], Query::of("essentials")).await.unwrap().found;
     assert_eq!(engine.detail(&only[0]).await.unwrap().body[0], Block::Title("EssentialsX".into()));
     engine.add_addon(&paper, &only[0], None).await.unwrap();
-    let voice = engine.search_addons(&paper, &[Provider::Modrinth], "voice", 0).await.unwrap().found.remove(0);
+    let voice = engine.search_addons(&paper, &[Provider::Modrinth], Query::of("voice")).await.unwrap().found.remove(0);
     let detail = engine.detail(&voice).await.unwrap();
     assert!(detail.body.contains(&Block::Title("Qué trae".into())), "{:?}", detail.body);
     assert!(detail.body.contains(&Block::Item("Voz por cercanía".into())), "{:?}", detail.body);
     assert_eq!(detail.links, [("Código", "https://github.com/alguien/voicechat".to_string())]);
 
-    let create = engine.search_addons(&forge, &[Provider::Modrinth], "create", 0).await.unwrap().found.remove(0);
+    let create = engine.search_addons(&forge, &[Provider::Modrinth], Query::of("create")).await.unwrap().found.remove(0);
     let uploads = engine.uploads(&forge, &create).await.unwrap();
     assert_eq!(uploads.len(), 2);
     engine.add_addon(&forge, &create, Some(&uploads[1])).await.unwrap();
@@ -488,9 +500,9 @@ async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
     assert_eq!((file(), engine.unnamed(&forge)), (vec!["create-1.0.jar".to_string()], 0));
 
     // CurseForge se abre en el navegador, con el Minecraft del servidor puesto.
-    let page = engine.curseforge(&forge, "just enough").unwrap();
+    let page = engine.curseforge(&forge, "just enough", Sort::Relevance).unwrap();
     assert!(page.starts_with("https://www.curseforge.com/minecraft/search?") && page.contains("&version=26.3&"), "{page}");
-    assert!(engine.curseforge(&paper, "").unwrap().contains("class=bukkit-plugins"));
+    assert!(engine.curseforge(&paper, "", Sort::Relevance).unwrap().contains("class=bukkit-plugins"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

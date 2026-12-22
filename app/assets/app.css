@@ -703,6 +703,7 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .search .input { padding-left: calc(var(--space-sm) + 1.25rem + var(--space-xs)); }
 .search .input::-webkit-search-cancel-button { appearance: none; }
 .toolbar { display: grid; grid-template-columns: minmax(14rem, 1fr) auto; align-items: center; gap: var(--space-xs) var(--space-md); }
+.toolbar .select { width: auto; max-width: 100%; justify-self: start; }
 
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
 .chip {

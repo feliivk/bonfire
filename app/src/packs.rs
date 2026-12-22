@@ -4,11 +4,11 @@
 
 use crate::create::{Basics, Draft, Extras, Summary};
 use crate::import::{Downloads, Here, Instances};
-use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, use_finding};
+use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, SortBy, use_finding};
 use crate::ui::{Icon, Wait, attempt, browse, icon};
 use crate::{engine, words};
 use dioxus::prelude::*;
-use motor::providers::{PAGE, Project, Provider, Upload, best, curseforge_packs};
+use motor::providers::{PAGE, Project, Provider, Query, Sort, Upload, best, curseforge_packs};
 use motor::version::Version;
 use motor::{Found, NewWay, Results};
 
@@ -19,6 +19,8 @@ const SITES: [Provider; 2] = [Provider::CurseForge, Provider::Modrinth];
 pub fn Pack(draft: Draft, here: Here, onpick: EventHandler<Found>) -> Element {
     let mut site = use_signal(|| SITES[0]);
     let mut chosen = use_signal(|| None::<Project>);
+    // Aquí para que sigan puestos al volver de uno o al cambiar de sitio.
+    let (text, sort) = (use_signal(String::new), use_signal(Sort::default));
     if let Some(project) = chosen() {
         return rsx! { Chosen { draft, project, onback: move |_| chosen.set(None) } };
     }
@@ -29,13 +31,15 @@ pub fn Pack(draft: Draft, here: Here, onpick: EventHandler<Found>) -> Element {
                 Published {
                     draft,
                     site: site(),
+                    text,
+                    sort,
                     onpick: move |project: Project| {
                         draft.suggest(&project.title);
                         chosen.set(Some(project));
                     },
                 }
             } else {
-                Outside {}
+                Outside { text, sort }
                 Downloads { draft, onpick }
                 Instances { draft, here, onpick }
             }
@@ -45,14 +49,19 @@ pub fn Pack(draft: Draft, here: Here, onpick: EventHandler<Found>) -> Element {
 
 /// Buscar en un sitio que contesta a los programas.
 #[component]
-fn Published(draft: Draft, site: ReadSignal<Provider>, onpick: EventHandler<Project>) -> Element {
+fn Published(
+    draft: Draft,
+    site: ReadSignal<Provider>,
+    text: Signal<String>,
+    sort: Signal<Sort>,
+    onpick: EventHandler<Project>,
+) -> Element {
     let game = draft.game;
-    let text = use_signal(String::new);
     let finding = use_finding(
-        move || (site(), text().trim().to_string()),
-        move |(site, text), page| -> Answer {
+        move || (site(), text().trim().to_string(), sort()),
+        move |(site, text, sort), page| -> Answer {
             Box::pin(async move {
-                match engine().search_packs(&game.id, site, &text, page).await {
+                match engine().search_packs(&game.id, site, Query { text: &text, sort, page }).await {
                     Ok(found) => Results { more: found.len() >= PAGE, found, failed: vec![] },
                     Err(e) => Results { failed: vec![(site, format!("{e:#}"))], ..Results::default() },
                 }
@@ -60,7 +69,10 @@ fn Published(draft: Draft, site: ReadSignal<Provider>, onpick: EventHandler<Proj
         },
     );
     rsx! {
-        SearchField { id: "buscar", label: "Buscar un modpack", placeholder: "Nombre del modpack", value: text }
+        div { class: "toolbar",
+            SearchField { id: "buscar", label: "Buscar un modpack", placeholder: "Nombre del modpack", value: text }
+            SortBy { value: sort }
+        }
         Hits {
             finding,
             nothing: "Ningún modpack se llama así. Prueba con otra palabra o en el otro sitio.",
@@ -72,17 +84,19 @@ fn Published(draft: Draft, site: ReadSignal<Provider>, onpick: EventHandler<Proj
 
 /// Buscar en CurseForge con el navegador.
 #[component]
-fn Outside() -> Element {
-    let text = use_signal(String::new);
+fn Outside(text: Signal<String>, sort: Signal<Sort>) -> Element {
     rsx! {
         form {
             class: "toolbar",
             onsubmit: move |e| {
                 e.prevent_default();
-                browse(&curseforge_packs(&text.peek()));
+                browse(&curseforge_packs(&text.peek(), *sort.peek()));
             },
             SearchField { id: "buscar", label: "Buscar un modpack", placeholder: "Nombre del modpack", value: text }
-            button { r#type: "submit", class: "btn btn-main", "Buscar en CurseForge" Icon { svg: icon::LINK } }
+            div { class: "row",
+                SortBy { value: sort }
+                button { r#type: "submit", class: "btn btn-main", "Buscar en CurseForge" Icon { svg: icon::LINK } }
+            }
         }
         p { class: "muted",
             "Se abre en tu navegador. En la página del modpack entra en Files, baja hasta Additional Files y descarga su «Server Pack»: aparecerá aquí."

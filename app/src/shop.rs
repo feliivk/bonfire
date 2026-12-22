@@ -5,7 +5,7 @@ use crate::{engine, words};
 use dioxus::core::Task;
 use dioxus::prelude::*;
 use motor::Results;
-use motor::providers::{Project, Provider};
+use motor::providers::{Project, Provider, Sort};
 use motor::text::Block;
 use std::pin::Pin;
 use std::time::Duration;
@@ -86,6 +86,33 @@ pub fn Sites(
             options,
             value: value.map_or("", Provider::name),
             onchange: move |name: String| onchange.call(Provider::ALL.into_iter().find(|p| p.name() == name)),
+        }
+    }
+}
+
+const SORTS: [(Sort, &str, &str); 5] = [
+    (Sort::Relevance, "relevancia", "Por relevancia"),
+    (Sort::Popularity, "popularidad", "Por popularidad"),
+    (Sort::Downloads, "descargas", "Por descargas"),
+    (Sort::Updated, "actualizados", "Recién actualizados"),
+    (Sort::Newest, "publicados", "Recién publicados"),
+];
+
+/// En qué orden salen.
+#[component]
+pub fn SortBy(value: Signal<Sort>) -> Element {
+    rsx! {
+        select {
+            class: "select",
+            aria_label: "Ordenar",
+            onchange: move |e| {
+                if let Some(new) = SORTS.iter().find(|s| s.1 == e.value()) {
+                    value.set(new.0);
+                }
+            },
+            for (sort, id, label) in SORTS {
+                option { key: "{id}", value: "{id}", selected: sort == value(), "{label}" }
+            }
         }
     }
 }

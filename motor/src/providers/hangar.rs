@@ -1,6 +1,6 @@
 //! Hangar: los plugins de PaperMC, sin clave.
 
-use super::{Detail, PAGE, Project, Provider, Shop, Upload, local};
+use super::{Detail, PAGE, Project, Provider, Query, Shop, Sort, Upload, local};
 use crate::http::{Download, Hash, encode};
 use crate::text;
 use anyhow::Result;
@@ -100,9 +100,17 @@ impl From<Entry> for Project {
 }
 
 impl Shop<'_> {
-    pub(super) async fn hangar_search(&self, platform: &str, version: &str, text: &str, page: usize) -> Result<Vec<Project>> {
+    pub(super) async fn hangar_search(&self, platform: &str, version: &str, query: Query<'_>) -> Result<Vec<Project>> {
+        let Query { text, sort, page } = query;
+        let sort = match sort {
+            // No sabe ordenar por parecido.
+            Sort::Relevance | Sort::Downloads => "downloads",
+            Sort::Popularity => "stars",
+            Sort::Updated => "updated",
+            Sort::Newest => "newest",
+        };
         let url = format!(
-            "{}/api/v1/projects?platform={}&version={}&limit={PAGE}&offset={}&sort=-downloads&query={}",
+            "{}/api/v1/projects?platform={}&version={}&limit={PAGE}&offset={}&sort=-{sort}&query={}",
             self.at.hangar,
             encode(platform),
             encode(version),

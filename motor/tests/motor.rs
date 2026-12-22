@@ -8,7 +8,7 @@ use comun::*;
 use motor::art::Flame;
 use motor::backup::Reason;
 use motor::profile::Value;
-use motor::providers::Provider;
+use motor::providers::{Provider, Query};
 use motor::schedule::Schedule;
 use motor::*;
 use std::sync::atomic::Ordering;
@@ -429,7 +429,7 @@ async fn plugins_con_sus_dependencias_y_cambio_de_version() {
     let engine = open(&home.0, &origin).await.unwrap();
     let id = installed(&engine, basic("Mods")).await;
 
-    let search = async |text: &str| engine.search_addons(&id, &[Provider::Modrinth], text, 0).await.unwrap().found;
+    let search = async |text: &str| engine.search_addons(&id, &[Provider::Modrinth], Query::of(text)).await.unwrap().found;
     let hits = search("").await;
     assert_eq!(hits.len(), 4);
     let voice = hits.iter().find(|h| h.slug == "voicechat").unwrap();

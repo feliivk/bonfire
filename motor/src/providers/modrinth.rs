@@ -1,6 +1,6 @@
 //! Modrinth: mods, plugins y modpacks, sin clave.
 
-use super::{Detail, PAGE, Project, Provider, Shop, Upload, local};
+use super::{Detail, PAGE, Project, Provider, Query, Shop, Sort, Upload, local};
 use crate::addons::safe_name;
 use crate::http::{Download, Hash, encode};
 use crate::text;
@@ -185,8 +185,7 @@ impl Shop<'_> {
         kind: &str,
         loaders: &[String],
         version: Option<&str>,
-        text: &str,
-        page: usize,
+        Query { text, sort, page }: Query<'_>,
     ) -> Result<Vec<Project>> {
         #[derive(Deserialize)]
         struct Answer {
@@ -197,11 +196,17 @@ impl Shop<'_> {
         facets.extend(version.map(|v| vec![format!("versions:{v}")]));
         facets.push(["required", "optional", "unknown"].map(|s| format!("server_side:{s}")).into());
         facets.retain(|f| !f.is_empty());
+        let index = match sort {
+            Sort::Relevance if !text.trim().is_empty() => "relevance",
+            Sort::Relevance | Sort::Downloads => "downloads",
+            Sort::Popularity => "follows",
+            Sort::Updated => "updated",
+            Sort::Newest => "newest",
+        };
         let url = format!(
-            "{}/v2/search?limit={PAGE}&offset={}&index={}&query={}&facets={}",
+            "{}/v2/search?limit={PAGE}&offset={}&index={index}&query={}&facets={}",
             self.at.modrinth,
             page * PAGE,
-            if text.trim().is_empty() { "downloads" } else { "relevance" },
             encode(text.trim()),
             encode(&serde_json::to_string(&facets)?)
         );

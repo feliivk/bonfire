@@ -8,12 +8,13 @@ use crate::jar;
 use crate::launchers;
 use crate::packs;
 use crate::profile::{Addons, Kind, Source};
-use crate::providers::{self, Detail, Project, Provider, Shop, Upload};
+use crate::providers::{self, Detail, Project, Provider, Query, Shop, Sort, Upload};
 use crate::server::{Record, Server};
 use crate::version::Version;
 use anyhow::{Context, Result, ensure};
 use sha1::Sha1;
 use sha2::{Digest, Sha512};
+use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -56,9 +57,9 @@ impl Engine {
 
     /// La página de CurseForge con lo que sirve para este servidor, para abrirla
     /// en el navegador.
-    pub fn curseforge(&self, id: &str, text: &str) -> Option<String> {
+    pub fn curseforge(&self, id: &str, text: &str, sort: Sort) -> Option<String> {
         let server = self.server(id).ok()?;
-        providers::curseforge_addons(self.rules(&server).ok()?, &server.record().version, text)
+        providers::curseforge_addons(self.rules(&server).ok()?, &server.record().version, text, sort)
     }
 
     /// Dónde se puede buscar, sin salir de aquí, lo de este servidor.
@@ -67,12 +68,12 @@ impl Engine {
     }
 
     /// Busca en los sitios pedidos a la vez y mezcla lo que contesten.
-    pub async fn search_addons(&self, id: &str, sites: &[Provider], text: &str, page: usize) -> Result<Results> {
+    pub async fn search_addons(&self, id: &str, sites: &[Provider], query: Query<'_>) -> Result<Results> {
         let server = self.server(id)?;
         let (rules, version, shop) = (self.rules(&server)?, server.record().version.clone(), self.shop());
         let mut out = Results::default();
         let mut lists = vec![];
-        for (site, answer) in all(sites, |site| shop.search(site, rules, &version, text, page)).await {
+        for (site, answer) in all(sites, |site| shop.search(site, rules, &version, query)).await {
             match answer {
                 Ok(list) => {
                     out.more |= list.len() == providers::PAGE;
@@ -83,13 +84,13 @@ impl Engine {
             }
         }
         ensure!(!lists.is_empty() || out.failed.is_empty(), "{}", out.failed[0].1);
-        out.found = merge(lists);
+        out.found = merge(lists, query.sort);
         Ok(out)
     }
 
     /// Modpacks que bonfire sabe montar.
-    pub async fn search_packs(&self, game: &str, site: Provider, text: &str, page: usize) -> Result<Vec<Project>> {
-        self.shop().search_packs(site, &packs::loaders(self.game(game)?), text, page).await
+    pub async fn search_packs(&self, game: &str, site: Provider, query: Query<'_>) -> Result<Vec<Project>> {
+        self.shop().search_packs(site, &packs::loaders(self.game(game)?), query).await
     }
 
     pub async fn pack_uploads(&self, project: &Project) -> Result<Vec<Upload>> {
@@ -381,8 +382,9 @@ async fn all<T, F: Future<Output = Result<T>>>(sites: &[Provider], ask: impl Fn(
     out
 }
 
-/// Uno de cada sitio por turnos, sin repetir los que están en varios.
-fn merge(lists: Vec<Vec<Project>>) -> Vec<Project> {
+/// Uno de cada sitio por turnos, sin repetir los que están en varios. Lo que se
+/// puede comparar entre sitios, que son las cifras y las fechas, va en su orden.
+fn merge(lists: Vec<Vec<Project>>, sort: Sort) -> Vec<Project> {
     let mut out: Vec<Project> = vec![];
     let longest = lists.iter().map(Vec::len).max().unwrap_or_default();
     for at in 0..longest {
@@ -392,6 +394,11 @@ fn merge(lists: Vec<Vec<Project>>) -> Vec<Project> {
                 out.push(project.clone());
             }
         }
+    }
+    match sort {
+        Sort::Downloads => out.sort_by_key(|p| Reverse(p.downloads)),
+        Sort::Updated => out.sort_by_key(|p| Reverse(p.updated)),
+        _ => {}
     }
     out
 }

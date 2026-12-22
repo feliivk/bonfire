@@ -14,6 +14,13 @@ await run({}, async (p, ok) => {
   await p.until(`document.querySelectorAll('.hit').length > 0`, 'resultados');
   await p.wait(400);
   await p.shot('60-buscar-mods', { full: true });
+  // El orden se le pide al sitio: el inventado da lo recién publicado al revés.
+  const hits = `[...document.querySelectorAll('button.hit strong')].map(e => e.innerText).join()`;
+  const usual = await p.js(hits);
+  await p.choose('[aria-label=Ordenar]', 'publicados');
+  await p.until(`${hits} === '${usual.split(',').reverse().join()}'`, 'lo nuevo primero');
+  await p.choose('[aria-label=Ordenar]', 'relevancia');
+  await p.until(`${hits} === '${usual}'`, 'como estaba');
 
   // La ficha: qué es, qué versión, y añadirlo.
   await p.click('css:.hit');

@@ -59,14 +59,41 @@ impl Provider {
     }
 }
 
+/// En qué orden salen los resultados.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Sort {
+    /// Lo que más se parece a lo escrito. Sin nada escrito, lo más descargado.
+    #[default]
+    Relevance,
+    Popularity,
+    Downloads,
+    Updated,
+    Newest,
+}
+
+/// Lo que se busca, en qué orden y qué página de los resultados.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Query<'a> {
+    pub text: &'a str,
+    pub sort: Sort,
+    pub page: usize,
+}
+
+impl Query<'_> {
+    /// La primera página de lo que más se parece.
+    pub fn of(text: &str) -> Query<'_> {
+        Query { text, ..Query::default() }
+    }
+}
+
 /// La página de CurseForge donde buscar modpacks.
-pub fn curseforge_packs(text: &str) -> String {
-    curseforge::search(&CurseForge { class: curseforge::PACKS.into(), loader: None }, None, text)
+pub fn curseforge_packs(text: &str, sort: Sort) -> String {
+    curseforge::search(&CurseForge { class: curseforge::PACKS.into(), loader: None }, None, text, sort)
 }
 
 /// La página de CurseForge con lo que sirve para un servidor, si publican algo.
-pub fn curseforge_addons(rules: &Addons, version: &str, text: &str) -> Option<String> {
-    rules.curseforge.as_ref().map(|place| curseforge::search(place, Some(version), text))
+pub fn curseforge_addons(rules: &Addons, version: &str, text: &str, sort: Sort) -> Option<String> {
+    rules.curseforge.as_ref().map(|place| curseforge::search(place, Some(version), text, sort))
 }
 
 /// Un mod, un plugin o un modpack, tal como lo presenta su página.
@@ -142,21 +169,21 @@ impl Shop<'_> {
         Provider::ALL.into_iter().filter(has).collect()
     }
 
-    /// Mods o plugins para ese Minecraft. Sin texto salen los más usados.
-    pub async fn search(&self, site: Provider, rules: &Addons, version: &str, text: &str, page: usize) -> Result<Vec<Project>> {
+    /// Mods o plugins para ese Minecraft.
+    pub async fn search(&self, site: Provider, rules: &Addons, version: &str, query: Query<'_>) -> Result<Vec<Project>> {
         match site {
-            Provider::Modrinth => self.modrinth_search(&rules.project_type, &rules.loaders, Some(version), text, page).await,
+            Provider::Modrinth => self.modrinth_search(&rules.project_type, &rules.loaders, Some(version), query).await,
             Provider::CurseForge => bail!(OUTSIDE),
             Provider::Hangar => {
                 let Some(platform) = &rules.hangar else { return Ok(vec![]) };
-                self.hangar_search(platform, version, text, page).await
+                self.hangar_search(platform, version, query).await
             }
         }
     }
 
-    pub async fn search_packs(&self, site: Provider, loaders: &[String], text: &str, page: usize) -> Result<Vec<Project>> {
+    pub async fn search_packs(&self, site: Provider, loaders: &[String], query: Query<'_>) -> Result<Vec<Project>> {
         match site {
-            Provider::Modrinth => self.modrinth_search("modpack", loaders, None, text, page).await,
+            Provider::Modrinth => self.modrinth_search("modpack", loaders, None, query).await,
             Provider::CurseForge => bail!(OUTSIDE),
             Provider::Hangar => Ok(vec![]),
         }

@@ -4,13 +4,13 @@
 use crate::import::EVERY;
 use crate::kit::{KitButton, Whose};
 use crate::renew::{Follow, Next, Undo, Versions};
-use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, use_finding};
+use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, SortBy, use_finding};
 use crate::ui::{Dialog, Icon, Notice, Pic, Segments, Wait, attempt, browse, check, go, icon, say};
 use crate::{engine, pick, pics, words};
 use dioxus::prelude::*;
 use motor::addons::Addon;
 use motor::profile::Addons as Rules;
-use motor::providers::{Project, Provider, Upload, best};
+use motor::providers::{Project, Provider, Query, Sort, Upload, best};
 use motor::{Arrival, Arrived, Phase, Results, ServerView};
 use std::cmp::Reverse;
 use std::path::PathBuf;
@@ -542,14 +542,15 @@ fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
     let id = use_hook(|| Signal::new(view.id.clone()));
     let sites = use_hook(|| engine().sites(&id.peek()));
     let mut one = use_signal(|| None::<Provider>);
+    let sort = use_signal(Sort::default);
     let mut open = use_signal(|| None::<Project>);
     let all = use_hook(|| Signal::new(sites.clone()));
     let finding = use_finding(
-        move || (one(), text().trim().to_string()),
-        move |(site, text), page| -> Answer {
+        move || (one(), text().trim().to_string(), sort()),
+        move |(site, text, sort), page| -> Answer {
             Box::pin(async move {
                 let sites: Vec<Provider> = site.map_or_else(|| all.peek().clone(), |site| vec![site]);
-                match engine().search_addons(&id(), &sites, &text, page).await {
+                match engine().search_addons(&id(), &sites, Query { text: &text, sort, page }).await {
                     Ok(results) => results,
                     Err(e) => Results {
                         failed: vec![(sites.first().copied().unwrap_or_default(), format!("{e:#}"))],
@@ -562,7 +563,7 @@ fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
     let record = &view.record;
     let ready = !matches!(view.phase, Phase::Installing | Phase::NotInstalled(_));
     // CurseForge no contesta a los programas: se busca en su página.
-    let outside = engine().curseforge(&id.peek(), &text.read());
+    let outside = engine().curseforge(&id.peek(), &text.read(), sort());
     let installed = view.record.clone();
     let shown = open();
     rsx! {
@@ -573,6 +574,7 @@ fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
                     if sites.len() > 1 {
                         Sites { sites: sites.clone(), all: true, value: one(), onchange: move |site| one.set(site) }
                     }
+                    SortBy { value: sort }
                     if let Some(page) = outside {
                         button { r#type: "button", class: "btn", title: "Se abre en tu navegador. Lo que descargues aparece aquí.", onclick: move |_| browse(&page),
                             "Buscar en CurseForge"

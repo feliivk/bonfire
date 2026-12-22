@@ -7,7 +7,7 @@ use motor::addons::Store;
 use motor::http::{Hash, Http};
 use motor::packs::loaders;
 use motor::profile::{Kind, Profile, Source};
-use motor::providers::{Provider, Shop, best};
+use motor::providers::{Provider, Query, Shop, Sort, best};
 use motor::sources::{Endpoints, Sources};
 use motor::version::Version;
 
@@ -69,8 +69,8 @@ async fn plugins_y_mods() {
         let Some(rules) = &kind.addons else { continue };
         let version = if kind.source == Source::Forge { "1.20.1" } else { "1.21.1" };
         for site in Shop::sites(rules) {
-            let top = shop.search(site, rules, version, "", 0).await.unwrap();
-            let next = shop.search(site, rules, version, "", 1).await.unwrap();
+            let top = shop.search(site, rules, version, Query::of("")).await.unwrap();
+            let next = shop.search(site, rules, version, Query { page: 1, ..Query::of("") }).await.unwrap();
             assert!(!top.iter().any(|p| next.iter().any(|n| n.id == p.id)), "la segunda página repite");
             let detail = shop.detail(&top[0]).await.unwrap();
             println!("{} en {}: {} ({} párrafos)", kind.name, site.name(), top[0].title, detail.body.len());
@@ -84,12 +84,31 @@ async fn plugins_y_mods() {
     }
 }
 
+/// Un nombre de orden que ya no conozcan dejaría la lista vacía.
+#[tokio::test]
+#[ignore = "usa internet"]
+async fn los_sitios_ordenan_como_se_les_pide() {
+    let (sources, game) = (sources(), minecraft());
+    let shop = Shop { http: &sources.http, at: &sources.at };
+    let rules = game.kind("paper").unwrap().addons.as_ref().unwrap();
+    for sort in [Sort::Relevance, Sort::Popularity, Sort::Downloads, Sort::Updated, Sort::Newest] {
+        for site in Shop::sites(rules) {
+            let found = shop.search(site, rules, "1.21.1", Query { sort, ..Query::of("") }).await.unwrap();
+            println!("{} por {sort:?}: {}", site.name(), found[0].title);
+            assert!(sort != Sort::Downloads || found.is_sorted_by_key(|p| std::cmp::Reverse(p.downloads)));
+            assert!(sort != Sort::Updated || found.is_sorted_by_key(|p| std::cmp::Reverse(p.updated)));
+        }
+        let packs = shop.search_packs(Provider::Modrinth, &loaders(&game), Query { sort, ..Query::of("") }).await.unwrap();
+        println!("Modpacks por {sort:?}: {}", packs[0].title);
+    }
+}
+
 #[tokio::test]
 #[ignore = "usa internet"]
 async fn modpacks_y_reconocer_un_archivo() {
     let (sources, game) = (sources(), minecraft());
     let shop = Shop { http: &sources.http, at: &sources.at };
-    let pack = shop.search_packs(Provider::Modrinth, &loaders(&game), "", 0).await.unwrap().remove(0);
+    let pack = shop.search_packs(Provider::Modrinth, &loaders(&game), Query::of("")).await.unwrap().remove(0);
     let uploads = shop.pack_uploads(Provider::Modrinth, &pack.id).await.unwrap();
     let upload = best(&uploads).unwrap();
     println!("{} {}: {:?} {:?}", pack.title, upload.name, upload.games, upload.loaders);

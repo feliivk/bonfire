@@ -129,6 +129,16 @@ fn asked<'a>(query: &'a str, name: &str) -> &'a str {
     query.split('&').find_map(|p| p.strip_prefix(name)?.strip_prefix('=')).unwrap_or("")
 }
 
+/// Como los de verdad, un orden que no conoce lo rechaza. Los que no son el suyo
+/// salen al revés, para que se note.
+fn sorted(mut all: Vec<Value>, usual: &[&str], reversed: &[&str], order: &str) -> Option<Vec<Value>> {
+    if reversed.contains(&order) {
+        all.reverse();
+        return Some(all);
+    }
+    usual.contains(&order).then_some(all)
+}
+
 impl Shelf {
     pub fn new(url: &str) -> Shelf {
         let mut known = HashMap::new();
@@ -255,7 +265,9 @@ impl Shelf {
             ["v2", "search"] => {
                 let wanted = |i: &&Item| i.on('m') && query.contains(&format!("project_type:{}\"", i.kind));
                 let found = ITEMS.iter().filter(|_| first("offset")).filter(wanted).filter(|i| says(i, asked(query, "query")));
-                json!({ "hits": found.enumerate().map(|(at, i)| self.modrinth(i, at)).collect::<Vec<_>>() })
+                let hits = found.enumerate().map(|(at, i)| self.modrinth(i, at)).collect();
+                let order = asked(query, "index");
+                json!({ "hits": sorted(hits, &["relevance", "downloads"], &["follows", "updated", "newest"], order)? })
             }
             ["v2", "project", id, "version"] => {
                 let item = modrinth(id)?;
@@ -297,7 +309,8 @@ impl Shelf {
             }
             ["api", "v1", "projects"] => {
                 let found = ITEMS.iter().filter(|_| first("offset")).filter(|i| i.on('h') && says(i, asked(query, "query")));
-                json!({ "result": found.map(|i| self.hangar(i)).collect::<Vec<_>>() })
+                let result = found.map(|i| self.hangar(i)).collect();
+                json!({ "result": sorted(result, &["-downloads"], &["-stars", "-updated", "-newest"], asked(query, "sort"))? })
             }
             ["api", "v1", "projects", id] => self.hangar(numbered(id, 'h')?),
             ["api", "v1", "projects", id, "versions"] => {

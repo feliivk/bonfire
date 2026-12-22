@@ -118,21 +118,22 @@ impl Engine {
         let read = |path: &Path| jar::read(path).ok().map(|info| Arrived::Addon(info.into(), None));
         let mut out = self.arrived(&["jar"], FRESH, read).await;
         let here = server.state().addons.clone();
-        let mut shown: Vec<Arc<JarInfo>> = vec![];
+        let mut seen: Vec<Arc<JarInfo>> = vec![];
         out.list.retain_mut(|one| {
             let Arrived::Addon(info, old) = &mut one.what else { return false };
             let name = one.path.file_name().unwrap_or_default().to_string_lossy();
             let same = here.iter().find(|a| a.info.same(info));
-            // Lo mismo bajado dos veces, o lo que ya está puesto.
-            let again = shown.iter().any(|s| s.same(info)) || here.iter().any(|a| a.file == name);
             let useful = !info.loaders.is_empty() && info.fits(&loaders);
-            if !useful || again || same.is_some_and(|a| a.info.version == info.version) {
+            // De cada uno cuenta lo último que se bajó, aunque ya esté puesto: si
+            // no, se ofrecería volver a uno más viejo.
+            if !useful || seen.iter().any(|s| s.same(info)) {
                 return false;
             }
+            seen.push(info.clone());
             *old = same.map(|a| a.file.clone());
-            shown.push(info.clone());
-            shown.len() <= SHOWN
+            !here.iter().any(|a| a.file == name) && same.is_none_or(|a| a.info.version != info.version)
         });
+        out.list.truncate(SHOWN);
         out
     }
 }

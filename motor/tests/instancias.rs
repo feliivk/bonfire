@@ -527,6 +527,7 @@ async fn reconoce_los_mods_que_llegan_a_descargas() {
     engine.add_addon_file(&id, &down.0.join("jei-2.0.jar")).await.unwrap();
     let files: Vec<String> = view(&engine, &id).addons.iter().map(|a| a.file.clone()).collect();
     assert_eq!(files, ["jei-2.0.jar"]);
+    assert!(seen().await.is_empty(), "no ofrece volver al más viejo");
 
     let wrong = engine.add_addon_file(&id, &fabric).await.unwrap_err().to_string();
     assert_eq!(wrong, "Mod Menu es para Fabric, y este servidor usa Forge.");

@@ -1,0 +1,49 @@
+<!-- El instalador de Windows. Lo monta .github/workflows/release.yml:
+
+       wix build instalador/bonfire.wxs -d Version=0.3.7 -d Program=dist\bonfire-0.3.7.exe -o bonfire-0.3.7.msi
+
+     Se instala solo para quien lo abre y en su carpeta, sin pedir permisos de
+     administrador: así bonfire se puede actualizar él mismo. No toca la carpeta de los
+     servidores, tampoco al desinstalar. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="bonfire" Manufacturer="feliivk" Version="$(Version)" Language="3082" Codepage="1252"
+           UpgradeCode="6f0d6a52-3b0c-4a5e-9f43-0d2c7c1b8e11" Scope="perUser" InstallerVersion="500">
+    <SummaryInformation Description="Servidores de juegos para jugar con amigos" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Ya tienes una versión más nueva de bonfire." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="bonfire.ico" SourceFile="app/assets/bonfire.ico" />
+    <Property Id="ARPPRODUCTICON" Value="bonfire.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/feliivk/bonfire" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- bonfire se actualiza solo. Si el programa que hay es más nuevo que el que apuntó el
+         instalador anterior, Windows no lo cambiaría pero sí lo borraría. Así pone siempre el suyo. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="Home" Name="bonfire" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Everything">
+      <!-- Windows quiere que lo que es de una sola persona se reconozca por su registro. -->
+      <Component Directory="Home" Guid="b2a1f0c4-7d56-4f0e-8a7b-5b7f0b7c2d21">
+        <File Id="Program" Source="$(Program)" Name="bonfire.exe" />
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="bonfire" WorkingDirectory="Home" Target="[#Program]" Icon="bonfire.ico" />
+        <RegistryValue Root="HKCU" Key="Software\bonfire" Name="instalado" Type="integer" Value="1" KeyPath="yes" />
+        <!-- Lo que deja una actualización si se corta: bonfire.exe.viejo y bonfire.exe.nuevo. -->
+        <RemoveFile Id="Leftovers" Name="bonfire.exe.*" On="uninstall" />
+        <RemoveFolder Id="RemoveHome" Directory="Home" On="uninstall" />
+        <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall" />
+      </Component>
+    </Feature>
+
+    <!-- Con doble clic no hay preguntas: se instala y se abre, también la segunda vez. En
+         silencio, solo se instala. -->
+    <CustomAction Id="Open" FileRef="Program" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="Open" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt; 2" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

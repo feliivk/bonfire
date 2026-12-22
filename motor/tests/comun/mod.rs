@@ -58,13 +58,18 @@ impl Drop for Folder {
 }
 
 pub async fn open(dir: &Path, origin: &Origin) -> anyhow::Result<Engine> {
+    open_at(dir, origin, Places::default()).await
+}
+
+/// Con las carpetas de alguien que ya juega.
+pub async fn open_at(dir: &Path, origin: &Origin, places: Places) -> anyhow::Result<Engine> {
     Engine::open(Config {
         dir: dir.to_path_buf(),
         endpoints: origin.endpoints(),
         network: Network::Local,
         helper: origen::fake_server(),
         system_java: false,
-        places: Some(vec![]),
+        places,
     })
     .await
 }

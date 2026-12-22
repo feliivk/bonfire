@@ -3,7 +3,7 @@
 
 mod comun;
 
-use comun::origen::{self, FORGE, KEY, Origin, addon, put};
+use comun::origen::{self, FORGE, Origin, addon, pc, put};
 use comun::*;
 use motor::art::{self, Flame, Icon};
 use motor::profile::{Input, Value};
@@ -82,15 +82,12 @@ async fn trae_un_servidor_hecho_a_mano_y_lo_enciende_igual() {
     // Los mods salen con su nombre de verdad aunque no los pusiera bonfire.
     let all = [("Create", true), ("Hecho en casa", true), ("Just Enough Items (JEI)", true), ("Sodium", false)];
     assert_eq!(names(&view(&engine, &id)), named(&all));
-    // Los de Modrinth ya se buscaron al traerlo. Con la clave aparece uno más,
-    // y el hecho en casa no está en ningún sitio: no se vuelve a preguntar.
-    assert_eq!(engine.unnamed(&id), 0);
-    engine.set_curseforge(Some(KEY)).await.unwrap();
-    assert_eq!((engine.unnamed(&id), engine.identify(&id).await.unwrap()), (2, 1));
-    assert_eq!(engine.unnamed(&id), 0);
+    // Los de Modrinth ya se buscaron al traerlo. Los otros dos no están allí, y
+    // no se vuelve a preguntar.
+    assert_eq!((engine.unnamed(&id), engine.identify(&id).await.unwrap()), (0, 0));
     let now = view(&engine, &id);
     let sites: Vec<Option<Provider>> = now.addons.iter().map(|a| a.record.as_ref().map(|r| r.provider)).collect();
-    assert_eq!(sites, [Some(Provider::Modrinth), None, Some(Provider::CurseForge), Some(Provider::Modrinth)]);
+    assert_eq!(sites, [Some(Provider::Modrinth), None, None, Some(Provider::Modrinth)]);
     assert!(now.addons[0].date().is_some());
     assert!(engine.addon_picture(&id, "create-1.0.jar").unwrap().starts_with(b"\x89PNG"));
 
@@ -176,18 +173,15 @@ async fn copia_agrupa_exporta_y_vuelve_a_traer() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn monta_modpacks_de_los_dos_sitios() {
-    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("packs"));
-    let engine = open(&home.0, &origin).await.unwrap();
-    let pick = async |site, text: &str| {
-        let project = engine.search_packs("minecraft", site, text, 0).await.unwrap().remove(0);
-        let uploads = engine.pack_uploads(&project).await.unwrap();
-        (project, uploads)
-    };
+async fn monta_un_modpack_de_modrinth_y_el_que_llega_a_descargas() {
+    let (origin, home, down) = (Origin::start(0, Duration::ZERO).await, Folder::new("packs"), Folder::new("descargas"));
+    let places = Places { downloads: Some(down.0.clone()), ..Places::default() };
+    let engine = open_at(&home.0, &origin, places).await.unwrap();
 
     // En Modrinth cada mod se baja de su página, y los de quien juega sobran.
-    let (project, uploads) = pick(Provider::Modrinth, "aventura").await;
-    let id = installed(&engine, new("Paseo", NewWay::Pack { project, upload: uploads[0].clone() })).await;
+    let project = engine.search_packs("minecraft", Provider::Modrinth, "aventura", 0).await.unwrap().remove(0);
+    let upload = engine.pack_uploads(&project).await.unwrap().remove(0);
+    let id = installed(&engine, new("Paseo", NewWay::Pack { project, upload })).await;
     let now = view(&engine, &id);
     assert_eq!(
         (now.record.kind.as_str(), now.record.version.as_str(), now.record.loader.as_deref()),
@@ -198,20 +192,31 @@ async fn monta_modpacks_de_los_dos_sitios() {
     assert_eq!((text(files.join("config/create.toml")).as_str(), files.join("options.txt").exists()), ("trenes = true\n", false));
     assert!(engine.update(&id, "26.4.1").await.unwrap_err().to_string().contains("modpack"));
     assert!(engine.update_addons(&id).await.is_err());
+    let left: Vec<_> =
+        std::fs::read_dir(home.0.join("descargas")).into_iter().flatten().flatten().map(|e| e.file_name()).collect();
+    assert!(left.is_empty(), "no quedan descargas: {left:?}");
 
-    // CurseForge pide la clave de cada uno, y una mala no se guarda.
-    let no_key = engine.search_packs("minecraft", Provider::CurseForge, "", 0).await.unwrap_err();
-    assert!(no_key.to_string().contains("clave"), "{no_key}");
-    assert!(engine.set_curseforge(Some("$2a$otra")).await.unwrap_err().to_string().contains("no aceptó"));
-    assert!(!engine.has_curseforge());
-    engine.set_curseforge(Some(&format!(" {KEY}\n"))).await.unwrap();
-    let saved = text(home.0.join("preferencias.json"));
-    assert!(engine.has_curseforge() && !saved.contains(KEY), "la clave no se guarda a la vista");
-
-    // Si el autor hizo un paquete para servidores, es el que se monta.
-    let (project, uploads) = pick(Provider::CurseForge, "cursed").await;
-    assert_eq!(uploads.len(), 1, "el paquete para servidores no se ofrece suelto");
-    let id = installed(&engine, new("Zombis", NewWay::Pack { project, upload: uploads[0].clone() })).await;
+    // Lo de CurseForge lo baja el usuario con su navegador, y aquí se reconoce.
+    let outside = engine.search_packs("minecraft", Provider::CurseForge, "", 0).await.unwrap_err();
+    assert!(outside.to_string().contains("su página"), "{outside}");
+    assert_eq!(engine.arrivals("minecraft").await, Arrivals::default());
+    put(&down.0, "fotos.zip", origen::packed(&[("playa.jpg", b"una foto")]));
+    put(&down.0, "Cursed Walking v3.3.zip", pc::client_pack());
+    put(&down.0, "server-pack.zip.crdownload", "a medias");
+    let now = engine.arrivals("minecraft").await;
+    let whats: Vec<&Arrived> = now.list.iter().map(|a| &a.what).collect();
+    assert_eq!((whats, now.busy), (vec![&Arrived::OnlyList("Cursed Walking".into())], true));
+    std::fs::rename(down.0.join("server-pack.zip.crdownload"), down.0.join("server-pack.zip")).unwrap();
+    put(&down.0, "server-pack.zip", pc::server_pack());
+    let now = engine.arrivals("minecraft").await;
+    assert_eq!((now.list.len(), now.busy), (2, false));
+    let found = now.list.into_iter().find_map(|a| match a.what {
+        Arrived::Server(found) => Some(found),
+        _ => None,
+    });
+    let found = found.unwrap();
+    assert_eq!((found.shape, found.mods, found.accepted), (Shape::Server, 2, false));
+    let id = installed(&engine, new("Zombis", NewWay::Import(found))).await;
     let now = view(&engine, &id);
     assert_eq!(
         (now.record.kind.as_str(), now.record.version.as_str(), now.record.loader.as_deref()),
@@ -221,26 +226,70 @@ async fn monta_modpacks_de_los_dos_sitios() {
     let files = engine.server_folder(&id).unwrap();
     assert!(files.join("config/zombis.toml").exists() && files.join(FORGE).exists());
     assert_eq!(text(files.join("eula.txt")).trim(), "eula=true");
+    assert!(down.0.join("server-pack.zip").exists(), "lo descargado sigue siendo del usuario");
     on(&engine, &id).await;
     off(&engine, &id).await;
+    engine.shutdown().await;
+}
 
-    // Sin él, se monta con la lista, y se dice lo que hay que bajar a mano.
-    let (project, uploads) = pick(Provider::CurseForge, "mezcla").await;
-    let id = installed(&engine, new("Mezcla", NewWay::Pack { project, upload: uploads[0].clone() })).await;
+#[tokio::test(flavor = "multi_thread")]
+async fn hace_un_servidor_con_la_instancia_de_otro_launcher() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("instancia"), Folder::new("prism"));
+    let instances = pc::prism(&disk.0);
+    let before = photo(&disk.0);
+    let places = Places { launchers: vec![instances.clone()], ..Places::default() };
+    let engine = open_at(&home.0, &origin, places).await.unwrap();
+
+    let mut all = engine.instances("minecraft").await;
+    assert_eq!(all.len(), 1);
+    let mut found = all.remove(0);
+    assert_eq!((found.shape, found.name.as_str(), found.kind.as_str()), (Shape::Instance, "Cursed Walking", "forge"));
+    assert_eq!((found.version.as_str(), found.loader.as_deref(), found.mods), ("1.20.1", Some("47.4.0"), 4));
+    assert!(found.icon.is_some() && !found.accepted && !found.has_world);
+    // Un mundo más nuevo que ese Minecraft no se podría abrir.
+    assert_eq!(found.saves.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["El refugio"]);
+    // La carpeta del juego y la de la instancia son lo mismo.
+    let inner = engine.look("minecraft", &found.path.join("minecraft")).await.unwrap();
+    assert_eq!(inner.path, found.path);
+
+    found.follow = Some(found.saves[0].folder.clone());
+    assert!(engine.create(NewServer { terms: false, ..new("Zombis", NewWay::Import(found.clone().into())) }).is_err());
+    let id = installed(&engine, new("Zombis", NewWay::Import(found.into()))).await;
     let now = view(&engine, &id);
-    assert_eq!(names(&now), named(&[("Create", true), ("Just Enough Items (JEI)", true)]));
-    let missing = engine.missing(&id);
-    assert_eq!(missing[0].0, "Mod reservado");
-    assert!(missing[0].1.starts_with("https://www.curseforge.com/minecraft/mc-mods/cerrado"), "{missing:?}");
-    // Al traerlo a mano se reconoce, y deja de faltar.
-    let by_hand = home.0.join("cerrado-1.0.jar");
-    std::fs::write(&by_hand, addon("cerrado", "1.0")).unwrap();
-    engine.add_addon_file(&id, &by_hand).await.unwrap();
-    assert!(engine.missing(&id).is_empty());
-    assert_eq!(view(&engine, &id).addons.last().unwrap().title(), "Mod reservado");
-    let left: Vec<_> =
-        std::fs::read_dir(home.0.join("descargas")).into_iter().flatten().flatten().map(|e| e.file_name()).collect();
-    assert!(left.is_empty(), "no quedan descargas: {left:?}");
+    let pack = now.record.pack.clone().unwrap();
+    assert_eq!(
+        (pack.provider, pack.title.as_str(), pack.version.as_str()),
+        (Provider::CurseForge, "Cursed Walking", "v3.3 (patch)")
+    );
+    assert_eq!(now.record.icon, Icon::Picture(1));
+    // Con el nombre que les puso el launcher, y apagado lo que es para jugar.
+    let expected = [
+        ("Create", true),
+        ("Dynamic Lights", false),
+        ("Just Enough Items (JEI)", true),
+        ("Lo apagó el usuario", false),
+        ("Sodium", false),
+    ];
+    assert_eq!(names(&now), named(&expected));
+    let of = |title: &str| now.addons.iter().find(|a| a.title() == title).unwrap().record.clone().unwrap();
+    assert!(of("Sodium").for_players && of("Dynamic Lights").for_players && !of("Create").for_players);
+    assert!(of("Create").friends && !of("Sodium").friends);
+    let jei = of("Just Enough Items (JEI)");
+    assert_eq!((jei.provider, jei.page.as_str()), (Provider::CurseForge, "https://www.curseforge.com/projects/101"));
+    let files = engine.server_folder(&id).unwrap();
+    for here in ["config/zombis.toml", "tacz/armas.json", FORGE, "world/region/r.0.0.mca"] {
+        assert!(files.join(here).exists(), "falta {here}");
+    }
+    for own in ["options.txt", "resourcepacks", "logs", "XaeroWaypoints", "mod_data", "mods/.index", "saves"] {
+        assert!(!files.join(own).exists(), "sobra {own}");
+    }
+    assert_eq!(now.record.settings.get("conservar"), Some(&Value::Bool(true)), "{:?}", now.record.settings);
+    on(&engine, &id).await;
+    off(&engine, &id).await;
+    // Los de CurseForge no se ponen al día solos, y no pasa nada.
+    assert!(engine.update_addons(&id).await.is_err(), "los elige el modpack");
+    assert_eq!(photo(&disk.0), before, "la instancia no se toca");
+    engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -249,13 +298,12 @@ async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
     let engine = open(&home.0, &origin).await.unwrap();
     let paper = installed(&engine, basic("Plugins")).await;
     let forge = installed(&engine, scratch("Mods", "forge", "26.3")).await;
-    assert_eq!(engine.sites(&paper), [Provider::Modrinth, Provider::CurseForge, Provider::Hangar]);
-    assert_eq!(engine.sites(&forge), [Provider::Modrinth, Provider::CurseForge]);
+    assert_eq!(engine.sites(&paper), [Provider::Modrinth, Provider::Hangar]);
+    assert_eq!(engine.sites(&forge), [Provider::Modrinth]);
 
     let short = |all: &[Project]| all.iter().map(|p| (p.title.clone(), p.provider)).collect::<Vec<_>>();
-    // Sin clave, CurseForge no contesta y los demás sí.
     let all = engine.search_addons(&paper, &engine.sites(&paper), "", 0).await.unwrap();
-    assert_eq!(all.failed.len(), 1);
+    assert!(all.failed.is_empty());
     assert_eq!(all.found.iter().filter(|p| p.title == "Chunky").count(), 1, "el que está en dos sitios sale una vez");
     assert!(short(&all.found).contains(&("EssentialsX".into(), Provider::Hangar)));
     let only = engine.search_addons(&paper, &[Provider::Hangar], "essentials", 0).await.unwrap().found;
@@ -267,29 +315,70 @@ async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
     assert!(detail.body.contains(&Block::Item("Voz por cercanía".into())), "{:?}", detail.body);
     assert_eq!(detail.links, [("Código", "https://github.com/alguien/voicechat".to_string())]);
 
-    engine.set_curseforge(Some(KEY)).await.unwrap();
-    let jei = engine.search_addons(&forge, &[Provider::CurseForge], "just", 0).await.unwrap().found.remove(0);
-    let body = engine.detail(&jei).await.unwrap().body;
-    assert_eq!(body[1], Block::Text("Mira todas las recetas sin salir del juego.".into()));
-    let uploads = engine.uploads(&forge, &jei).await.unwrap();
+    let create = engine.search_addons(&forge, &[Provider::Modrinth], "create", 0).await.unwrap().found.remove(0);
+    let uploads = engine.uploads(&forge, &create).await.unwrap();
     assert_eq!(uploads.len(), 2);
-    engine.add_addon(&forge, &jei, Some(&uploads[1])).await.unwrap();
+    engine.add_addon(&forge, &create, Some(&uploads[1])).await.unwrap();
     let now = view(&engine, &forge);
-    let mod_ = &now.addons[0];
-    assert_eq!((mod_.title(), mod_.version().as_deref()), ("Just Enough Items (JEI)", Some("1.0")));
+    assert_eq!((now.addons[0].title(), now.addons[0].version().as_deref()), ("Create", Some("1.0")));
     let fresh = engine.update_addons(&forge).await.unwrap();
     let file = || view(&engine, &forge).addons.iter().map(|a| a.file.clone()).collect::<Vec<_>>();
-    assert_eq!((fresh, file()), (vec!["Just Enough Items (JEI)".to_string()], vec!["jei-2.0.jar".to_string()]));
+    assert_eq!((fresh, file()), (vec!["Create".to_string()], vec!["create-2.0.jar".to_string()]));
     // Y se puede volver a una versión anterior, sin dejar las dos.
-    engine.switch_addon(&forge, "jei-2.0.jar", &uploads[1]).await.unwrap();
-    assert_eq!((file(), engine.unnamed(&forge)), (vec!["jei-1.0.jar".to_string()], 0));
+    engine.switch_addon(&forge, "create-2.0.jar", &uploads[1]).await.unwrap();
+    assert_eq!((file(), engine.unnamed(&forge)), (vec!["create-1.0.jar".to_string()], 0));
 
-    // Uno reservado no se baja, pero dice dónde está.
-    let closed = engine.search_addons(&forge, &[Provider::CurseForge], "reservado", 0).await.unwrap().found.remove(0);
-    let error = engine.add_addon(&forge, &closed, None).await.unwrap_err().to_string();
-    assert!(error.contains("página"), "{error}");
-    engine.set_curseforge(None).await.unwrap();
-    assert!(!engine.has_curseforge());
+    // CurseForge se abre en el navegador, con el Minecraft del servidor puesto.
+    let page = engine.curseforge(&forge, "just enough").unwrap();
+    assert!(page.starts_with("https://www.curseforge.com/minecraft/search?") && page.contains("&version=26.3&"), "{page}");
+    assert!(engine.curseforge(&paper, "").unwrap().contains("class=bukkit-plugins"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reconoce_los_mods_que_llegan_a_descargas() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("llegan"));
+    let (disk, down) = (Folder::new("llegan-prism"), Folder::new("llegan-bajados"));
+    let places = Places { launchers: vec![pc::prism(&disk.0)], downloads: Some(down.0.clone()), ..Places::default() };
+    let engine = open_at(&home.0, &origin, places).await.unwrap();
+    let id = installed(&engine, scratch("Mods", "forge", "1.20.1")).await;
+    let seen = async || {
+        let all = engine.arrived_addons(&id).await.list;
+        let one = |a: Arrival| match a.what {
+            Arrived::Addon(info, old) => (info.name.clone().unwrap(), old),
+            other => panic!("{other:?}"),
+        };
+        all.into_iter().map(one).collect::<Vec<_>>()
+    };
+    put(&down.0, "jei-1.0.jar", addon("jei", "1.0"));
+    put(&down.0, "jei-1.0 (1).jar", addon("jei", "1.0"));
+    put(&down.0, "plugin.jar", addon("chunky", "1.0"));
+    put(&down.0, "otra-cosa.jar", origen::packed(&[("nada.txt", b"nada")]));
+    let fabric = down.0.join("solo-fabric.jar");
+    std::fs::write(&fabric, pc::plain("fabric", "modmenu", "Mod Menu")).unwrap();
+    assert_eq!(seen().await, [("Just Enough Items (JEI)".to_string(), None)]);
+
+    // Modrinth no lo conoce, y el launcher del usuario sí.
+    engine.add_addon_file(&id, &down.0.join("jei-1.0.jar")).await.unwrap();
+    let jei = view(&engine, &id).addons[0].record.clone().unwrap();
+    assert_eq!((jei.provider, jei.page.as_str()), (Provider::CurseForge, "https://www.curseforge.com/projects/101"));
+    assert!(seen().await.is_empty());
+
+    // Otra versión ocupa el lugar de la que había.
+    put(&down.0, "jei-2.0.jar", addon("jei", "2.0"));
+    assert_eq!(seen().await, [("Just Enough Items (JEI)".to_string(), Some("jei-1.0.jar".to_string()))]);
+    engine.add_addon_file(&id, &down.0.join("jei-2.0.jar")).await.unwrap();
+    let files: Vec<String> = view(&engine, &id).addons.iter().map(|a| a.file.clone()).collect();
+    assert_eq!(files, ["jei-2.0.jar"]);
+
+    let wrong = engine.add_addon_file(&id, &fabric).await.unwrap_err().to_string();
+    assert_eq!(wrong, "Mod Menu es para Fabric, y este servidor usa Forge.");
+
+    // Si a uno le falta otro, se sabe cuál.
+    assert!(engine.lacking(&id).is_empty());
+    let needy = "[[mods]]\nmodId=\"tren\"\ndisplayName=\"Trenes\"\n[[dependencies.tren]]\nmodId=\"railways\"\nmandatory=true\n";
+    put(&down.0, "tren.jar", origen::packed(&[("META-INF/mods.toml", needy.as_bytes())]));
+    engine.add_addon_file(&id, &down.0.join("tren.jar")).await.unwrap();
+    assert_eq!(engine.lacking(&id), [("railways".to_string(), vec!["Trenes".to_string()])]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

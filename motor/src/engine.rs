@@ -3,6 +3,7 @@
 
 use crate::addons::{self, Addon};
 use crate::backup::Backup;
+use crate::downloads::Seen;
 use crate::files::{self, Dirs};
 use crate::guests::{Guest, GuestView, News, SideView};
 use crate::http::Http;
@@ -11,6 +12,7 @@ use crate::prefs::Prefs;
 use crate::profile::{Facts, Kind, Profile, Source, builtin};
 use crate::server::{Access, Event, Job, Launched, Phase, Player, Record, Server, State, Usage, Who};
 use crate::sources::{Endpoints, Release, Sources};
+use crate::{detect, launchers, shortcut};
 use anyhow::{Context, Result, anyhow, ensure};
 use chrono::NaiveDateTime;
 use std::collections::{BTreeMap, HashMap};
@@ -37,9 +39,28 @@ pub struct Config {
     pub helper: PathBuf,
     /// Aprovechar un Java que ya esté instalado en el PC.
     pub system_java: bool,
-    /// Dónde buscar servidores que ya tenga el usuario. `None`, en su carpeta y
-    /// en la raíz de cada disco.
-    pub places: Option<Vec<PathBuf>>,
+    pub places: Places,
+}
+
+/// Dónde se mira lo que el usuario ya tiene en el PC. Vacío, no se mira nada:
+/// las pruebas no deben ver sus carpetas.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    /// Donde puede haber servidores.
+    pub servers: Vec<PathBuf>,
+    /// Donde otros launchers guardan sus instancias.
+    pub launchers: Vec<PathBuf>,
+    pub downloads: Option<PathBuf>,
+}
+
+impl Places {
+    pub fn usual() -> Places {
+        Places {
+            servers: std::env::home_dir().into_iter().chain(detect::drives()).collect(),
+            launchers: launchers::homes(),
+            downloads: shortcut::downloads(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -60,7 +81,9 @@ pub(crate) struct Inner {
     pub network: Network,
     pub helper: PathBuf,
     pub system_java: bool,
-    pub places: Option<Vec<PathBuf>>,
+    pub places: Places,
+    /// Lo que ya se sabe de lo que hay en Descargas.
+    pub arrived: Mutex<Seen>,
     pub java: tokio::sync::Mutex<()>,
     pub temp: OnceLock<PathBuf>,
     pub servers: Mutex<BTreeMap<String, Arc<Server>>>,
@@ -186,6 +209,7 @@ impl Engine {
             helper: config.helper,
             system_java: config.system_java,
             places: config.places,
+            arrived: Default::default(),
             java: Default::default(),
             temp: OnceLock::new(),
             servers: Mutex::new(servers),

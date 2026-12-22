@@ -1,5 +1,5 @@
 // Lo que repiten varios guiones.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -8,9 +8,6 @@ export const state = `document.querySelector('.camp-name .status span')?.textCon
 
 /** Espera a que el servidor abierto esté apagado y listo. */
 export const apagado = (p, what = 'apagado') => p.until(`${state} === 'Apagado'`, what, 20000);
-
-/** La clave de CurseForge que aceptan los sitios inventados. */
-export const CLAVE = '$2a$10$clave-de-mentira';
 
 export async function crear(p, name, { flame = 'brasa', kind, template, version } = {}) {
   await p.click('Crear servidor');
@@ -52,6 +49,12 @@ export function jugar(address, name) {
 }
 
 export const puerto = p => p.js(`document.querySelector('.address').innerText`);
+
+/** Lo que «baja» el navegador a la carpeta de Descargas. */
+export const bajar = (p, file) => writeFileSync(join(p.dir, 'bajar.txt'), file);
+
+/** La última página que se habría abierto en el navegador. */
+export const navegador = p => { try { return readFileSync(join(p.dir, 'navegador.txt'), 'utf8'); } catch { return ''; } };
 
 /** Lo que se «elige» la próxima vez que se abra la ventana de Windows. */
 export const elegir = (p, path) => writeFileSync(join(p.dir, 'elegir.txt'), path);

@@ -1,7 +1,9 @@
 //! Cómo se cuenta cada cosa: estados, fechas, tamaños y listas de nombres.
 
 use chrono::{Datelike, NaiveDateTime};
+use motor::worlds::World;
 use motor::{GuestPhase, GuestView, HostState, Phase, Player, Record, ServerView, What, Who};
+use std::path::Path;
 
 /// El color del punto que acompaña a un estado.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -78,6 +80,24 @@ pub fn overview(on: usize, players: usize) -> String {
 
 fn how_many(players: usize) -> String {
     if players == 0 { "Nadie jugando".into() } else { format!("{players} jugando") }
+}
+
+/// Un nombre que quepa: sin la coletilla o, si no tiene, hasta la última palabra
+/// entera.
+pub fn shorten(name: &str, most: usize) -> String {
+    let name = name.trim();
+    if name.chars().count() <= most {
+        return name.into();
+    }
+    let fits = |text: &&str| !text.is_empty() && text.chars().count() <= most;
+    let head = [" - ", " – ", ": ", " ("].iter().filter_map(|mark| name.split_once(mark)).map(|(head, _)| head.trim());
+    if let Some(head) = head.filter(fits).max_by_key(|h| h.len()) {
+        return head.into();
+    }
+    let cut: String = name.chars().take(most).collect();
+    let whole =
+        if name.chars().nth(most) == Some(' ') { cut.as_str() } else { cut.rsplit_once(' ').map_or(cut.as_str(), |(h, _)| h) };
+    whole.trim_end_matches([' ', ',', '-', ':']).into()
 }
 
 /// Un modpack con su versión, que a veces ya lleva el nombre dentro.
@@ -185,6 +205,19 @@ pub fn when(at: NaiveDateTime, now: NaiveDateTime) -> String {
     format!("{}, {}", day(at, now), at.format("%H:%M"))
 }
 
+/// De cuándo es un mundo: «Versión 1.20.1, jugado ayer».
+pub fn world(world: &World) -> String {
+    let made = world.version.as_ref().map_or("Versión desconocida".into(), |v| format!("Versión {v}"));
+    let played = chrono::DateTime::from_timestamp_millis(world.last_played).filter(|_| world.last_played > 0);
+    let played = played.map(|at| format!(", jugado {}", date(at.with_timezone(&chrono::Local).naive_local())));
+    format!("{made}{}", played.unwrap_or_default())
+}
+
+/// Cómo se llama un archivo, sin decir dónde está.
+pub fn file(path: &Path) -> String {
+    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 /// Algo que está por pasar: «hoy a las 18:00», «el viernes a las 18:00».
 pub fn coming(at: NaiveDateTime, now: NaiveDateTime) -> String {
     const DAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
@@ -264,6 +297,14 @@ mod tests {
         assert_eq!(names(&["Ana", "Inés"], 3), "Ana e Inés");
         assert_eq!(names(&["Ana", "Hierro"], 3), "Ana y Hierro");
         assert_eq!(names(&["Ana", "Luis", "Marta", "Nico", "Eva"], 3), "Ana, Luis, Marta y 2 más");
+    }
+
+    #[test]
+    fn nombres_que_no_caben() {
+        assert_eq!(shorten(" La isla ", 32), "La isla");
+        assert_eq!(shorten("Cursed Walking - A Modern Zombie Apocalypse", 32), "Cursed Walking");
+        assert_eq!(shorten("El servidor de los viernes por la noche", 32), "El servidor de los viernes por");
+        assert_eq!(shorten("Unapalabrademasiadolargaparacaberentera", 32).chars().count(), 32);
     }
 
     #[test]

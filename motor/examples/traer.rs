@@ -89,7 +89,7 @@ async fn main() -> Result<()> {
         network: Network::Local,
         helper: std::env::current_exe()?,
         system_java: true,
-        places: Some(vec![]),
+        places: motor::Places::default(),
     })
     .await?;
     let clock = Instant::now();

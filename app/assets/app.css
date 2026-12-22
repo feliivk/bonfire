@@ -110,6 +110,7 @@ h3 { font-size: var(--text-base); line-height: 1.4; overflow-wrap: anywhere; min
 .stack-s { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .row-end { justify-content: flex-end; }
+.row-apart { justify-content: space-between; }
 .spread { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
 
 /* ── Riel ──────────────────────────────────────────────────── */
@@ -747,9 +748,8 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
   border: 0;
   background: transparent;
   text-align: left;
-  cursor: pointer;
-  transition: background-color var(--dur-hover) var(--ease-out);
 }
+button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-out); }
 .hit:focus-visible { outline-offset: -2px; }
 .hit-text { display: grid; min-width: 0; }
 .hit-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -757,6 +757,9 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .hit-facts { color: var(--color-muted); }
 .hit-side { display: grid; justify-items: end; color: var(--color-muted); white-space: nowrap; }
 .hit-side span:first-child { color: var(--color-ink-2); }
+/* Uno que está pero no sirve: dice por qué. */
+.hit[data-off] :is(.pic, strong) { opacity: 0.55; }
+.hit[data-off] .hit-about { white-space: normal; }
 
 .picked { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs) var(--space-md); }
 .picked > div { min-width: 0; }
@@ -770,7 +773,6 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .prose li::marker, .news li::marker, .missing li::marker { color: var(--color-muted); }
 .sheet-page { display: flex; flex-direction: column; gap: var(--space-md); max-height: 19rem; overflow: hidden auto; padding: var(--space-md); border-radius: var(--radius-control); corner-shape: notch; background: var(--color-paper); }
 .sheet-page:focus-visible { outline-offset: -2px; }
-.key { max-width: 40rem; }
 
 /* ── Los mods de un servidor ───────────────────────────────── */
 
@@ -1055,7 +1057,7 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 /* ── Al pulsar ─────────────────────────────────────────────── */
 
 :is(.place, .brand, .tab, .friend-row, .link, .option, .check, .sections button, .more summary, .flames label, .days label, .segments label, .looks label,
-  .tile-open, .group-name, .chip, .hit, .mod-open, .mods th button):active:not(:has(:disabled)),
+  .tile-open, .group-name, .chip, button.hit, .mod-open, .mods th button):active:not(:has(:disabled)),
 :is(.switch, .select):active:not(:disabled) { opacity: 0.8; }
 .range:active::-webkit-slider-thumb { background: var(--color-ink-2); }
 
@@ -1065,7 +1067,7 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
   .btn:hover:not(:disabled, [aria-busy="true"]) { background: color-mix(in oklch, var(--color-paper-3), var(--color-ink) 9%); }
   .btn-main:hover:not(:disabled, [aria-busy="true"]) { background: color-mix(in oklch, var(--color-accent), var(--color-ink) 22%); }
   .btn-quiet:hover:not(:disabled, [aria-busy="true"]) { background: var(--color-paper-2); color: var(--color-ink); }
-  .place:hover:not([aria-current]), .brand:hover, .friend-row:hover, .option:hover, .hit:hover, .group-name:hover { background: var(--color-paper-2); }
+  .place:hover:not([aria-current]), .brand:hover, .friend-row:hover, .option:hover, button.hit:hover, .group-name:hover { background: var(--color-paper-2); }
   .tile:has(.tile-open:hover) { background: var(--color-paper-3); }
   .tile .btn-quiet:hover:not(:disabled) { background: var(--color-paper-3); }
   .menu button:hover:not(:disabled) { background: color-mix(in oklch, var(--color-paper-3), var(--color-ink) 12%); }

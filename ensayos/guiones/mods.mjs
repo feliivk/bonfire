@@ -1,8 +1,6 @@
 // Mods de varios sitios: buscar, leer la ficha, añadir, ordenar y quitar.
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { run } from '../mando.mjs';
-import { CLAVE, crear, elegir, encender } from '../pasos.mjs';
+import { bajar, crear, encender, navegador } from '../pasos.mjs';
 
 const rows = `[...document.querySelectorAll('.mods tbody tr')].map(r => r.querySelector('strong').innerText).join(', ')`;
 
@@ -13,7 +11,6 @@ await run({}, async (p, ok) => {
   await p.until(`document.querySelectorAll('.hit').length > 0`, 'resultados');
   await p.wait(400);
   await p.shot('60-buscar-mods', { full: true });
-  ok(await p.js(`document.querySelector('main').innerText.includes('pide una clave')`), 'sin clave avisa de que falta CurseForge');
 
   // La ficha: qué es, qué versión, y añadirlo.
   await p.click('css:.hit');
@@ -27,15 +24,19 @@ await run({}, async (p, ok) => {
   await p.wait(200);
   await p.shot('62-anadido');
 
-  // Con la clave salen los de CurseForge.
-  await p.click('Poner la mía');
-  await p.type('css:#clave', CLAVE);
-  await p.click('Guardar');
-  await p.until(`document.querySelectorAll('.hit').length > 0`, 'mods de CurseForge');
-  await p.click('Todos');
-  await p.wait(700);
-  await p.shot('63-todos-los-sitios', { full: true });
-  ok(!(await p.js(`document.querySelector('main').innerText.includes('pide una clave')`)), 'con clave ya no avisa');
+  // CurseForge se abre en el navegador, con lo escrito y el Minecraft puesto.
+  await p.type('css:#buscar', 'just enough');
+  await p.click('Buscar en CurseForge');
+  await p.wait(200);
+  ok(/version=26\.3&.*search=just(%20|\+)enough/.test(navegador(p)), 'abre la búsqueda: ' + navegador(p));
+  // Lo que se descargue aparece para añadirlo.
+  bajar(p, 'jei-1.0.jar');
+  await p.text('Recién descargados');
+  await p.wait(300);
+  await p.shot('63-recien-descargado', { full: true });
+  ok(await p.js(`document.querySelectorAll('main div.hit').length`) === 1, 'uno solo');
+  await p.click('css:div.hit .btn');
+  await p.gone('Recién descargados');
   await p.type('css:#buscar', 'zzzz');
   await p.text('Ninguno coincide con');
   await p.shot('64-sin-resultados');
@@ -48,7 +49,7 @@ await run({}, async (p, ok) => {
 
   // La lista.
   await p.click('Instalados');
-  await p.until(`document.querySelectorAll('.mods tbody tr').length >= 2`, 'la lista');
+  await p.until(`document.querySelectorAll('.mods tbody tr').length === 3`, 'la lista');
   await p.wait(300);
   await p.shot('65-instalados');
   const names = await p.js(rows);
@@ -60,12 +61,22 @@ await run({}, async (p, ok) => {
   await p.type('css:#filtrar', 'sod');
   ok((await p.js(rows)).split(', ').length === 1, 'el filtro deja uno: ' + await p.js(rows));
   await p.type('css:#filtrar', '');
-  await p.until(`document.querySelectorAll('.mods tbody tr').length === 2`, 'vuelven los dos');
+  await p.until(`document.querySelectorAll('.mods tbody tr').length === 3`, 'vuelven los tres');
   await p.click('css:.mods .switch');
   await p.until(`!!document.querySelector('.mods tr[data-off]')`, 'uno apagado');
   await p.shot('66-uno-apagado');
   await p.click('css:.mods tr[data-off] .switch');
   await p.until(`!document.querySelector('.mods tr[data-off]')`, 'encendido otra vez');
+
+  // Una versión nueva que se bajó a mano ocupa el lugar de la vieja.
+  bajar(p, 'jei-2.0.jar');
+  await p.text('Actualizar', 5000);
+  await p.wait(300);
+  await p.shot('66b-version-nueva-descargada');
+  await p.click('Actualizar');
+  await p.gone('Recién descargados');
+  ok(await p.js(`[...document.querySelectorAll('.mods tbody tr')].find(r => r.innerText.includes('Just Enough')).querySelector('.mod-version').innerText`) === '2.0', 'queda la nueva');
+  ok(await p.js(`document.querySelectorAll('.mods tbody tr').length`) === 3, 'y no las dos');
 
   // Cambiar de versión, y quitar.
   await p.click(first);

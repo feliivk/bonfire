@@ -7,6 +7,7 @@ use crate::detect::{self, Found, Shape};
 use crate::engine::{Engine, check_name};
 use crate::files;
 use crate::java;
+use crate::launchers;
 use crate::loaders;
 use crate::log::Level;
 use crate::packs;
@@ -70,6 +71,13 @@ impl Found {
     }
 }
 
+/// Lo que hay que hacer con lo que trae un archivo.
+enum Contents {
+    Files(Shape),
+    Pack(packs::Pack),
+    Instance(launchers::Instance),
+}
+
 /// Las carpetas de un mundo. Paper guarda aparte el Nether y el End.
 pub(crate) fn is_world(name: &str, world: &str) -> bool {
     let first = name.split('/').next().unwrap_or_default();
@@ -77,7 +85,7 @@ pub(crate) fn is_world(name: &str, world: &str) -> bool {
 }
 
 /// De los bytes de cada archivo a los que van en total.
-fn adding(on: impl Fn(u64)) -> impl Fn(u64) {
+pub(crate) fn adding(on: impl Fn(u64)) -> impl Fn(u64) {
     let sum = AtomicU64::new(0);
     move |more| on(sum.fetch_add(more, Ordering::Relaxed) + more)
 }
@@ -123,12 +131,9 @@ impl Engine {
     /// Los servidores que ya hay en este PC y todavía no son de bonfire.
     pub async fn nearby(&self, game: &str) -> Vec<Found> {
         let Ok(game) = self.game(game).cloned() else { return vec![] };
-        let (own, places) = (self.0.dirs.root.clone(), self.0.places.clone());
+        let (own, places) = (self.0.dirs.root.clone(), self.0.places.servers.clone());
         let search = move || {
-            let found = match places {
-                Some(places) => detect::nearby(None, &places),
-                None => detect::nearby(std::env::home_dir().as_deref(), &detect::drives()),
-            };
+            let found = detect::nearby(&places);
             found.iter().filter(|p| !p.starts_with(&own)).filter_map(|p| detect::inspect(p, &game).ok()).collect()
         };
         tokio::task::spawn_blocking(search).await.unwrap_or_default()
@@ -288,22 +293,28 @@ impl Engine {
     /// Monta lo que trae un archivo. Con `adopt`, lo que diga manda sobre lo que
     /// se suponía antes de abrirlo.
     async fn mount(&self, server: &Arc<Server>, path: &Path, adopt: bool) -> Result<()> {
-        let (tree, pack, found) = {
+        let (tree, contents, found) = {
             let _working = self.work(server, "Abriendo el archivo");
             let (path, game) = (path.to_path_buf(), self.game(&server.record().game)?.clone());
             let open = move || -> Result<_> {
-                let tree = Tree::open(&path)?;
-                Ok((packs::read(&tree)?, detect::inspect(&path, &game)?, tree))
+                let found = detect::inspect(&path, &game)?;
+                let tree = Tree::open(&found.path)?;
+                let contents = match found.shape {
+                    Shape::Pack => packs::read(&tree)?.map(Contents::Pack),
+                    Shape::Instance => launchers::read(&tree)?.map(Contents::Instance),
+                    shape => Some(Contents::Files(shape)),
+                };
+                Ok((tree, contents.context("Ese archivo cambió mientras se abría.")?, found))
             };
-            let (pack, found, tree) = tokio::task::spawn_blocking(open).await??;
-            (tree, pack, found)
+            tokio::task::spawn_blocking(open).await??
         };
         if adopt {
             server.edit(|r| found.fill(r))?;
         }
-        match pack {
-            Some(pack) => self.unpack(server, tree, pack).await,
-            None => self.copy_tree(server, tree, found.shape, true).await,
+        match contents {
+            Contents::Files(shape) => self.copy_tree(server, tree, shape, true).await,
+            Contents::Pack(pack) => self.unpack(server, tree, pack).await,
+            Contents::Instance(instance) => self.take_from(server, tree, instance).await,
         }
     }
 
@@ -482,7 +493,6 @@ fn with_pack(game: &Profile, project: &Project, upload: &Upload) -> Record {
         title: project.title.clone(),
         upload: upload.id.clone(),
         version: upload.name.clone(),
-        missing: vec![],
     });
     record.todo.push(Task::Pack);
     record
@@ -497,6 +507,7 @@ fn import(game: &Profile, found: &Found) -> Result<Record> {
         None => Record::new(String::new(), &game.id, &found.kind, &found.version),
     };
     found.fill(&mut record);
+    record.pack = found.pack.clone();
     record.port = found.port.unwrap_or_default();
     record.created = Local::now().naive_local();
     record.todo = vec![match found.shape {
@@ -504,5 +515,10 @@ fn import(game: &Profile, found: &Found) -> Result<Record> {
         Shape::Export if found.path.is_dir() => Task::Folder { from: found.path.join("servidor"), world: true },
         _ => Task::Archive(found.path.clone()),
     }];
+    if let Some(world) = found.follow.as_ref().and_then(|folder| found.saves.iter().find(|w| w.folder == *folder)) {
+        record.applied = game.adopt_rules(&found.version, &world.rules);
+        record.settings.extend(record.applied.clone());
+        record.todo.push(Task::World(world.folder.clone()));
+    }
     Ok(record)
 }

@@ -64,11 +64,11 @@ async fn java_para_este_pc() {
 #[ignore = "usa internet"]
 async fn plugins_y_mods() {
     let sources = sources();
-    let shop = Shop { http: &sources.http, at: &sources.at, key: None };
+    let shop = Shop { http: &sources.http, at: &sources.at };
     for kind in kinds() {
         let Some(rules) = &kind.addons else { continue };
         let version = if kind.source == Source::Forge { "1.20.1" } else { "1.21.1" };
-        for site in Shop::sites(rules).into_iter().filter(|s| *s != Provider::CurseForge) {
+        for site in Shop::sites(rules) {
             let top = shop.search(site, rules, version, "", 0).await.unwrap();
             let next = shop.search(site, rules, version, "", 1).await.unwrap();
             assert!(!top.iter().any(|p| next.iter().any(|n| n.id == p.id)), "la segunda página repite");
@@ -88,7 +88,7 @@ async fn plugins_y_mods() {
 #[ignore = "usa internet"]
 async fn modpacks_y_reconocer_un_archivo() {
     let (sources, game) = (sources(), minecraft());
-    let shop = Shop { http: &sources.http, at: &sources.at, key: None };
+    let shop = Shop { http: &sources.http, at: &sources.at };
     let pack = shop.search_packs(Provider::Modrinth, &loaders(&game), "", 0).await.unwrap().remove(0);
     let uploads = shop.pack_uploads(Provider::Modrinth, &pack.id).await.unwrap();
     let upload = best(&uploads).unwrap();
@@ -98,6 +98,6 @@ async fn modpacks_y_reconocer_un_archivo() {
     assert_eq!(shop.upload(Provider::Modrinth, &pack.id, &upload.id).await.unwrap().file.as_ref(), Some(file));
     // Por su huella se sabe de qué página es.
     let Hash::Sha512(hash) = &file.hash else { panic!("sin huella") };
-    let found = shop.identify(&[("0".repeat(128), 1), (hash.clone(), 2)]).await.unwrap();
+    let found = shop.identify(&["0".repeat(128), hash.clone()]).await.unwrap();
     assert_eq!((found.len(), found[&1].0.title.as_str()), (1, pack.title.as_str()));
 }

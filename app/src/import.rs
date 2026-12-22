@@ -1,14 +1,30 @@
-//! Traer un servidor que ya existía: de una carpeta, de un modpack descargado
-//! o de algo exportado desde otro bonfire.
+//! Traer lo que ya existía: la carpeta de un servidor, la instancia de otro
+//! launcher, un modpack descargado o algo exportado desde otro bonfire.
 
-use crate::create::{Basics, Draft, Extras, Summary};
+use crate::create::{Basics, Choice, Draft, Extras, Summary};
 use crate::shop::Picked;
 use crate::ui::{Icon, Notice, Pic, Wait, go, icon};
 use crate::{engine, pick, pics, words};
 use dioxus::prelude::*;
 use motor::profile::Profile;
-use motor::{Found, NewWay, Shape};
+use motor::{Arrivals, Arrived, Found, NewWay, Shape};
 use std::path::PathBuf;
+use std::time::Duration;
+use tokio::time::sleep;
+
+/// Cada cuánto se mira si ya llegó una descarga.
+pub const EVERY: Duration = Duration::from_millis(1200);
+
+/// Lo que ya hay en este PC. Buscarlo tarda: con una vez basta.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Here {
+    servers: Signal<Option<Vec<Found>>>,
+    instances: Signal<Option<Vec<Found>>>,
+}
+
+pub fn use_here() -> Here {
+    Here { servers: use_signal(|| None), instances: use_signal(|| None) }
+}
 
 /// «Forge 1.20.1, 219 mods», con lo que se sepa.
 fn about(game: &Profile, found: &Found) -> String {
@@ -26,36 +42,18 @@ fn picture(found: &Found) -> String {
 }
 
 #[component]
-pub fn Import(draft: Draft, nearby: Signal<Option<Vec<Found>>>) -> Element {
+pub fn Import(draft: Draft, here: Here, onpick: EventHandler<Found>) -> Element {
     let game = draft.game;
-    let mut chosen = use_signal(|| None::<Found>);
     let looking = use_signal(|| false);
+    let look =
+        move |path: PathBuf| go(looking, async move { engine().look(&game.id, &path).await }, move |found| onpick.call(found));
+    let Here { mut servers, .. } = here;
     use_future(move || async move {
-        if nearby.peek().is_none() {
+        if servers.peek().is_none() {
             let list = engine().nearby(&game.id).await;
-            nearby.set(Some(list));
+            servers.set(Some(list));
         }
     });
-    let mut take = move |found: Found| {
-        let mut memory = draft.memory;
-        draft.suggest(&found.name);
-        memory.set(found.memory);
-        chosen.set(Some(found));
-    };
-    let look = move |path: PathBuf| go(looking, async move { engine().look(&game.id, &path).await }, take);
-    if let Some(found) = chosen() {
-        let again = found.path.clone();
-        return rsx! {
-            Review {
-                draft,
-                found,
-                looking: looking(),
-                onagain: move |_| look(again.clone()),
-                onchange: move |found| chosen.set(Some(found)),
-                onback: move |_| chosen.set(None),
-            }
-        };
-    }
     rsx! {
         div { class: "stack narrow",
             div { class: "row",
@@ -64,7 +62,7 @@ pub fn Import(draft: Draft, nearby: Signal<Option<Vec<Found>>>) -> Element {
                     class: "btn btn-main",
                     aria_busy: looking(),
                     onclick: move |_| async move {
-                        if let Some(path) = pick::folder("Elige la carpeta del servidor").await {
+                        if let Some(path) = pick::folder("Elige la carpeta del servidor o de la instancia").await {
                             look(path);
                         }
                     },
@@ -84,36 +82,131 @@ pub fn Import(draft: Draft, nearby: Signal<Option<Vec<Found>>>) -> Element {
                     "Elegir un archivo"
                 }
             }
-            p { class: "muted", "Sirve la carpeta de cualquier servidor, un modpack descargado o algo exportado desde bonfire." }
+            p { class: "muted", "Sirve un servidor, una instancia de otro launcher, un modpack descargado o algo exportado desde bonfire." }
             section { class: "stack",
-                h2 { "En este PC" }
-                match nearby() {
+                h2 { "Servidores en este PC" }
+                match servers() {
                     None => rsx! { p { class: "muted", role: "status", "Buscando servidores " Wait {} } },
                     Some(list) if list.is_empty() => rsx! {
                         p { class: "muted", "No encontré ninguno. Si lo tienes en otro sitio, elige su carpeta." }
                     },
-                    Some(list) => rsx! {
-                        ul { class: "list hits",
-                            for found in list {
-                                li { key: "{found.path.display()}",
-                                    button { r#type: "button", class: "hit", onclick: { let found = found.clone(); move |_| take(found.clone()) },
-                                        Pic { src: picture(&found), pixels: true, svg: icon::FOLDER }
+                    Some(list) => rsx! { Finds { draft, list, onpick } },
+                }
+            }
+            Instances { draft, here, onpick }
+            Downloads { draft, onpick, quiet: true }
+        }
+    }
+}
+
+/// Las instancias de otros launchers. Sin ninguna no se dice nada: no todo el
+/// mundo los usa.
+#[component]
+pub fn Instances(draft: Draft, here: Here, onpick: EventHandler<Found>) -> Element {
+    let game = draft.game;
+    let Here { mut instances, .. } = here;
+    use_future(move || async move {
+        if instances.peek().is_none() {
+            let list = engine().instances(&game.id).await;
+            instances.set(Some(list));
+        }
+    });
+    let list = instances().unwrap_or_default();
+    if list.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        section { class: "stack",
+            h2 { "Instancias de otros launchers" }
+            Finds { draft, list, onpick }
+        }
+    }
+}
+
+/// Lo que hay en Descargas, al momento. Con `quiet` solo aparece si hay algo.
+#[component]
+pub fn Downloads(draft: Draft, onpick: EventHandler<Found>, #[props(default)] quiet: bool) -> Element {
+    let game = draft.game;
+    let mut seen = use_signal(|| None::<Arrivals>);
+    use_future(move || async move {
+        loop {
+            let now = engine().arrivals(&game.id).await;
+            if seen.peek().as_ref() != Some(&now) {
+                seen.set(Some(now));
+            }
+            sleep(EVERY).await;
+        }
+    });
+    let looked = seen().is_some();
+    let Arrivals { list, busy } = seen().unwrap_or_default();
+    if quiet && list.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        section { class: "stack",
+            h2 { "En Descargas" }
+            if !list.is_empty() {
+                ul { class: "list hits",
+                    for one in list.iter() {
+                        li { key: "{one.path.display()}",
+                            match &one.what {
+                                Arrived::Server(found) => rsx! { Find { draft, found: (**found).clone(), place: words::file(&one.path), onpick } },
+                                Arrived::OnlyList(name) => rsx! {
+                                    div { class: "hit", "data-off": "",
+                                        Pic { src: "", svg: icon::ARCHIVE }
                                         span { class: "hit-text",
-                                            strong { "{found.name}" }
-                                            span { class: "hit-about", {about(game, &found)} }
-                                            span { class: "hit-facts", "{found.path.display()}" }
-                                        }
-                                        span { class: "hit-side nums",
-                                            span { {words::size(found.size)} }
-                                            if found.running {
-                                                span { "Encendido" }
-                                            }
+                                            strong { "{name}" }
+                                            span { class: "hit-about", "Es el de jugar, que no trae los mods. Falta su «Server Pack»." }
+                                            span { class: "hit-facts", {words::file(&one.path)} }
                                         }
                                     }
-                                }
+                                },
+                                Arrived::Addon(..) => rsx! {},
                             }
                         }
-                    },
+                    }
+                }
+            }
+            p { class: "muted", role: "status",
+                if busy {
+                    "Tu navegador está descargando algo "
+                    Wait {}
+                } else if looked && list.is_empty() {
+                    "Todavía no hay ninguno."
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Finds(draft: Draft, list: Vec<Found>, onpick: EventHandler<Found>) -> Element {
+    rsx! {
+        ul { class: "list hits",
+            for found in list {
+                li { key: "{found.path.display()}", Find { draft, place: "{found.path.display()}", found, onpick } }
+            }
+        }
+    }
+}
+
+/// Uno para elegir. `place` es dónde está.
+#[component]
+fn Find(draft: Draft, found: Found, place: String, onpick: EventHandler<Found>) -> Element {
+    let (src, what, size, running) = (picture(&found), about(draft.game, &found), found.size, found.running);
+    let name = found.name.clone();
+    rsx! {
+        button { r#type: "button", class: "hit", onclick: move |_| onpick.call(found.clone()),
+            Pic { src, pixels: true, svg: icon::FOLDER }
+            span { class: "hit-text",
+                strong { "{name}" }
+                span { class: "hit-about", "{what}" }
+                span { class: "hit-facts", "{place}" }
+            }
+            span { class: "hit-side nums",
+                span { {words::size(size)} }
+                if running {
+                    span { "Encendido" }
                 }
             }
         }
@@ -122,15 +215,9 @@ pub fn Import(draft: Draft, nearby: Signal<Option<Vec<Found>>>) -> Element {
 
 /// Lo que se averiguó, antes de copiar nada.
 #[component]
-fn Review(
-    draft: Draft,
-    found: Found,
-    looking: bool,
-    onagain: EventHandler<()>,
-    onchange: EventHandler<Found>,
-    onback: EventHandler<()>,
-) -> Element {
+pub fn Review(draft: Draft, found: Found, onchange: EventHandler<Found>, onback: EventHandler<()>) -> Element {
     let game = draft.game;
+    let looking = use_signal(|| false);
     // Solo se pregunta la versión si no hubo forma de saberla.
     let unknown = use_hook(|| found.version.is_empty());
     let versions = use_resource(move || async move {
@@ -141,10 +228,23 @@ fn Review(
     });
     let missing = draft.tried() && found.version.trim().is_empty();
     let heavy = found.mods >= 40;
-    let send = found.clone();
-    let typed = found.clone();
+    let instance = found.shape == Shape::Instance;
+    let (send, typed, path) = (found.clone(), found.clone(), found.path.clone());
+    let follow = {
+        let found = found.clone();
+        use_callback(move |world: Option<PathBuf>| {
+            let mut new = found.clone();
+            new.follow = world;
+            onchange.call(new);
+        })
+    };
     let kind = game.kind(&found.kind).ok();
     let addons = kind.and_then(|k| k.addons.as_ref());
+    let world = match found.saves.iter().find(|w| Some(&w.folder) == found.follow.as_ref()) {
+        Some(world) => world.name.clone(),
+        None if found.has_world => "El que ya tiene".into(),
+        None => "Uno nuevo".into(),
+    };
     rsx! {
         form {
             class: "create",
@@ -159,11 +259,21 @@ fn Review(
                     Picked { src: picture(&found), pixels: true, title: found.name.clone(), about: "{found.path.display()}",
                         button { r#type: "button", class: "btn btn-s", onclick: move |_| onback.call(()), "Elegir otro" }
                     }
-                    p { class: "small muted", "Se hace una copia: el original se queda como está." }
+                    p { class: "small muted",
+                        "Se hace una copia: el original se queda como está."
+                        if instance { " Los mods que solo sirven para jugar, como los de gráficos, llegan apagados." }
+                    }
                     if found.running {
                         Notice { title: "Está encendido", text: "Apágalo donde lo abriste para poder copiarlo entero.",
-                            button { r#type: "button", class: "btn btn-s", aria_busy: looking, onclick: move |_| onagain.call(()),
-                                if looking { "Mirando" Wait {} } else { "Volver a mirar" }
+                            button {
+                                r#type: "button",
+                                class: "btn btn-s",
+                                aria_busy: looking(),
+                                onclick: move |_| {
+                                    let path = path.clone();
+                                    go(looking, async move { engine().look(&game.id, &path).await }, move |found| onchange.call(found));
+                                },
+                                if looking() { "Mirando" Wait {} } else { "Volver a mirar" }
                             }
                         }
                     }
@@ -196,21 +306,43 @@ fn Review(
                     }
                 }
                 Basics { draft }
+                if !found.saves.is_empty() {
+                    fieldset {
+                        legend { "Mundo" }
+                        div { class: "options worlds",
+                            Choice { group: "mundo", title: "Empezar uno nuevo", about: "", on: found.follow.is_none(), onpick: move |_| follow.call(None) }
+                            for world in found.saves.clone() {
+                                Choice {
+                                    key: "{world.folder.display()}",
+                                    group: "mundo",
+                                    title: "Seguir «{world.name}»",
+                                    about: words::world(&world),
+                                    on: found.follow.as_ref() == Some(&world.folder),
+                                    onpick: move |_| follow.call(Some(world.folder.clone())),
+                                }
+                            }
+                        }
+                    }
+                }
                 Extras { draft, heavy }
             }
             Summary {
                 draft,
                 heavy,
                 title: "{kind.map_or(\"\", |k| &k.name)} {found.version}",
-                action: "Importar",
+                action: if instance { "Crear servidor" } else { "Importar" },
                 accepted: found.accepted,
                 locked: found.running,
+                if let Some(pack) = &found.pack {
+                    dt { "Modpack" }
+                    dd { {words::pack(&pack.title, &pack.version)} }
+                }
                 if let (Some(rules), true) = (addons, found.mods > 0) {
                     dt { "{rules.title}" }
                     dd { "{found.mods}" }
                 }
                 dt { "Mundo" }
-                dd { if found.has_world { "El que ya tiene" } else { "Uno nuevo" } }
+                dd { "{world}" }
                 dt { if found.shape == Shape::Pack { "Se descarga" } else { "Se copia" } }
                 dd { {words::size(found.size)} }
             }

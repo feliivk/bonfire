@@ -38,9 +38,14 @@ fn saves() -> Option<PathBuf> {
     }
 }
 
-/// Del jugado hace menos al más antiguo.
+/// Los del launcher de siempre.
 pub fn list() -> Vec<World> {
-    let entries = saves().and_then(|dir| std::fs::read_dir(dir).ok()).into_iter().flatten().flatten();
+    saves().map(|dir| under(&dir)).unwrap_or_default()
+}
+
+/// Los de una carpeta, del jugado hace menos al más antiguo.
+pub fn under(saves: &Path) -> Vec<World> {
+    let entries = std::fs::read_dir(saves).into_iter().flatten().flatten();
     let mut worlds: Vec<World> = entries.filter_map(|e| read(&e.path()).ok()).collect();
     worlds.sort_by_key(|w| std::cmp::Reverse(w.last_played));
     worlds

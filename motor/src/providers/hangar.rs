@@ -144,8 +144,6 @@ impl Shop<'_> {
                 loaders: vec![],
                 file,
                 needs: needs.into_iter().filter(|d| d.required).filter_map(|d| Some(d.project_id?.to_string())).collect(),
-                server_pack: None,
-                client_only: false,
             }
         };
         Ok(found.result.into_iter().map(upload).collect())

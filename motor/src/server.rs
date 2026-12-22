@@ -167,9 +167,6 @@ pub struct PackInfo {
     /// La versión del modpack, que no es la de Minecraft.
     pub upload: String,
     pub version: String,
-    /// Mods que su autor solo deja descargar a mano: nombre y página.
-    #[serde(default)]
-    pub missing: Vec<(String, String)>,
 }
 
 /// Un paso para montar el servidor. Se apuntan antes de empezar y se borran al

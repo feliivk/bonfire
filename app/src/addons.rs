@@ -1,15 +1,18 @@
-//! Los mods y plugins de un servidor: la lista de los que hay y la búsqueda de
-//! otros nuevos.
+//! Los mods y plugins de un servidor: la lista de los que hay, la búsqueda de
+//! otros nuevos y los que llegan a Descargas.
 
-use crate::shop::{About, Answer, Hits, KeyCard, Picked, SearchField, Sites, has_key, use_finding};
-use crate::ui::{Dialog, Icon, Notice, Pic, Segments, Wait, attempt, check, go, icon, say};
+use crate::import::EVERY;
+use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, use_finding};
+use crate::ui::{Dialog, Icon, Notice, Pic, Segments, Wait, attempt, browse, check, go, icon, say};
 use crate::{engine, pick, pics, words};
 use dioxus::prelude::*;
 use motor::addons::Addon;
 use motor::profile::Addons as Rules;
 use motor::providers::{Project, Provider, Upload, best};
-use motor::{Phase, Results, ServerView};
+use motor::{Arrival, Arrived, Phase, Results, ServerView};
 use std::cmp::Reverse;
+use std::path::PathBuf;
+use tokio::time::sleep;
 
 /// «mod» o «mods».
 fn count(n: usize, rules: &Rules) -> String {
@@ -19,6 +22,7 @@ fn count(n: usize, rules: &Rules) -> String {
 #[component]
 pub fn Addons(view: ServerView) -> Element {
     let mut adding = use_signal(|| view.addons.is_empty());
+    let mut wanted = use_signal(String::new);
     let record = &view.record;
     let rules = engine().game(&record.game).ok().and_then(|g| g.kind(&record.kind).ok()?.addons.clone());
     let Some(rules) = rules else { return rsx! {} };
@@ -30,10 +34,90 @@ pub fn Addons(view: ServerView) -> Element {
             value: if adding() { "otros" } else { "instalados" },
             onchange: move |id: String| adding.set(id == "otros"),
         }
+        Fresh { id: view.id.clone(), locked: view.phase.alive(), all: adding() }
         if adding() {
-            Search { view: view.clone(), rules }
+            Search { view: view.clone(), rules, text: wanted }
         } else {
-            Installed { view: view.clone(), rules, onadd: move |_| adding.set(true) }
+            Installed {
+                view: view.clone(),
+                rules,
+                onadd: move |name: String| {
+                    wanted.set(name);
+                    adding.set(true);
+                },
+            }
+        }
+    }
+}
+
+// ── Los que acaban de llegar ──────────────────────────────────
+
+/// Hay páginas que solo dejan descargar con el navegador. Lo que llegue de ellas
+/// a Descargas se pone con un clic. Sin `all`, solo lo que actualiza a otro.
+#[component]
+fn Fresh(id: String, locked: bool, all: bool) -> Element {
+    let id = use_hook(|| Signal::new(id));
+    let mut seen = use_signal(Vec::<Arrival>::new);
+    let putting = use_signal(|| false);
+    use_future(move || async move {
+        loop {
+            let now = engine().arrived_addons(&id.peek()).await.list;
+            if *seen.peek() != now {
+                seen.set(now);
+            }
+            sleep(EVERY).await;
+        }
+    });
+    let put = move |files: Vec<PathBuf>| {
+        let (id, done) = (id(), files.clone());
+        let work = async move {
+            for file in files {
+                engine().add_addon_file(&id, &file).await?;
+            }
+            Ok(())
+        };
+        go(putting, work, move |()| seen.write().retain(|a| !done.contains(&a.path)));
+    };
+    let list: Vec<Arrival> = seen().into_iter().filter(|a| all || matches!(a.what, Arrived::Addon(_, Some(_)))).collect();
+    let ready: Vec<PathBuf> =
+        list.iter().filter(|a| !locked || matches!(a.what, Arrived::Addon(_, None))).map(|a| a.path.clone()).collect();
+    if list.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        section { class: "stack",
+            div { class: "row row-apart",
+                h3 { "Recién descargados" }
+                if ready.len() > 1 {
+                    button { class: "btn btn-s", aria_busy: putting(), onclick: move |_| put(ready.clone()),
+                        if putting() { "Añadiendo" Wait {} } else { "Añadir los {ready.len()}" }
+                    }
+                }
+            }
+            ul { class: "list",
+                for one in list {
+                    if let Arrived::Addon(info, old) = one.what.clone() {
+                        li { key: "{one.path.display()}",
+                            div { class: "hit",
+                                Pic { src: pics::arrived(&words::file(&one.path)) }
+                                span { class: "hit-text",
+                                    strong { {info.name.clone().unwrap_or(words::file(&one.path))} }
+                                    span { class: "hit-about", "{info.summary}" }
+                                    span { class: "hit-facts nums", {info.version.clone().unwrap_or(words::file(&one.path))} }
+                                }
+                                button {
+                                    class: "btn btn-s",
+                                    aria_busy: putting(),
+                                    disabled: locked && old.is_some(),
+                                    title: if locked && old.is_some() { "Para cambiarlo, apaga antes el servidor" },
+                                    onclick: { let path = one.path.clone(); move |_| put(vec![path.clone()]) },
+                                    if old.is_some() { "Actualizar" } else { "Añadir" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -65,7 +149,7 @@ fn sorted(mut list: Vec<Addon>, order: Order, text: &str) -> Vec<Addon> {
 }
 
 #[component]
-fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<()>) -> Element {
+fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Element {
     let id = use_hook(|| view.id.clone());
     let text = use_signal(String::new);
     let mut order = use_signal(|| Order::Name);
@@ -78,7 +162,7 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<()>) -> Element
             div { class: "stack narrow",
                 p { class: "muted", "Todavía no hay ninguno. Lo que añadas aparece aquí con su versión y su página." }
                 div { class: "row",
-                    button { class: "btn btn-main", onclick: move |_| onadd.call(()), Icon { svg: icon::PLUS } "Añadir {rules.title.to_lowercase()}" }
+                    button { class: "btn btn-main", onclick: move |_| onadd.call(String::new()), Icon { svg: icon::PLUS } "Añadir {rules.title.to_lowercase()}" }
                 }
             }
         };
@@ -86,8 +170,9 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<()>) -> Element
     let record = &view.record;
     let locked = view.phase.alive();
     let pack = record.pack.as_ref();
-    let missing = engine().missing(&id);
+    let lacking = engine().lacking(&id);
     let unnamed = engine().unnamed(&id);
+    let outside = view.addons.iter().any(|a| a.record.as_ref().is_some_and(|r| !r.provider.inside()));
     let shared: Vec<&str> = record.addons.iter().filter(|a| a.friends).map(|a| a.title.as_str()).collect();
     let list = sorted(view.addons.to_vec(), order(), &text.read());
     let shown = open().and_then(|file| view.addons.iter().find(|a| a.file == file).cloned());
@@ -122,24 +207,24 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<()>) -> Element
             let id = id.clone();
             go(naming, async move { engine().identify(&id).await }, |found| {
                 if found == 0 {
-                    say("Ninguno está publicado en los sitios que conozco.".into());
+                    say("No están en Modrinth ni entre los de tus otros launchers.".into());
                 }
             });
         }
     };
     rsx! {
-        if !missing.is_empty() {
+        if !lacking.is_empty() {
             Notice {
                 bad: true,
-                title: if missing.len() == 1 { format!("Falta un {} del modpack", rules.one) } else { format!("Faltan {} del modpack", count(missing.len(), &rules)) },
-                text: if missing.len() == 1 {
-                    "Su autor solo deja descargarlo desde su página. Cuando lo tengas, añádelo con «Desde un archivo»."
-                } else {
-                    "Sus autores solo dejan descargarlos desde su página. Cuando los tengas, añádelos con «Desde un archivo»."
-                },
+                title: if lacking.len() == 1 { format!("Falta un {} que otro necesita", rules.one) } else { format!("Faltan {} que otros necesitan", count(lacking.len(), &rules)) },
+                text: "Sin eso, el servidor puede no encender.",
                 ul { class: "missing",
-                    for (name, page) in missing {
-                        li { key: "{page}", a { class: "link", href: "{page}", "{name}" } }
+                    for (name, who) in lacking {
+                        li { key: "{name}",
+                            button { r#type: "button", class: "link", onclick: { let name = name.clone(); move |_| onadd.call(name.clone()) }, "{name}" }
+                            if who.len() == 1 { ", lo pide " } else { ", lo piden " }
+                            {words::names(&who, 2)}
+                        }
                     }
                 }
             }
@@ -178,6 +263,7 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<()>) -> Element
                         Some(all) => format!("Se actualizaron {}.", words::names(all, 3)),
                         None => String::new(),
                     }
+                    if outside && renewed().is_some() { " Los de CurseForge se actualizan desde su página." }
                 }
             }
             if list.is_empty() {
@@ -225,7 +311,12 @@ fn picture(server: &str, addon: &Addon) -> String {
 
 #[component]
 fn Row(id: String, addon: Addon, locked: bool, version: String, onopen: EventHandler<String>) -> Element {
-    let waiting = addon.record.as_ref().is_some_and(|r| r.waiting);
+    let known = addon.record.as_ref();
+    let about = match (known.is_some_and(|r| r.waiting), !addon.enabled && known.is_some_and(|r| r.for_players)) {
+        (true, _) => format!("Apagado: no se encontró para la {version}"),
+        (_, true) => "Apagado: solo sirve para jugar".into(),
+        _ => addon.summary().to_string(),
+    };
     let (title, file, other) = (addon.title().to_string(), addon.file.clone(), addon.file.clone());
     let src = picture(&id, &addon);
     rsx! {
@@ -234,7 +325,7 @@ fn Row(id: String, addon: Addon, locked: bool, version: String, onopen: EventHan
                 button { r#type: "button", class: "mod-open", onclick: move |_| onopen.call(file.clone()),
                     Pic { src }
                     strong { "{title}" }
-                    span { if waiting { "Apagado: no se encontró para la {version}" } else { "{addon.summary()}" } }
+                    span { "{about}" }
                 }
             }
             td { class: "mod-version nums", title: addon.version().unwrap_or_default(), {addon.version().unwrap_or("Sin indicar")} }
@@ -273,11 +364,21 @@ fn Sheet(
     onclose: EventHandler<()>,
 ) -> Element {
     let server = use_hook(|| Signal::new(id.clone()));
-    let page = use_hook(|| Signal::new(project.clone()));
+    let page = use_hook(|| {
+        let mut project = project.clone();
+        // Los que apuntó otro launcher no traen descripción: vale la del archivo.
+        if let (Some(page), Some(addon)) = (project.as_mut().filter(|p| p.summary.is_empty()), &addon) {
+            page.summary = addon.summary().into();
+        }
+        Signal::new(project)
+    });
     let mut picked = use_signal(|| None::<String>);
     let busy = use_signal(|| false);
+    // Hay sitios que solo enseñan sus versiones en un navegador.
+    let outside = project.as_ref().is_some_and(|p| !p.provider.inside());
+    let choose = project.is_some() && !fixed && !outside;
     let uploads = use_resource(move || async move {
-        let (server, project) = (server(), page()?);
+        let (server, project) = (server(), page().filter(|p| p.provider.inside())?);
         attempt(async move { engine().uploads(&server, &project).await }).await
     });
     let current = addon.as_ref().and_then(|a| a.record.as_ref()).map(|r| r.upload.clone()).unwrap_or_default();
@@ -347,7 +448,10 @@ fn Sheet(
                     }
                 }
             }
-            if project.is_some() && !fixed {
+            if outside && !fixed {
+                p { class: "small muted", "Para ponerlo al día, descarga la versión nueva desde su página: aparecerá en esta pestaña." }
+            }
+            if choose {
                 div { class: "field",
                     label { r#for: "version-mod", "Versión" }
                     select {
@@ -367,7 +471,7 @@ fn Sheet(
                     }
                     p { id: "version-mod-ayuda", class: "help",
                         if by_hand {
-                            "Su autor solo deja descargarla desde su página. Después, añádela con «Desde un archivo»."
+                            "Su autor solo deja descargarla desde su página. Cuando la tengas, aparecerá en esta pestaña."
                         } else if locked && file.is_some() {
                             "Para cambiarla, apaga antes el servidor."
                         }
@@ -379,7 +483,7 @@ fn Sheet(
                     button { r#type: "button", class: "btn btn-danger", disabled: locked || busy(), onclick: remove, Icon { svg: icon::TRASH } "Quitar" }
                 }
                 button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| onclose.call(()), "Cerrar" }
-                if project.is_some() && !fixed {
+                if choose {
                     button {
                         r#type: "button",
                         class: "btn btn-main",
@@ -411,22 +515,17 @@ fn upload_label(upload: &Upload, current: &str) -> String {
 // ── Buscar ────────────────────────────────────────────────────
 
 #[component]
-fn Search(view: ServerView, rules: Rules) -> Element {
+fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
     let id = use_hook(|| Signal::new(view.id.clone()));
     let sites = use_hook(|| engine().sites(&id.peek()));
     let mut one = use_signal(|| None::<Provider>);
-    let text = use_signal(String::new);
     let mut open = use_signal(|| None::<Project>);
     let all = use_hook(|| Signal::new(sites.clone()));
     let finding = use_finding(
         move || (one(), text().trim().to_string()),
         move |(site, text), page| -> Answer {
             Box::pin(async move {
-                let ready = |s: &Provider| *s != Provider::CurseForge || engine().has_curseforge();
-                let sites: Vec<Provider> = match site {
-                    Some(site) => vec![site],
-                    None => all.peek().iter().copied().filter(ready).collect(),
-                };
+                let sites: Vec<Provider> = site.map_or_else(|| all.peek().clone(), |site| vec![site]);
                 match engine().search_addons(&id(), &sites, &text, page).await {
                     Ok(results) => results,
                     Err(e) => Results {
@@ -439,32 +538,36 @@ fn Search(view: ServerView, rules: Rules) -> Element {
     );
     let record = &view.record;
     let ready = !matches!(view.phase, Phase::Installing | Phase::NotInstalled(_));
-    let keyless = sites.contains(&Provider::CurseForge) && !has_key();
+    // CurseForge no contesta a los programas: se busca en su página.
+    let outside = engine().curseforge(&id.peek(), &text.read());
     let installed = view.record.clone();
     let shown = open();
     rsx! {
         div { class: "stack",
             div { class: "toolbar",
                 SearchField { id: "buscar", label: "Buscar {rules.title.to_lowercase()} para la {record.version}", placeholder: "Nombre o para qué sirve, en inglés", value: text }
-                Sites { sites: sites.clone(), all: true, value: one(), onchange: move |site| one.set(site) }
-            }
-            if keyless && one() == Some(Provider::CurseForge) {
-                KeyCard { onready: move |_| finding.again.call(()) }
-            } else {
-                if keyless && one().is_none() {
-                    p { class: "small muted",
-                        "Aquí no sale lo de CurseForge, que pide una clave. "
-                        button { r#type: "button", class: "link", onclick: move |_| one.set(Some(Provider::CurseForge)), "Poner la mía" }
+                div { class: "row",
+                    if sites.len() > 1 {
+                        Sites { sites: sites.clone(), all: true, value: one(), onchange: move |site| one.set(site) }
+                    }
+                    if let Some(page) = outside {
+                        button { r#type: "button", class: "btn", title: "Se abre en tu navegador. Lo que descargues aparece aquí.", onclick: move |_| browse(&page),
+                            "Buscar en CurseForge"
+                            Icon { svg: icon::LINK }
+                        }
                     }
                 }
-                Hits {
-                    finding,
-                    nothing: "Ninguno coincide con «{text}» en la {record.version}. Prueba con otra palabra.",
-                    have: move |project: Project| installed.addons.iter().any(|a| a.is(&project)),
-                    onpick: move |project| open.set(Some(project)),
-                }
             }
-            p { class: "small muted", "Son obra de otras personas: añade solo los que conozcas o tengan muchas descargas." }
+            Hits {
+                finding,
+                nothing: "Ninguno coincide con «{text}» en la {record.version}. Prueba con otra palabra.",
+                have: move |project: Project| installed.addons.iter().any(|a| a.is(&project)),
+                onpick: move |project| open.set(Some(project)),
+            }
+            p { class: "small muted",
+                "Son obra de otras personas: añade solo los que conozcas o tengan muchas descargas. "
+                "Lo que descargues de CurseForge con tu navegador aparece en esta pestaña para añadirlo."
+            }
         }
         if let Some(project) = shown {
             Sheet {

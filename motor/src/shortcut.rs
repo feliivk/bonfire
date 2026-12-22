@@ -83,7 +83,7 @@ fn icon_file(chosen: &Icon, color: Flame, picture: Option<&[u8]>) -> Result<Vec<
 }
 
 #[cfg(windows)]
-pub use windows::{desktop, read_link, write_link};
+pub use windows::{desktop, downloads, read_link, write_link};
 
 #[cfg(windows)]
 mod windows {
@@ -95,8 +95,10 @@ mod windows {
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
         IPersistFile, STGM_READ,
     };
-    use windows::Win32::UI::Shell::{FOLDERID_Desktop, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink};
-    use windows::core::{Interface, PCWSTR};
+    use windows::Win32::UI::Shell::{
+        FOLDERID_Desktop, FOLDERID_Downloads, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink,
+    };
+    use windows::core::{GUID, Interface, PCWSTR};
 
     fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
         text.as_ref().encode_wide().chain([0]).collect()
@@ -124,10 +126,19 @@ mod windows {
 
     /// El escritorio de verdad, aunque esté en OneDrive.
     pub fn desktop() -> Option<PathBuf> {
+        known(&FOLDERID_Desktop)
+    }
+
+    /// La carpeta de Descargas, aunque el usuario la haya movido.
+    pub fn downloads() -> Option<PathBuf> {
+        known(&FOLDERID_Downloads)
+    }
+
+    fn known(folder: &GUID) -> Option<PathBuf> {
         // SAFETY: Windows devuelve un texto terminado en cero que hay que
         // liberar una vez, y se libera después de copiarlo.
         unsafe {
-            let found = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None).ok()?;
+            let found = SHGetKnownFolderPath(folder, KF_FLAG_DEFAULT, None).ok()?;
             let path = found.to_string().ok().map(PathBuf::from);
             CoTaskMemFree(Some(found.0 as *const c_void));
             path
@@ -172,6 +183,16 @@ mod windows {
 #[cfg(not(windows))]
 pub fn desktop() -> Option<PathBuf> {
     std::env::home_dir().map(|h| h.join("Desktop")).filter(|d| d.is_dir())
+}
+
+/// En Linux la carpeta se llama según el idioma, y este archivo dice cómo.
+#[cfg(not(windows))]
+pub fn downloads() -> Option<PathBuf> {
+    let home = std::env::home_dir()?;
+    let told = std::fs::read_to_string(home.join(".config/user-dirs.dirs")).unwrap_or_default();
+    let named = told.lines().find_map(|l| l.strip_prefix("XDG_DOWNLOAD_DIR=")).map(|v| v.trim_matches('"'));
+    let named = named.map(|v| v.strip_prefix("$HOME/").map_or_else(|| PathBuf::from(v), |rest| home.join(rest)));
+    [named, Some(home.join("Downloads"))].into_iter().flatten().find(|d| d.is_dir())
 }
 
 #[cfg(not(windows))]

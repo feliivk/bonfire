@@ -1,7 +1,6 @@
-//! Buscar en Modrinth, CurseForge y Hangar: lo que comparten los mods y los
-//! modpacks.
+//! Buscar en Modrinth y Hangar: lo que comparten los mods y los modpacks.
 
-use crate::ui::{Icon, Pic, Segments, Wait, attempt, go, icon};
+use crate::ui::{Icon, Pic, Segments, Wait, attempt, icon};
 use crate::{engine, words};
 use dioxus::core::Task;
 use dioxus::prelude::*;
@@ -225,83 +224,6 @@ pub fn About(project: ReadSignal<Project>) -> Element {
             }
             for (name, url) in links {
                 a { key: "{url}", class: "link", href: "{url}", "{name}" }
-            }
-        }
-    }
-}
-
-/// Pide la clave de CurseForge, que es de cada persona.
-/// Si hay clave de CurseForge guardada. Avisa a lo que esté a la vista cuando
-/// cambia.
-static KEY: GlobalSignal<bool> = Signal::global(|| engine().has_curseforge());
-
-pub fn has_key() -> bool {
-    KEY()
-}
-
-/// Borra la clave de este PC.
-pub fn forget_key(busy: Signal<bool>) {
-    go(busy, async { engine().set_curseforge(None).await }, |()| *KEY.write() = false);
-}
-
-#[component]
-pub fn KeyCard(onready: EventHandler<()>) -> Element {
-    let mut key = use_signal(String::new);
-    let mut error = use_signal(|| None::<String>);
-    let mut busy = use_signal(|| false);
-    rsx! {
-        form {
-            class: "key",
-            onsubmit: move |e| {
-                e.prevent_default();
-                if busy() {
-                    return;
-                }
-                busy.set(true);
-                error.set(None);
-                let text = key();
-                spawn(async move {
-                    let done = engine().set_curseforge(Some(&text)).await;
-                    busy.set(false);
-                    match done {
-                        Ok(()) => {
-                            key.set(String::new());
-                            *KEY.write() = true;
-                            onready.call(());
-                        }
-                        Err(e) => error.set(Some(format!("{e:#}"))),
-                    }
-                });
-            },
-            div { class: "field",
-                label { r#for: "clave", "Tu clave de CurseForge" }
-                div { class: "order",
-                    input {
-                        id: "clave",
-                        class: "input mono",
-                        r#type: "password",
-                        autocomplete: "off",
-                        spellcheck: "false",
-                        aria_invalid: error().is_some(),
-                        aria_describedby: "clave-ayuda",
-                        value: "{key}",
-                        oninput: move |e| {
-                            error.set(None);
-                            key.set(e.value());
-                        },
-                    }
-                    button { r#type: "submit", class: "btn", aria_busy: busy(), disabled: key().trim().is_empty(),
-                        if busy() { "Probando" Wait {} } else { "Guardar" }
-                    }
-                }
-                if let Some(why) = error() {
-                    p { class: "help", "data-error": "", role: "alert", "{why}" }
-                }
-                p { id: "clave-ayuda", class: "help",
-                    "CurseForge solo deja buscar con una clave personal. Se pide en "
-                    a { class: "link", href: "https://console.curseforge.com", "su consola" }
-                    " y se pega aquí una sola vez: queda guardada en este PC."
-                }
             }
         }
     }

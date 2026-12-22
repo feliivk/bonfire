@@ -154,6 +154,19 @@ pub fn reveal(path: &std::path::Path) {
     }
 }
 
+/// En los ensayos no se abre el navegador de nadie: se le cuenta a esto.
+pub static BROWSER: OnceLock<fn(&str)> = OnceLock::new();
+
+/// Abre una página en el navegador del usuario.
+pub fn browse(page: &str) {
+    let open = |page: &str| {
+        if webbrowser::open(page).is_err() {
+            tell("No se pudo abrir tu navegador.".into());
+        }
+    };
+    BROWSER.get().map_or_else(|| open(page), |told| told(page));
+}
+
 /// Usa el portapapeles. En Linux lo copiado desaparece con quien lo copió, así
 /// que se guarda abierto.
 fn clipboard<T>(work: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> Result<T, arboard::Error> {
@@ -201,7 +214,7 @@ pub mod icon {
     }
     icons! {
         ARCHIVE = "archive", CHECK = "check", CHEVRON = "chevron-down", CLOSE = "close", COPY = "copy", DOWNLOAD = "download",
-        EDIT = "pencil", FOLDER = "folder", HOME = "home", IMAGE = "image", INFO = "circle-info", JOIN = "login", KEY = "key",
+        EDIT = "pencil", FOLDER = "folder", HOME = "home", IMAGE = "image", INFO = "circle-info", JOIN = "login",
         LINK = "external-link", MONITOR = "monitor", MORE = "more-horizontal", PACKAGE = "package", PLUS = "plus", POWER = "power",
         RELOAD = "reload", SEARCH = "search", TRASH = "trash", UNDO = "undo", UPLOAD = "upload", WARNING = "warning-diamond",
     }

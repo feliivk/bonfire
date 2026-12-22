@@ -34,6 +34,8 @@ pub struct Installed {
     pub friends: bool,
     /// Lo apagó bonfire porque no lo encontró para este Minecraft.
     pub waiting: bool,
+    /// Lo apagó bonfire porque solo sirve en el PC de quien juega.
+    pub for_players: bool,
 }
 
 impl Installed {
@@ -54,6 +56,7 @@ impl Installed {
             dependency: false,
             friends: project.friends,
             waiting: false,
+            for_players: false,
         }
     }
 
@@ -272,6 +275,41 @@ pub fn list(dir: &Path, records: &[Installed], before: &[Addon]) -> Vec<Addon> {
     all
 }
 
+/// Los encendidos que solo sirven en el PC de quien juega, y con los que un
+/// servidor puede no abrir: los que lo dicen por dentro, los de `told` y los
+/// que no funcionan sin alguno de esos.
+pub fn only_for_players(all: &[Addon], loaders: &[String], told: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let on: Vec<&Addon> = all.iter().filter(|a| a.enabled).collect();
+    let mut out: Vec<bool> = on.iter().map(|a| a.info.client_only || told(&a.file)).collect();
+    loop {
+        let has = |id: &str, off: bool| on.iter().zip(&out).any(|(a, o)| *o == off && a.info.has(id));
+        // Lo que no trae nadie no dice nada: quizá es opcional de verdad.
+        let left = |a: &Addon| a.info.needs_on(loaders).any(|id| !has(id, false) && has(id, true));
+        let more: Vec<usize> = (0..on.len()).filter(|i| !out[*i] && left(on[*i])).collect();
+        if more.is_empty() {
+            break;
+        }
+        more.into_iter().for_each(|i| out[i] = true);
+    }
+    on.iter().zip(out).filter(|(_, out)| *out).map(|(a, _)| a.file.clone()).collect()
+}
+
+/// Lo que piden los encendidos y no trae ninguno: el nombre interno de lo que
+/// falta y quién lo pide.
+pub fn lacking<'a>(all: &'a [Addon], loaders: &[String]) -> Vec<(String, Vec<&'a str>)> {
+    let on: Vec<&Addon> = all.iter().filter(|a| a.enabled).collect();
+    let mut out: Vec<(String, Vec<&str>)> = vec![];
+    for one in &on {
+        for id in one.info.needs_on(loaders).filter(|id| !on.iter().any(|a| a.info.has(id))) {
+            match out.iter_mut().find(|(known, _)| known.eq_ignore_ascii_case(id)) {
+                Some((_, who)) => who.push(one.title()),
+                None => out.push((id.to_string(), vec![one.title()])),
+            }
+        }
+    }
+    out
+}
+
 pub fn find(dir: &Path, file: &str) -> Result<PathBuf> {
     ensure!(safe_name(file), "Ese archivo no existe.");
     let ways = ["", OFF, OFF_TOO].map(|end| dir.join(format!("{file}{end}")));
@@ -349,6 +387,30 @@ mod tests {
         // La segunda vez no se abre lo que no cambió.
         let again = list(&dir, &[], &all);
         assert!(again.iter().all(|a| all.iter().any(|b| Arc::ptr_eq(&a.info, &b.info))));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn aparta_los_que_son_solo_para_jugar() {
+        let dir = temp("jugar");
+        let card = |id: &str, needs: &str, top: &str| {
+            let toml = format!("{top}\n[[mods]]\nmodId=\"{id}\"\n");
+            let needs = needs.split_whitespace().map(|n| format!("[[dependencies.{id}]]\nmodId=\"{n}\"\nmandatory=true\n"));
+            zip(&[("META-INF/mods.toml", (toml + &needs.collect::<String>()).as_bytes())])
+        };
+        put(&dir, "sombras.jar", card("sombras", "", "clientSideOnly=true"));
+        put(&dir, "retoque.jar", card("retoque", "sombras", ""));
+        put(&dir, "del-retoque.jar", card("delretoque", "retoque biblioteca", ""));
+        put(&dir, "biblioteca.jar", card("biblioteca", "", ""));
+        put(&dir, "zombis.jar", card("zombis", "biblioteca nadie", ""));
+        put(&dir, "menu.jar", card("menu", "", ""));
+        let (all, forge) = (list(&dir, &[], &[]), ["forge".to_string()]);
+        let off = only_for_players(&all, &forge, &|file| file == "menu.jar");
+        assert_eq!(off, ["del-retoque.jar", "menu.jar", "retoque.jar", "sombras.jar"]);
+        off.iter().for_each(|file| enable(&dir, file, false).unwrap());
+        let all = list(&dir, &[], &[]);
+        assert!(only_for_players(&all, &forge, &|_| false).is_empty());
+        assert_eq!(lacking(&all, &forge), [("nadie".to_string(), vec!["zombis"])]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

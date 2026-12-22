@@ -8,7 +8,8 @@
 //! - `ENSAYO_AMIGO=puerto`: abre también el bonfire de un amigo que nos invitó.
 //! - `ENSAYO_RED=internet`: usa la red de verdad en vez de quedarse en este PC.
 //! - `ENSAYO_LENTO=ms`: lo que tarda cada trozo de una descarga.
-//! - `ENSAYO_PC=1`: deja en `pc` un servidor como los que se montan a mano.
+//! - `ENSAYO_PC=1`: deja en `pc` un servidor como los que se montan a mano y la
+//!   instancia de otro launcher.
 //!
 //! Archivos de la carpeta, que se pueden cambiar sobre la marcha:
 //! - `amigo.txt`: una orden para el amigo.
@@ -16,7 +17,10 @@
 //! - `elegir.txt`: la ruta que se «elige» la próxima vez que se pida una.
 //! - `rotos`: mientras exista, las descargas llegan dañadas.
 //! - `bluemap`: ese plugin ya salió para la 26.4.
-//! - `pc`: donde se buscan servidores que ya se tuvieran.
+//! - `navegador.txt`: la última página que se abriría en el navegador.
+//! - `pc`: donde se buscan servidores e instancias que ya se tuvieran.
+//! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack o un mod.
+//! - `Descargas`: la carpeta que se mira.
 
 #[path = "../../motor/tests/origen/mod.rs"]
 mod origen;
@@ -24,7 +28,7 @@ mod origen;
 use motor::addons::Installed;
 use motor::art::Flame;
 use motor::sources::Endpoints;
-use motor::{Config, Engine, NewServer, NewWay, Phase};
+use motor::{Config, Engine, NewServer, NewWay, Phase, Places};
 use origen::Origin;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -52,8 +56,31 @@ fn config(dir: &Path) -> Config {
         },
         helper: origen::fake_server(),
         system_java: false,
-        places: Some(vec![self::dir().join("pc")]),
+        places: places(),
     }
+}
+
+fn places() -> Places {
+    let here = dir().join("pc");
+    Places { servers: vec![here.clone()], launchers: vec![here.join("instances")], downloads: Some(dir().join("Descargas")) }
+}
+
+/// Lo que el navegador del usuario bajaría de una página.
+fn arrive(name: &str) {
+    let body = match name {
+        "server-pack.zip" => origen::pc::server_pack(),
+        "modpack.zip" => origen::pc::client_pack(),
+        mod_ => {
+            let (slug, version) = mod_.trim_end_matches(".jar").rsplit_once('-').unwrap();
+            origen::addon(slug, version)
+        }
+    };
+    // Como los de verdad: primero a medias y con otro nombre.
+    let (half, whole) = (dir().join("Descargas").join(format!("{name}.crdownload")), dir().join("Descargas").join(name));
+    std::fs::create_dir_all(half.parent().unwrap()).unwrap();
+    std::fs::write(&half, body).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    std::fs::rename(half, whole).unwrap();
 }
 
 /// Lo que eligió el guion en lugar de la ventana de Windows.
@@ -79,6 +106,10 @@ fn main() {
             loop {
                 origin.corrupt.store(dir().join("rotos").exists(), Ordering::Relaxed);
                 origin.late.store(dir().join("bluemap").exists(), Ordering::Relaxed);
+                if let Ok(name) = std::fs::read_to_string(dir().join("bajar.txt")) {
+                    let _ = std::fs::remove_file(dir().join("bajar.txt"));
+                    std::thread::spawn(move || arrive(name.trim()));
+                }
                 sleep(Duration::from_millis(50)).await;
             }
         })
@@ -89,6 +120,7 @@ fn main() {
         // Que solo escuche en este PC: si no, Windows pide permiso.
         let properties = std::fs::read_to_string(files.join("server.properties")).unwrap();
         std::fs::write(files.join("server.properties"), properties + "server-ip=127.0.0.1\n").unwrap();
+        origen::pc::prism(&dir().join("pc"));
     }
     bonfire::run(
         config(&dir().join("bonfire")),
@@ -100,6 +132,7 @@ fn main() {
                 }
             },
             picks: picked,
+            browser: |page| std::fs::write(dir().join("navegador.txt"), page).unwrap(),
             again: vec![std::env::args().nth(1).unwrap()],
         }),
     )

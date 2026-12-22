@@ -1,0 +1,634 @@
+//! Las instancias de otros launchers: el Minecraft con el que ya se juega, con
+//! sus mods puestos. De ahí sale un servidor igual sin descargarlos otra vez, y
+//! lo que el launcher apuntó de cada uno sirve para ponerles nombre.
+
+use crate::addons::{self, Installed};
+use crate::detect::{self, Found, Shape, pretty};
+use crate::engine::Engine;
+use crate::files;
+use crate::packs::{self, Target};
+use crate::profile::{Profile, Source};
+use crate::providers::Provider;
+use crate::server::{Advanced, PackInfo, Server, usual_world};
+use crate::tree::Tree;
+use crate::worlds;
+use anyhow::{Context, Result, ensure};
+use chrono::{DateTime, Local, NaiveDateTime, Utc};
+use serde::Deserialize;
+use serde_json::Value as Json;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// La ficha de una instancia de Prism Launcher, MultiMC o PolyMC.
+const PRISM: &str = "mmc-pack.json";
+/// La de la aplicación de CurseForge.
+const CURSE: &str = "minecraftinstance.json";
+
+/// Lo que cada pieza de Prism Launcher significa aquí.
+const PIECES: [(&str, Source); 3] =
+    [("net.neoforged", Source::NeoForge), ("net.minecraftforge", Source::Forge), ("net.fabricmc.fabric-loader", Source::Fabric)];
+
+/// Lo que un servidor siempre usa.
+const OURS: [&str; 5] = ["mods", "config", "defaultconfigs", "kubejs", "scripts"];
+
+/// Lo que es de quien juega, o lo que el juego vuelve a crear.
+const THEIRS: [&str; 24] = [
+    "assets",
+    "backups",
+    "bin",
+    "crash-reports",
+    "downloads",
+    "emotes",
+    "essential",
+    "journeymap",
+    "libraries",
+    "local",
+    "logs",
+    "natives",
+    "resourcepacks",
+    "runtime",
+    "saves",
+    "schematics",
+    "screenshots",
+    "server-resource-packs",
+    "shaderpacks",
+    "simplebackups",
+    "stats",
+    "texturepacks",
+    "versions",
+    "voicechat_recordings",
+];
+const THEIRS_TOO: [&str; 5] = [".", "distant_horizons", "fancymenu", "replay", "xaero"];
+
+/// Una carpeta que nadie conoce y pesa más que esto no es configuración.
+const HEAVY: u64 = 256 << 20;
+
+/// Una instancia ya leída.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Instance {
+    name: String,
+    target: Target,
+    /// Dónde está el juego dentro de la instancia, con su barra al final. Vacío
+    /// si es la misma carpeta.
+    game: String,
+    icon: Option<Vec<u8>>,
+    pack: Option<PackInfo>,
+    /// Las carpetas que se copian además de las de siempre.
+    more: HashSet<String>,
+    /// Lo que el launcher apuntó de cada mod, por su archivo.
+    cards: HashMap<String, Card>,
+}
+
+/// Un mod, según el launcher que lo instaló.
+#[derive(Clone, Debug, PartialEq)]
+struct Card {
+    record: Installed,
+    /// La huella SHA-1, si la apuntó.
+    sha1: String,
+}
+
+pub(crate) fn read(tree: &Tree) -> Result<Option<Instance>> {
+    if tree.has(PRISM) && tree.has("instance.cfg") {
+        return prism(tree).map(Some);
+    }
+    if tree.has(CURSE) { curse(tree).map(Some) } else { Ok(None) }
+}
+
+/// Si esa carpeta es la del juego de una instancia, la de la instancia entera.
+pub(crate) fn whole(path: &Path) -> Option<&Path> {
+    path.parent().filter(|up| up.join(PRISM).is_file() && !path.join(PRISM).exists())
+}
+
+// ── Prism Launcher y parientes ────────────────────────────────
+
+/// Las líneas `clave=valor` de su configuración.
+fn ini(text: &str) -> HashMap<String, String> {
+    let pair = |line: &str| {
+        let (key, value) = line.split_once('=')?;
+        Some((key.trim().to_string(), unquote(value.trim())))
+    };
+    text.lines().filter(|l| !l.starts_with(['[', '#', ';'])).filter_map(pair).collect()
+}
+
+/// Lo que va entre comillas trae escrito con barras lo que no es texto simple.
+fn unquote(value: &str) -> String {
+    let value = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value);
+    let (mut out, mut rest) = (String::new(), value.chars().peekable());
+    while let Some(c) = rest.next() {
+        match (c, if c == '\\' { rest.next() } else { None }) {
+            ('\\', Some('x')) => {
+                let mut code = 0;
+                for _ in 0..4 {
+                    let Some(digit) = rest.peek().and_then(|c| c.to_digit(16)) else { break };
+                    code = code * 16 + digit;
+                    rest.next();
+                }
+                out.extend(char::from_u32(code));
+            }
+            ('\\', Some('n' | 'r' | 't')) => out.push(' '),
+            ('\\', Some(other)) => out.push(other),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+#[derive(Deserialize)]
+struct Pieces {
+    components: Vec<Piece>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Piece {
+    uid: String,
+    version: Option<String>,
+    cached_version: Option<String>,
+}
+
+fn prism(tree: &Tree) -> Result<Instance> {
+    let raw = tree.bytes(PRISM, 4 << 20).unwrap_or_default();
+    let list: Pieces = serde_json::from_slice(&raw).context("La ficha de esa instancia está dañada.")?;
+    let piece = |uid: &str| {
+        let found = list.components.iter().find(|c| c.uid == uid)?;
+        found.version.clone().or(found.cached_version.clone())
+    };
+    ensure!(piece("org.quiltmc.quilt-loader").is_none(), "Esa instancia usa Quilt, y bonfire todavía no sabe montarlo.");
+    let version = piece("net.minecraft").context("Esa instancia no dice qué Minecraft usa.")?;
+    let loader = PIECES.iter().find_map(|(uid, source)| Some((*source, piece(uid)?)));
+    let (source, loader) = loader.map_or((Source::Mojang, None), |(source, loader)| (source, Some(loader)));
+
+    let told = ini(&tree.text("instance.cfg").unwrap_or_default());
+    let get = |key: &str| told.get(key).filter(|v| !v.trim().is_empty()).cloned();
+    let game = ["minecraft", ".minecraft"].into_iter().find(|g| tree.under(g).next().is_some()).unwrap_or("minecraft");
+    let provider = match get("ManagedPackType").as_deref() {
+        Some("flame") => Some(Provider::CurseForge),
+        Some("modrinth") => Some(Provider::Modrinth),
+        _ => None,
+    };
+    let pack = provider.filter(|_| get("ManagedPack").as_deref() == Some("true")).zip(get("ManagedPackID"));
+    let pack = pack.map(|(provider, project)| PackInfo {
+        provider,
+        slug: project.clone(),
+        project,
+        title: get("ManagedPackName").or(get("name")).unwrap_or_default(),
+        upload: get("ManagedPackVersionID").unwrap_or_default(),
+        version: get("ManagedPackVersionName").unwrap_or_default(),
+    });
+    // Al instalar un modpack, apunta lo que copió fuera de la lista de mods.
+    let lists = ["flame/overrides.txt", "mrpack/overrides.txt", "mrpack/server-overrides.txt"];
+    let brought: Vec<String> = lists.iter().filter_map(|f| tree.text(f)).flat_map(|t| folders(t.lines())).collect();
+    let index = format!("{game}/mods/.index");
+    let cards = tree.under(&index).filter_map(|file| prism_card(&tree.text(&format!("{index}/{file}"))?)).collect();
+    Ok(Instance {
+        name: get("name").unwrap_or_default(),
+        target: (source, version, loader),
+        icon: get("iconKey").and_then(|key| picture(tree, &key)),
+        pack,
+        more: more(tree, game, brought),
+        game: format!("{game}/"),
+        cards,
+    })
+}
+
+/// Un archivo de los que Prism Launcher guarda por cada mod.
+fn prism_card(text: &str) -> Option<(String, Card)> {
+    let data: toml::Table = text.parse().ok()?;
+    let word = |table: Option<&toml::Value>, key: &str| match table?.get(key)? {
+        toml::Value::String(text) => Some(text.clone()),
+        toml::Value::Integer(number) => Some(number.to_string()),
+        _ => None,
+    };
+    let own = |key: &str| data.get(key).and_then(|v| v.as_str()).map(String::from);
+    let (file, update, download) = (own("filename")?, data.get("update"), data.get("download"));
+    let from = |site: &str| update.and_then(|u| u.get(site));
+    let (provider, project, upload) = match (from("curseforge"), from("modrinth")) {
+        (Some(site), _) => (Provider::CurseForge, word(Some(site), "project-id")?, word(Some(site), "file-id")),
+        (None, Some(site)) => (Provider::Modrinth, word(Some(site), "mod-id")?, word(Some(site), "version")),
+        _ => return None,
+    };
+    let side = own("side").unwrap_or_default();
+    let sha1 = word(download, "hash").filter(|_| word(download, "hash-format").as_deref() == Some("sha1"));
+    let record = Installed {
+        provider,
+        page: provider.mod_page(&project),
+        project,
+        title: own("name").unwrap_or_default(),
+        upload: upload.unwrap_or_default(),
+        version: own("x-prismlauncher-version-number").unwrap_or_default(),
+        file: file.clone(),
+        friends: side != "server" && side != "client",
+        for_players: side == "client",
+        ..Installed::default()
+    };
+    Some((file, Card { record, sha1: sha1.unwrap_or_default() }))
+}
+
+/// El dibujo de la instancia: Prism Launcher los guarda todos juntos, y al
+/// exportar una pone el suyo dentro.
+fn picture(tree: &Tree, key: &str) -> Option<Vec<u8>> {
+    files::inside(key)?;
+    let ends = ["png", "jpg", "jpeg", "webp"];
+    let all = tree.folder().and_then(|dir| Some(dir.parent()?.parent()?.join("icons")));
+    let shared = || ends.iter().find_map(|end| std::fs::read(all.as_ref()?.join(format!("{key}.{end}"))).ok());
+    ends.iter().find_map(|end| tree.bytes(&format!("{key}.{end}"), 8 << 20)).or_else(shared)
+}
+
+// ── La aplicación de CurseForge ───────────────────────────────
+
+fn word(value: &Json) -> Option<String> {
+    let text = value.as_str().map(String::from).or_else(|| value.as_u64().filter(|n| *n != 0).map(|n| n.to_string()))?;
+    Some(text.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+fn curse(tree: &Tree) -> Result<Instance> {
+    let raw = tree.bytes(CURSE, 128 << 20).unwrap_or_default();
+    let told: Json = serde_json::from_slice(&raw).context("La ficha de esa instancia está dañada.")?;
+    let loader = &told["baseModLoader"];
+    let version = word(&told["gameVersion"]).or_else(|| word(&loader["minecraftVersion"]));
+    let version = version.context("Esa instancia no dice qué Minecraft usa.")?;
+    let (source, loader) = match word(&loader["name"]) {
+        Some(name) => packs::loader(&name, &version)?,
+        None => (Source::Mojang, None),
+    };
+    let (pack, list) = (&told["installedModpack"], &told["manifest"]);
+    let pack = word(&pack["addonID"]).or_else(|| word(&told["projectID"])).map(|project| PackInfo {
+        provider: Provider::CurseForge,
+        slug: project.clone(),
+        project,
+        title: word(&pack["name"]).or_else(|| word(&list["name"])).or_else(|| word(&told["name"])).unwrap_or_default(),
+        upload: word(&pack["installedFile"]["id"]).or_else(|| word(&told["fileID"])).unwrap_or_default(),
+        version: word(&list["version"]).unwrap_or_default(),
+    });
+    let brought = told["modpackOverrides"].as_array().into_iter().flatten().filter_map(|o| o.as_str());
+    Ok(Instance {
+        name: word(&told["name"]).unwrap_or_default(),
+        target: (source, version, loader),
+        icon: word(&told["profileImagePath"]).filter(|_| tree.folder().is_some()).and_then(|p| std::fs::read(p).ok()),
+        pack,
+        more: more(tree, "", folders(brought)),
+        game: String::new(),
+        cards: curse_cards(&told),
+    })
+}
+
+fn curse_cards(told: &Json) -> HashMap<String, Card> {
+    told["installedAddons"].as_array().into_iter().flatten().filter_map(curse_card).collect()
+}
+
+fn curse_card(one: &Json) -> Option<(String, Card)> {
+    let upload = &one["installedFile"];
+    let file = word(&one["fileNameOnDisk"]).or_else(|| word(&upload["fileNameOnDisk"])).or_else(|| word(&upload["fileName"]))?;
+    let file = file.strip_suffix(".disabled").unwrap_or(&file).to_string();
+    let project = word(&one["addonID"]).filter(|_| file.ends_with(".jar"))?;
+    let says = |side: &str| upload["gameVersion"].as_array().into_iter().flatten().any(|v| v == side);
+    let for_players = says("Client") && !says("Server");
+    let hash =
+        |kind: u64| upload["hashes"].as_array().into_iter().flatten().find(|h| h["type"] == kind).and_then(|h| word(&h["value"]));
+    let theirs = |url: &String| url.starts_with("https://www.curseforge.com/");
+    let record = Installed {
+        provider: Provider::CurseForge,
+        page: word(&one["webSiteURL"]).filter(theirs).unwrap_or_else(|| Provider::CurseForge.mod_page(&project)),
+        project,
+        title: word(&one["name"]).unwrap_or_default(),
+        author: word(&one["primaryAuthor"]).unwrap_or_default(),
+        icon: word(&one["thumbnailUrl"]).filter(|u| u.starts_with("https://")),
+        upload: word(&upload["id"]).unwrap_or_default(),
+        date: word(&upload["fileDate"]).and_then(|d| day(&d)),
+        file: file.clone(),
+        friends: !for_players,
+        for_players,
+        ..Installed::default()
+    };
+    Some((file, Card { record, sha1: hash(1).unwrap_or_default() }))
+}
+
+fn day(text: &str) -> Option<NaiveDateTime> {
+    text.parse::<DateTime<Utc>>().ok().map(|d| d.with_timezone(&Local).naive_local())
+}
+
+// ── Lo que se trae de una instancia ───────────────────────────
+
+/// La primera carpeta de cada ruta.
+fn folders<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
+    paths.filter_map(|p| p.split_once(['/', '\\'])).map(|(top, _)| top.to_string()).collect()
+}
+
+fn theirs(folder: &str) -> bool {
+    let folder = folder.to_lowercase();
+    THEIRS.contains(&folder.as_str()) || THEIRS_TOO.iter().any(|start| folder.starts_with(start))
+}
+
+/// Qué carpetas hacen falta además de las de siempre: las que trajo el modpack
+/// o, si no se sabe cuáles fueron, las que no son del jugador ni pesan mucho.
+fn more(tree: &Tree, game: &str, brought: Vec<String>) -> HashSet<String> {
+    let mut out: HashSet<String> = brought.into_iter().collect();
+    if out.is_empty() {
+        let mut sizes: HashMap<&str, u64> = HashMap::new();
+        for (name, size) in &tree.files {
+            let rest =
+                if game.is_empty() { Some(name.as_str()) } else { name.strip_prefix(game).and_then(|r| r.strip_prefix('/')) };
+            if let Some((top, _)) = rest.and_then(|r| r.split_once('/')) {
+                *sizes.entry(top).or_default() += size;
+            }
+        }
+        out.extend(sizes.into_iter().filter(|(_, size)| *size < HEAVY).map(|(top, _)| top.to_string()));
+    }
+    out.retain(|folder| !theirs(folder));
+    out
+}
+
+impl Instance {
+    /// Dónde va cada archivo en el servidor, o nada si es de quien juega.
+    fn place(&self, name: &str) -> Option<String> {
+        let rest = name.strip_prefix(self.game.as_str())?;
+        // Los archivos sueltos son las opciones y las listas del jugador.
+        let (top, inner) = rest.split_once('/')?;
+        let ours = OURS.contains(&top) || self.more.contains(top);
+        // Algunos mods guardan sus propias descargas entre los demás.
+        let deep = top == "mods" && inner.split_once('/').is_some_and(|(folder, _)| folder != self.target.1);
+        (ours && !deep).then(|| rest.to_string())
+    }
+
+    pub(crate) fn found(&self, path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
+        let (source, version, loader) = &self.target;
+        let kind = packs::kind_for(game, *source, version)?;
+        let name = if self.name.is_empty() { pretty(path) } else { self.name.clone() };
+        let saves = tree.folder().map(|root| worlds::under(&root.join(&self.game).join("saves")));
+        Ok(Found {
+            path: path.into(),
+            shape: Shape::Instance,
+            name,
+            kind: kind.id.clone(),
+            version: version.clone(),
+            loader: loader.clone(),
+            build: None,
+            advanced: Advanced::default(),
+            memory: None,
+            world: usual_world(),
+            has_world: false,
+            settings: BTreeMap::new(),
+            applied: BTreeMap::new(),
+            port: None,
+            lan: false,
+            icon: self.icon.clone(),
+            mods: detect::jars(tree, &format!("{}mods", self.game)),
+            size: tree.files.iter().filter(|(name, _)| self.place(name).is_some()).map(|(_, size)| size).sum(),
+            running: false,
+            accepted: false,
+            pack: self.pack.clone(),
+            saves: saves.unwrap_or_default().into_iter().filter(|w| w.fits(version)).collect(),
+            follow: None,
+            record: None,
+        })
+    }
+}
+
+impl Engine {
+    /// Copia de una instancia lo que le sirve a un servidor, y apaga lo que es
+    /// solo para quien juega.
+    pub(crate) async fn take_from(&self, server: &Arc<Server>, tree: Tree, instance: Instance) -> Result<()> {
+        let loaders = self.loaders_of(&server.record())?;
+        let (to, folder) = (server.files(), self.addon_folder(server));
+        let progress = self.progress(server, "Copiando los mods y su configuración");
+        let copy = move || -> Result<Vec<Installed>> {
+            let place = |name: &str| instance.place(name);
+            let total = tree.files.iter().filter(|(name, _)| place(name).is_some()).map(|(_, size)| size).sum();
+            files::check_room(&to, total)?;
+            tree.copy(&to, &place, &crate::setup::adding(|done| progress(done, Some(total))))?;
+            // El Minecraft original no lleva mods, y entonces ya está.
+            let Ok(folder) = folder else { return Ok(vec![]) };
+            let mut records: Vec<Installed> = instance.cards.into_values().map(|c| c.record).collect();
+            let known: HashSet<String> = records.iter().filter(|r| r.for_players).map(|r| r.file.clone()).collect();
+            let all = addons::list(&folder, &[], &[]);
+            let off = addons::only_for_players(&all, &loaders, &|file| known.contains(file));
+            off.iter().try_for_each(|file| addons::enable(&folder, file, false))?;
+            records.retain(|r| all.iter().any(|a| a.file == r.file));
+            for record in &mut records {
+                record.for_players = off.contains(&record.file);
+                record.friends &= !record.for_players;
+            }
+            Ok(records)
+        };
+        let records = tokio::task::spawn_blocking(copy).await?.context("No se pudieron copiar los mods")?;
+        server.edit(|r| r.addons = records)
+    }
+
+    /// Las instancias con mods que ya hay en los launchers de este PC.
+    pub async fn instances(&self, game: &str) -> Vec<Found> {
+        let Ok(game) = self.game(game).cloned() else { return vec![] };
+        let homes = self.0.places.launchers.clone();
+        let search = move || {
+            let all = homes.iter().flat_map(|home| each(home)).filter_map(|dir| detect::inspect(&dir, &game).ok());
+            all.filter(|f| f.shape == Shape::Instance && f.mods > 0).collect()
+        };
+        tokio::task::spawn_blocking(search).await.unwrap_or_default()
+    }
+}
+
+// ── Dónde están ───────────────────────────────────────────────
+
+/// Cada instancia de una carpeta de instancias, por orden.
+fn each(home: &Path) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = std::fs::read_dir(home).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    all.retain(|dir| dir.join(PRISM).is_file() || dir.join(CURSE).is_file());
+    all.sort();
+    all
+}
+
+/// Lo que los launchers saben de cada mod que instalaron, por su huella SHA-1.
+pub(crate) fn known(homes: &[PathBuf]) -> HashMap<String, Installed> {
+    let mut out = HashMap::new();
+    for dir in homes.iter().flat_map(|home| each(home)) {
+        let raw = std::fs::read(dir.join(CURSE)).ok();
+        let cards = raw.and_then(|raw| Some(curse_cards(&serde_json::from_slice(&raw).ok()?))).unwrap_or_default();
+        let index = ["minecraft", ".minecraft"].map(|game| dir.join(game).join("mods").join(".index"));
+        let files = index.iter().filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten();
+        let more = files.filter_map(|e| prism_card(&std::fs::read_to_string(e.path()).ok()?));
+        let all = cards.into_iter().chain(more).map(|(_, card)| card);
+        out.extend(all.filter(|c| !c.sha1.is_empty()).map(|c| (c.sha1.to_lowercase(), c.record)));
+    }
+    out
+}
+
+/// Las carpetas donde guardan sus instancias los launchers de este PC.
+pub(crate) fn homes() -> Vec<PathBuf> {
+    let Some(home) = std::env::home_dir() else { return vec![] };
+    let mut data = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from).into_iter().collect()
+    } else if cfg!(target_os = "macos") {
+        vec![home.join("Library/Application Support")]
+    } else {
+        vec![home.join(".local/share"), home.join(".var/app/org.prismlauncher.PrismLauncher/data")]
+    };
+    data.dedup();
+    let mut out: Vec<PathBuf> = vec![];
+    for (name, settings) in [("PrismLauncher", "prismlauncher.cfg"), ("PolyMC", "polymc.cfg"), ("multimc", "multimc.cfg")] {
+        for at in data.iter().map(|d| d.join(name)).filter(|d| d.is_dir()) {
+            let told = std::fs::read_to_string(at.join(settings)).map(|t| ini(&t)).unwrap_or_default();
+            // Una ruta entera sustituye a la de siempre.
+            out.push(at.join(told.get("InstanceDir").map_or("instances", String::as_str)));
+        }
+    }
+    let curse = ["curseforge/minecraft/Instances", "Documents/curseforge/minecraft/Instances"];
+    out.extend(curse.map(|at| home.join(at)));
+    out.retain(|dir| dir.is_dir());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::builtin;
+    use crate::tree::tests::{put, temp};
+
+    fn game() -> Profile {
+        builtin().unwrap().remove(0)
+    }
+
+    fn pieces(list: &[(&str, &str)]) -> String {
+        let one = |(uid, version): &(&str, &str)| format!("{{\"uid\":\"{uid}\",\"version\":\"{version}\"}}");
+        format!("{{\"components\":[{}],\"formatVersion\":1}}", list.iter().map(one).collect::<Vec<_>>().join(","))
+    }
+
+    /// Una instancia de Prism Launcher con un modpack de CurseForge.
+    pub(crate) fn walking(dir: &Path) {
+        put(dir, PRISM, pieces(&[("org.lwjgl3", "3.3.1"), ("net.minecraft", "1.20.1"), ("net.minecraftforge", "47.4.0")]));
+        put(
+            dir,
+            "instance.cfg",
+            "[General]\nConfigVersion=1.2\nInstanceType=OneSix\niconKey=curseforge_1\nname=\"Cursed Walking, la de los \\x5a\\\"ombis\\\"\"\n\
+             ManagedPack=true\nManagedPackType=flame\nManagedPackID=682001\nManagedPackName=Cursed Walking\n\
+             ManagedPackVersionID=8603430\nManagedPackVersionName=v3.3 (patch)\n",
+        );
+        put(
+            dir,
+            "flame/overrides.txt",
+            "config/a.toml\ntacz/pack/b.json\nshaderpacks/c.txt\nfancymenu_setups/d.txt\noptions.txt\n",
+        );
+        let card = |file: &str, name: &str, side: &str, id: u32, sha: &str| {
+            format!(
+                "filename = '{file}'\nname = '{name}'\nside = '{side}'\nx-prismlauncher-version-number = '1.0'\n\
+                 [download]\nhash = '{sha}'\nhash-format = 'sha1'\nmode = 'metadata:curseforge'\n\
+                 [update.curseforge]\nfile-id = {id}\nproject-id = {}\n",
+                id + 1
+            )
+        };
+        put(dir, "minecraft/mods/.index/jei.pw.toml", card("jei.jar", "Just Enough Items (JEI)", "", 10, "AA11"));
+        put(dir, "minecraft/mods/.index/luces.pw.toml", card("luces.jar", "Luces", "client", 20, "bb22"));
+        for file in [
+            "mods/jei.jar",
+            "mods/luces.jar",
+            "mods/viejo.jar.disabled",
+            "mods/navegador/enorme.jar",
+            "config/a.toml",
+            "tacz/pack/b.json",
+            "mod_data/c.dat",
+            "shaderpacks/c.txt",
+            "fancymenu_setups/d.txt",
+            "XaeroWaypoints/e.txt",
+            "saves/Mi mundo/region/r.0.0.mca",
+            "logs/latest.log",
+            "options.txt",
+        ] {
+            put(dir, &format!("minecraft/{file}"), "1234");
+        }
+    }
+
+    #[test]
+    fn lee_una_instancia_de_prism() {
+        let root = temp("prism");
+        let dir = root.join("instances/walking");
+        walking(&dir);
+        put(&root, "icons/curseforge_1.png", "un dibujo");
+        let tree = Tree::open(&dir).unwrap();
+        let instance = read(&tree).unwrap().unwrap();
+        let found = instance.found(&dir, &tree, &game()).unwrap();
+        assert_eq!(found.name, "Cursed Walking, la de los Z\"ombis\"");
+        assert_eq!((found.kind.as_str(), found.version.as_str(), found.loader.as_deref()), ("forge", "1.20.1", Some("47.4.0")));
+        assert_eq!((found.shape, found.mods, found.has_world, found.accepted), (Shape::Instance, 2, false, false));
+        assert_eq!(found.icon.as_deref(), Some(&b"un dibujo"[..]));
+        let pack = found.pack.unwrap();
+        assert_eq!(
+            (pack.provider, pack.title.as_str(), pack.version.as_str()),
+            (Provider::CurseForge, "Cursed Walking", "v3.3 (patch)")
+        );
+        // Va lo del modpack y se queda lo del jugador.
+        let kept: Vec<String> = tree.files.keys().filter_map(|f| instance.place(f)).collect();
+        assert_eq!(kept, ["config/a.toml", "mods/jei.jar", "mods/luces.jar", "mods/viejo.jar.disabled", "tacz/pack/b.json"]);
+        assert_eq!(found.size, 20);
+        let jei = &instance.cards["jei.jar"].record;
+        assert_eq!(
+            (jei.title.as_str(), jei.page.as_str()),
+            ("Just Enough Items (JEI)", "https://www.curseforge.com/projects/11")
+        );
+        assert!(jei.friends && !jei.for_players && instance.cards["luces.jar"].record.for_players);
+        assert_eq!(known(&[root.join("instances")])["aa11"].title, "Just Enough Items (JEI)");
+        // Con la carpeta del juego también vale.
+        assert_eq!(detect::inspect(&dir.join("minecraft"), &game()).unwrap().path, dir);
+        // Sin la lista del modpack, va todo lo que no se sabe del jugador.
+        std::fs::remove_file(dir.join("flame/overrides.txt")).unwrap();
+        let tree = Tree::open(&dir).unwrap();
+        let instance = read(&tree).unwrap().unwrap();
+        assert!(instance.place("minecraft/mod_data/c.dat").is_some() && instance.place("minecraft/saves/x/y").is_none());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn lee_las_demas_instancias() {
+        let root = temp("instancias");
+        let kind = |loader: &[(&str, &str)]| {
+            let _ = std::fs::remove_dir_all(root.join("una"));
+            put(&root, "una/instance.cfg", "name=Con amigos\n");
+            put(&root, "una/mmc-pack.json", pieces(loader));
+            put(&root, "una/.minecraft/mods/a.jar", "1");
+            let found = detect::inspect(&root.join("una"), &game())?;
+            anyhow::Ok((found.kind, found.version, found.loader.unwrap_or_default(), found.mods, found.pack))
+        };
+        let own = |k: &str, v: &str, l: &str| (k.to_string(), v.to_string(), l.to_string(), 1, None);
+        let fabric = [("net.minecraft", "1.21.1"), ("net.fabricmc.fabric-loader", "0.16.10")];
+        assert_eq!(kind(&fabric).unwrap(), own("fabric", "1.21.1", "0.16.10"));
+        assert_eq!(
+            kind(&[("net.minecraft", "1.21.1"), ("net.neoforged", "21.1.77")]).unwrap(),
+            own("neoforge", "1.21.1", "21.1.77")
+        );
+        assert_eq!(kind(&[("net.minecraft", "26.3")]).unwrap(), own("vanilla", "26.3", ""));
+        let quilt = kind(&[("net.minecraft", "1.21.1"), ("org.quiltmc.quilt-loader", "0.26.0")]);
+        assert!(quilt.unwrap_err().to_string().contains("Quilt"));
+        let old = kind(&[("net.minecraft", "1.7.10"), ("net.minecraftforge", "10.13.4.1614")]);
+        assert!(old.unwrap_err().to_string().contains("empieza en la 1.12.2"));
+
+        // La aplicación de CurseForge lo guarda todo en un solo archivo.
+        put(
+            &root,
+            "app/minecraftinstance.json",
+            r#"{"name":"Enigmatica","gameVersion":"1.21.1","baseModLoader":{"name":"fabric-0.16.10-1.21.1"},
+                "installedModpack":{"addonID":99,"name":"Enigmatica 10","installedFile":{"id":5}},"manifest":{"version":"1.2"},
+                "modpackOverrides":["config\\a.toml","kubejs\\x.js","resourcepacks\\r.zip"],
+                "installedAddons":[
+                  {"addonID":1,"name":"Deeper and Darker","primaryAuthor":"KyaniteMods","fileNameOnDisk":"a.jar",
+                   "webSiteURL":"https://www.curseforge.com/minecraft/mc-mods/deeperdarker","thumbnailUrl":"https://media.forgecdn.net/a.png",
+                   "installedFile":{"id":7,"fileDate":"2026-06-05T17:53:49.813Z","gameVersion":["1.21.1","Client","Server"],
+                                    "hashes":[{"type":2,"value":"no"},{"type":1,"value":"CC33"}]}},
+                  {"addonID":2,"name":"Luces","installedFile":{"fileName":"b.jar","gameVersion":["1.21.1","Client"]}},
+                  {"addonID":3,"name":"Una textura","installedFile":{"fileName":"t.zip"}}]}"#,
+        );
+        for file in ["mods/a.jar", "mods/b.jar", "config/a.toml", "kubejs/x.js", "resourcepacks/r.zip", "saves/m/level.dat"] {
+            put(&root.join("app"), file, "1");
+        }
+        let tree = Tree::open(&root.join("app")).unwrap();
+        let instance = read(&tree).unwrap().unwrap();
+        let found = instance.found(&root.join("app"), &tree, &game()).unwrap();
+        assert_eq!((found.kind.as_str(), found.loader.as_deref(), found.mods), ("fabric", Some("0.16.10"), 2));
+        let pack = found.pack.unwrap();
+        assert_eq!((pack.project.as_str(), pack.title.as_str(), pack.version.as_str()), ("99", "Enigmatica 10", "1.2"));
+        let kept: Vec<String> = tree.files.keys().filter_map(|f| instance.place(f)).collect();
+        assert_eq!(kept, ["config/a.toml", "kubejs/x.js", "mods/a.jar", "mods/b.jar"]);
+        let (deeper, lights) = (&instance.cards["a.jar"].record, &instance.cards["b.jar"].record);
+        assert_eq!((deeper.author.as_str(), deeper.date.is_some(), deeper.for_players), ("KyaniteMods", true, false));
+        assert!(lights.for_players && !lights.friends && instance.cards.len() == 2);
+        assert_eq!(known(&[root.clone()])["cc33"].title, "Deeper and Darker");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

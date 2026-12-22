@@ -1,12 +1,13 @@
-//! Dice qué ve bonfire en una carpeta, un zip o un modpack, sin tocarlo:
+//! Dice qué ve bonfire en una carpeta, un zip, un modpack o la instancia de otro
+//! launcher, sin tocarlo:
 //!
 //! `cargo run -p motor --example que_es -- C:\ruta\del\servidor`
 //!
-//! Sin nada, enseña los servidores que encuentra solo en este PC.
+//! Sin nada, enseña los servidores y las instancias que encuentra en este PC.
 
-use motor::Found;
-use motor::detect::{drives, inspect, nearby};
+use motor::detect::{inspect, nearby};
 use motor::profile::builtin;
+use motor::{Found, Places};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -26,6 +27,12 @@ fn show(found: &Found) {
         Some(build) => println!("  ya montado: Java {} o más, {}", build.java, build.start.join(" ")),
         None => println!("  hay que montarlo"),
     }
+    if let Some(pack) = &found.pack {
+        println!("  modpack: {} {} de {}", pack.title, pack.version, pack.provider.name());
+    }
+    if !found.saves.is_empty() {
+        println!("  mundos del jugador: {}", found.saves.len());
+    }
     println!("  Java propio: {:?}", found.advanced.java);
     println!("  opciones: {}", found.advanced.jvm.as_deref().unwrap_or("las de siempre"));
     println!("  ajustes reconocidos: {:?}", found.settings.keys().collect::<Vec<_>>());
@@ -39,7 +46,11 @@ fn main() -> anyhow::Result<()> {
     match std::env::args().nth(1) {
         Some(path) => show(&inspect(&PathBuf::from(path), &games[0])?),
         None => {
-            for path in nearby(std::env::home_dir().as_deref(), &drives()) {
+            let places = Places::usual();
+            println!("descargas en {:?}", places.downloads);
+            let inside = |home: &PathBuf| std::fs::read_dir(home).into_iter().flatten().flatten().map(|e| e.path());
+            let instances = places.launchers.iter().flat_map(inside).filter(|p| p.is_dir());
+            for path in nearby(&places.servers).into_iter().chain(instances) {
                 match inspect(&path, &games[0]) {
                     Ok(found) => show(&found),
                     Err(e) => println!("{}: {e:#}", path.display()),

@@ -14,6 +14,7 @@ image = { version = "0.25", default-features = false }
 motor = { path = "../motor" }
 rfd = "0.17"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+webbrowser = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
@@ -29,6 +30,7 @@ winresource = "0.1.34"
 
 # Solo para `examples/ensayo.rs`, que abre la ventana con sitios de mentira.
 [dev-dependencies]
+flate2 = "1"
 serde_json = "1"
 sha1 = "0.10"
 sha2 = "0.10"

@@ -1,13 +1,12 @@
 //! Lo que bonfire pide a internet: listas en JSON y archivos comprobados.
 
-use anyhow::{Context, Result, bail, ensure};
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderValue};
+use anyhow::{Context, Result, bail};
+use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
-use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,21 +36,7 @@ pub struct Download {
     pub url: String,
     pub hash: Hash,
     pub size: Option<u64>,
-    /// La clave que pide el sitio, si pide una.
-    pub key: Option<String>,
 }
-
-/// El sitio no aceptó la clave del usuario, o hacía falta una.
-#[derive(Debug)]
-pub struct BadKey;
-
-impl fmt::Display for BadKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("CurseForge no aceptó tu clave. Comprueba que esté entera y que siga activa.")
-    }
-}
-
-impl std::error::Error for BadKey {}
 
 pub type Progress<'a> = &'a (dyn Fn(u64, Option<u64>) + Send + Sync);
 
@@ -115,7 +100,7 @@ impl Hasher {
 
 impl Download {
     pub fn new(name: impl Into<String>, url: impl Into<String>, hash: Hash, size: Option<u64>) -> Download {
-        Download { name: name.into(), url: url.into(), hash, size, key: None }
+        Download { name: name.into(), url: url.into(), hash, size }
     }
 }
 
@@ -152,46 +137,35 @@ impl Http {
         Ok(Http(client))
     }
 
-    async fn ask(&self, request: RequestBuilder, url: &str, key: Option<&str>) -> Result<Response> {
+    async fn ask(&self, request: RequestBuilder, url: &str) -> Result<Response> {
         let host = site(url);
-        let mut request = request.header(ACCEPT, "*/*");
-        if let Some(key) = key {
-            let mut value = HeaderValue::from_str(key).map_err(|_| BadKey)?;
-            value.set_sensitive(true);
-            request = request.header("x-api-key", value);
-        }
-        let answer =
-            request.send().await.with_context(|| format!("No se pudo llegar a {host}. Comprueba tu conexión a internet."))?;
+        let answer = request.header(ACCEPT, "*/*").send().await;
+        let answer = answer.with_context(|| format!("No se pudo llegar a {host}. Comprueba tu conexión a internet."))?;
         match answer.status() {
             s if s.is_success() => Ok(answer),
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if key.is_some() => Err(BadKey.into()),
             StatusCode::NOT_FOUND => bail!("{host} no tiene lo que se pidió."),
             StatusCode::TOO_MANY_REQUESTS => bail!("{host} pide esperar un poco antes de seguir. Prueba en un minuto."),
             s => bail!("{host} contestó con un error ({}). Prueba más tarde.", s.as_u16()),
         }
     }
 
-    pub async fn bytes(&self, url: &str, key: Option<&str>) -> Result<Vec<u8>> {
-        let answer = self.ask(self.0.get(url), url, key).await?;
+    pub async fn bytes(&self, url: &str) -> Result<Vec<u8>> {
+        let answer = self.ask(self.0.get(url), url).await?;
         Ok(answer.bytes().await.with_context(|| format!("Se cortó la respuesta de {}.", site(url)))?.into())
     }
 
     pub async fn text(&self, url: &str) -> Result<String> {
-        Ok(String::from_utf8_lossy(&self.bytes(url, None).await?).into_owned())
+        Ok(String::from_utf8_lossy(&self.bytes(url).await?).into_owned())
     }
 
     pub async fn json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
-        self.json_with(url, None).await
-    }
-
-    pub async fn json_with<T: DeserializeOwned>(&self, url: &str, key: Option<&str>) -> Result<T> {
-        understand(url, &self.bytes(url, key).await?)
+        understand(url, &self.bytes(url).await?)
     }
 
     /// Pregunta por muchas cosas a la vez; no cambia nada en el otro lado.
-    pub async fn post<T: DeserializeOwned>(&self, url: &str, body: &impl Serialize, key: Option<&str>) -> Result<T> {
+    pub async fn post<T: DeserializeOwned>(&self, url: &str, body: &impl Serialize) -> Result<T> {
         let request = self.0.post(url).header(CONTENT_TYPE, "application/json").body(serde_json::to_vec(body)?);
-        let answer = self.ask(request, url, key).await?;
+        let answer = self.ask(request, url).await?;
         let body = answer.bytes().await.with_context(|| format!("Se cortó la respuesta de {}.", site(url)))?;
         understand(url, &body)
     }
@@ -199,7 +173,7 @@ impl Http {
     /// Descarga a `dest`. El archivo solo aparece allí si está completo y su
     /// huella coincide.
     pub async fn download(&self, what: &Download, dest: &Path, progress: Progress<'_>) -> Result<()> {
-        let mut answer = self.ask(self.0.get(&what.url), &what.url, what.key.as_deref()).await?;
+        let mut answer = self.ask(self.0.get(&what.url), &what.url).await?;
         let total = answer.content_length().or(what.size);
         if let Some(dir) = dest.parent() {
             tokio::fs::create_dir_all(dir).await?;
@@ -253,7 +227,7 @@ impl Http {
                         Ok(()) => return Ok(()),
                         Err(e) => {
                             done.fetch_sub(seen.load(Ordering::Relaxed), Ordering::Relaxed);
-                            match waits.next().filter(|_| !e.is::<BadKey>()) {
+                            match waits.next() {
                                 Some(wait) => sleep(*wait).await,
                                 None => return Err(e.context(format!("No se pudo descargar {}", what.name))),
                             }
@@ -281,12 +255,4 @@ impl Http {
 
 fn understand<T: DeserializeOwned>(url: &str, body: &[u8]) -> Result<T> {
     serde_json::from_slice(body).with_context(|| format!("{} contestó algo que bonfire no entiende.", site(url)))
-}
-
-/// La clave tal como se pega: sin espacios ni saltos de línea.
-pub fn tidy_key(text: &str) -> Result<String> {
-    let key: String = text.split_whitespace().collect();
-    ensure!(!key.is_empty(), "Falta la clave.");
-    ensure!(key.is_ascii() && key.len() < 200, "Eso no parece una clave de CurseForge.");
-    Ok(key)
 }

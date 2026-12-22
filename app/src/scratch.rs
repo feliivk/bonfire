@@ -187,15 +187,8 @@ fn Worlds(game: String, version: String, chosen: Option<World>, missing: bool, o
         });
     };
     let about = |w: &World| {
-        let made = w.version.as_ref().map_or("Versión desconocida".into(), |v| format!("Versión {v}"));
-        let played = chrono::DateTime::from_timestamp_millis(w.last_played)
-            .filter(|_| w.last_played > 0)
-            .map(|at| format!(", jugado {}", words::date(at.with_timezone(&chrono::Local).naive_local())));
-        if w.fits(&version) {
-            format!("{made}{}", played.unwrap_or_default())
-        } else {
-            format!("{made}: elige esa o una más nueva para usarlo")
-        }
+        let about = words::world(w);
+        if w.fits(&version) { about } else { format!("{about}. Elige esa versión o una más nueva para usarlo") }
     };
     rsx! {
         div { class: "stack",

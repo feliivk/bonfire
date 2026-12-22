@@ -3,13 +3,16 @@
 
 use crate::addons::{self, Addon, Installed, Pick, Store};
 use crate::engine::{Engine, IN_USE};
-use crate::http::{hex, tidy_key};
+use crate::http::hex;
 use crate::jar;
+use crate::launchers;
 use crate::packs;
-use crate::profile::{Addons, Kind};
-use crate::providers::{Detail, NO_KEY, Project, Provider, Shop, Upload, fingerprint};
-use crate::server::Server;
+use crate::profile::{Addons, Kind, Source};
+use crate::providers::{self, Detail, Project, Provider, Shop, Upload};
+use crate::server::{Record, Server};
+use crate::version::Version;
 use anyhow::{Context, Result, ensure};
+use sha1::Sha1;
 use sha2::{Digest, Sha512};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,36 +28,8 @@ pub struct Results {
 }
 
 impl Engine {
-    // ── CurseForge ────────────────────────────────────────────
-
-    pub(crate) fn curseforge_key(&self) -> Option<String> {
-        self.0.prefs.lock().unwrap().curseforge()
-    }
-
-    pub fn has_curseforge(&self) -> bool {
-        self.curseforge_key().is_some()
-    }
-
-    /// Prueba la clave antes de guardarla. Sin clave, borra la que hubiera.
-    pub async fn set_curseforge(&self, key: Option<&str>) -> Result<()> {
-        let key = key.map(tidy_key).transpose()?;
-        if key.is_some() {
-            self.shop(&key).curseforge_check().await?;
-        }
-        let mut prefs = self.0.prefs.lock().unwrap();
-        prefs.set_curseforge(key.as_deref())?;
-        prefs.save(&self.0.dirs.prefs())?;
-        drop(prefs);
-        // Con otro sitio donde mirar, los que no aparecían quizá aparezcan.
-        for server in self.servers() {
-            server.edit(|r| r.strangers.clear())?;
-        }
-        self.touch();
-        Ok(())
-    }
-
-    pub(crate) fn shop<'a>(&'a self, key: &'a Option<String>) -> Shop<'a> {
-        Shop { http: &self.0.sources.http, at: &self.0.sources.at, key: key.as_deref() }
+    pub(crate) fn shop(&self) -> Shop<'_> {
+        Shop { http: &self.0.sources.http, at: &self.0.sources.at }
     }
 
     // ── Buscar ────────────────────────────────────────────────
@@ -68,7 +43,25 @@ impl Engine {
         Ok(server.files().join(&self.rules(server)?.folder))
     }
 
-    /// Dónde se puede buscar lo de este servidor.
+    /// Los cargadores cuyos mods puede abrir, tal como lo dicen por dentro.
+    pub(crate) fn loaders_of(&self, record: &Record) -> Result<Vec<String>> {
+        let kind = self.kind(record)?;
+        let mut out = kind.addons.as_ref().map(|a| a.loaders.clone()).unwrap_or_default();
+        // Hasta la 1.20.4, los de NeoForge llevaban la ficha de Forge.
+        if kind.source == Source::NeoForge && Version::parse(&record.version) < Version::parse("1.20.5") {
+            out.push("forge".into());
+        }
+        Ok(out)
+    }
+
+    /// La página de CurseForge con lo que sirve para este servidor, para abrirla
+    /// en el navegador.
+    pub fn curseforge(&self, id: &str, text: &str) -> Option<String> {
+        let server = self.server(id).ok()?;
+        providers::curseforge_addons(self.rules(&server).ok()?, &server.record().version, text)
+    }
+
+    /// Dónde se puede buscar, sin salir de aquí, lo de este servidor.
     pub fn sites(&self, id: &str) -> Vec<Provider> {
         self.server(id).and_then(|s| Ok(Shop::sites(self.rules(&s)?))).unwrap_or_default()
     }
@@ -76,14 +69,13 @@ impl Engine {
     /// Busca en los sitios pedidos a la vez y mezcla lo que contesten.
     pub async fn search_addons(&self, id: &str, sites: &[Provider], text: &str, page: usize) -> Result<Results> {
         let server = self.server(id)?;
-        let (rules, version, key) = (self.rules(&server)?, server.record().version.clone(), self.curseforge_key());
-        let shop = self.shop(&key);
+        let (rules, version, shop) = (self.rules(&server)?, server.record().version.clone(), self.shop());
         let mut out = Results::default();
         let mut lists = vec![];
         for (site, answer) in all(sites, |site| shop.search(site, rules, &version, text, page)).await {
             match answer {
                 Ok(list) => {
-                    out.more |= list.len() == crate::providers::PAGE;
+                    out.more |= list.len() == providers::PAGE;
                     lists.push(list);
                 }
                 Err(e) if sites.len() == 1 => return Err(e),
@@ -97,29 +89,25 @@ impl Engine {
 
     /// Modpacks que bonfire sabe montar.
     pub async fn search_packs(&self, game: &str, site: Provider, text: &str, page: usize) -> Result<Vec<Project>> {
-        let (loaders, key) = (packs::loaders(self.game(game)?), self.curseforge_key());
-        ensure!(site != Provider::CurseForge || key.is_some(), "{NO_KEY}");
-        self.shop(&key).search_packs(site, &loaders, text, page).await
+        self.shop().search_packs(site, &packs::loaders(self.game(game)?), text, page).await
     }
 
     pub async fn pack_uploads(&self, project: &Project) -> Result<Vec<Upload>> {
-        let key = self.curseforge_key();
-        let all = self.shop(&key).pack_uploads(project.provider, &project.id).await?;
+        let all = self.shop().pack_uploads(project.provider, &project.id).await?;
         ensure!(!all.is_empty(), "{} todavía no tiene ninguna versión publicada.", project.title);
         Ok(all)
     }
 
     /// Lo que cuenta su página.
     pub async fn detail(&self, project: &Project) -> Result<Detail> {
-        let key = self.curseforge_key();
-        self.shop(&key).detail(project).await
+        self.shop().detail(project).await
     }
 
     /// Las versiones de un mod que sirven para este servidor.
     pub async fn uploads(&self, id: &str, project: &Project) -> Result<Vec<Upload>> {
         let server = self.server(id)?;
-        let (rules, version, key) = (self.rules(&server)?, server.record().version.clone(), self.curseforge_key());
-        self.shop(&key).uploads(project.provider, &project.id, rules, &version).await
+        let (rules, version) = (self.rules(&server)?, server.record().version.clone());
+        self.shop().uploads(project.provider, &project.id, rules, &version).await
     }
 
     /// El dibujo que trae un archivo por dentro.
@@ -137,8 +125,8 @@ impl Engine {
     pub async fn add_addon(&self, id: &str, project: &Project, upload: Option<&Upload>) -> Result<usize> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        let (record, key) = (server.record(), self.curseforge_key());
-        let store = Store { shop: self.shop(&key), rules: self.rules(&server)?, version: &record.version };
+        let record = server.record();
+        let store = Store { shop: self.shop(), rules: self.rules(&server)?, version: &record.version };
         ensure!(!record.addons.iter().any(|a| a.is(project)), "{} ya está instalado.", project.title);
         let _working = self.work(&server, &format!("Instalando {}", project.title));
         let picks = store.resolve(project, upload, &record.addons).await?;
@@ -150,7 +138,8 @@ impl Engine {
         Ok(picks.len() - 1)
     }
 
-    /// Copia un archivo que descargó el usuario.
+    /// Copia un archivo que descargó el usuario. Si ya había otra versión de lo
+    /// mismo, ocupa su lugar.
     pub async fn add_addon_file(&self, id: &str, path: &Path) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
@@ -158,33 +147,47 @@ impl Engine {
         ensure!(addons::safe_name(&name), "Elige un archivo .jar.");
         let dir = self.addon_folder(&server)?;
         ensure!(addons::find(&dir, &name).is_err(), "{name} ya está en la carpeta.");
-        jar::read(path).context("Ese archivo no es un mod o está dañado.")?;
+        let info = jar::read(path).context("Ese archivo no es un mod o está dañado.")?;
+        let (kind, loaders) = (self.kind(&server.record())?, self.loaders_of(&server.record())?);
+        // De un servidor con su propio programa no se sabe qué admite.
+        ensure!(
+            info.fits(&loaders) || kind.source == Source::Own,
+            "{} es para {}, y este servidor usa {}.",
+            info.name.as_deref().unwrap_or(&name),
+            info.loaders.iter().map(|l| loader_name(l)).collect::<Vec<_>>().join(" o "),
+            kind.name
+        );
+        let old = server.state().addons.iter().find(|a| a.info.same(&info)).cloned();
+        ensure!(old.is_none() || !server.state().phase.alive(), IN_USE);
         std::fs::create_dir_all(&dir)?;
         tokio::fs::copy(path, dir.join(&name)).await.context("No se pudo copiar el archivo")?;
+        if let Some(old) = old {
+            addons::remove(&dir, &old.file)?;
+            addons::enable(&dir, &name, old.enabled || old.record.is_some_and(|r| r.waiting))?;
+            server.edit(|r| r.addons.retain(|a| a.file != old.file))?;
+        }
         self.name_addons(&server).await;
         self.changed(&server);
         Ok(())
     }
 
-    /// Los del modpack que hay que traer a mano y todavía no están: nombre y
-    /// página.
-    pub fn missing(&self, id: &str) -> Vec<(String, String)> {
+    /// Lo que piden sus mods y no trae ninguno: el nombre interno de lo que falta
+    /// y quién lo pide.
+    pub fn lacking(&self, id: &str) -> Vec<(String, Vec<String>)> {
         let Ok(server) = self.server(id) else { return vec![] };
-        let missing = server.record().pack.as_ref().map(|p| p.missing.clone()).unwrap_or_default();
-        let addons = server.state().addons.clone();
-        let here = |title: &str, page: &str| {
-            let same = |r: &Installed| !r.page.is_empty() && page.starts_with(&r.page);
-            addons.iter().any(|a| a.title().eq_ignore_ascii_case(title) || a.record.as_ref().is_some_and(same))
-        };
-        missing.into_iter().filter(|(title, page)| !here(title, page)).collect()
+        let (Ok(loaders), addons) = (self.loaders_of(&server.record()), server.state().addons.clone()) else { return vec![] };
+        let own = |(id, who): (String, Vec<&str>)| (id, who.into_iter().map(String::from).collect());
+        addons::lacking(&addons, &loaders).into_iter().map(own).collect()
     }
 
     /// Pone al día algo añadido y dice si cambió. `None` si no existe para el
-    /// Minecraft de este servidor.
+    /// Minecraft de este servidor o hay que descargarlo a mano.
     pub(crate) async fn renew(&self, server: &Arc<Server>, old: &Installed) -> Result<Option<bool>> {
-        let (record, key) = (server.record(), self.curseforge_key());
-        ensure!(old.provider != Provider::CurseForge || key.is_some(), "{NO_KEY}");
-        let store = Store { shop: self.shop(&key), rules: self.rules(server)?, version: &record.version };
+        if !old.provider.inside() {
+            return Ok(None);
+        }
+        let record = server.record();
+        let store = Store { shop: self.shop(), rules: self.rules(server)?, version: &record.version };
         let dir = self.addon_folder(server)?;
         let label = format!("Actualizando {}", old.title);
         let _working = self.work(server, &label);
@@ -202,9 +205,9 @@ impl Engine {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
         ensure!(!server.state().phase.alive(), IN_USE);
-        let (record, key) = (server.record(), self.curseforge_key());
+        let record = server.record();
         let old = record.addons.iter().find(|a| a.file == file).context("Ya no está.")?;
-        let store = Store { shop: self.shop(&key), rules: self.rules(&server)?, version: &record.version };
+        let store = Store { shop: self.shop(), rules: self.rules(&server)?, version: &record.version };
         let (dir, label) = (self.addon_folder(&server)?, format!("Cambiando {}", old.title));
         let _working = self.work(&server, &label);
         let picks = store.switch(old, upload, &record.addons).await?;
@@ -272,8 +275,9 @@ impl Engine {
         server.state().addons.iter().filter(|a| a.record.is_none() && !asked.contains(&a.file)).count()
     }
 
-    /// Busca por su contenido la página de los archivos que no puso bonfire. Del
-    /// PC solo salen sus huellas. Devuelve cuántos encontró.
+    /// Busca por su contenido la página de los archivos que no puso bonfire: a
+    /// Modrinth solo le llegan sus huellas, y los demás se comparan con lo que
+    /// otros launchers instalaron en este PC. Devuelve cuántos encontró.
     pub async fn identify(&self, id: &str) -> Result<usize> {
         let server = self.server(id)?;
         let asked = server.record().strangers.clone();
@@ -283,31 +287,53 @@ impl Engine {
             return Ok(0);
         }
         let (dir, names) = (self.addon_folder(&server)?, files.iter().map(|a| a.file.clone()).collect::<Vec<_>>());
-        let prints = tokio::task::spawn_blocking(move || {
+        let homes = self.0.places.launchers.clone();
+        let look = move || -> Result<_> {
             let print = |name: &String| {
                 let raw = std::fs::read(addons::find(&dir, name)?)?;
-                Ok((hex(&Sha512::digest(&raw)), fingerprint(&raw)))
+                Ok((hex(&Sha512::digest(&raw)), hex(&Sha1::digest(&raw))))
             };
-            names.iter().map(print).collect::<Result<Vec<_>>>()
-        })
-        .await??;
-        let key = self.curseforge_key();
-        let found = self.shop(&key).identify(&prints).await?;
+            let prints: (Vec<String>, Vec<String>) = names.iter().map(print).collect::<Result<Vec<_>>>()?.into_iter().unzip();
+            Ok((prints.0, prints.1, launchers::known(&homes)))
+        };
+        let (long, short, known) = tokio::task::spawn_blocking(look).await??;
+        let answer = self.shop().identify(&long).await;
+        let mut found: Vec<Installed> = vec![];
+        for (at, file) in files.iter().map(|a| &a.file).enumerate() {
+            let there = answer.as_ref().ok().and_then(|a| a.get(&at));
+            let there = there.map(|(project, upload)| Installed::new(project, upload, file));
+            let here = || known.get(&short[at]).map(|r| Installed { file: file.clone(), ..r.clone() });
+            found.extend(there.or_else(here));
+        }
         let count = found.len();
         server.edit(|r| {
-            for (at, (project, upload)) in &found {
-                let file = &files[*at].file;
-                if !r.addons.iter().any(|a| a.file == *file) {
-                    r.addons.push(Installed::new(project, upload, file));
+            for one in found {
+                if !r.addons.iter().any(|a| a.file == one.file) {
+                    r.addons.push(one);
                 }
             }
-            let known = |file: &String| r.addons.iter().any(|a| a.file == *file);
-            let unknown: Vec<String> = files.iter().map(|a| a.file.clone()).filter(|f| !known(f)).collect();
-            r.strangers.extend(unknown);
+            // Sin respuesta de internet, los demás se podrán buscar otro día.
+            if answer.is_ok() {
+                let known = |file: &String| r.addons.iter().any(|a| a.file == *file);
+                let unknown: Vec<String> = files.iter().map(|a| a.file.clone()).filter(|f| !known(f)).collect();
+                r.strangers.extend(unknown);
+            }
         })?;
         self.refresh_addons(&server);
         self.changed(&server);
-        Ok(count)
+        answer.map(|_| count)
+    }
+}
+
+/// Cómo se escribe cada cargador.
+fn loader_name(loader: &str) -> &str {
+    match loader {
+        "forge" => "Forge",
+        "neoforge" => "NeoForge",
+        "fabric" => "Fabric",
+        "quilt" => "Quilt",
+        "paper" | "bukkit" => "Paper",
+        other => other,
     }
 }
 

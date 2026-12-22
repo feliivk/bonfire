@@ -2,7 +2,6 @@
 //! día sin volver a instalarlo.
 
 use crate::app::{SNAP, turning_off};
-use crate::shop::{forget_key, has_key};
 use crate::ui::{Dialog, Icon, Wait, attempt, icon, reveal};
 use crate::{engine, program, window};
 use dioxus::core::spawn_forever;
@@ -82,7 +81,6 @@ pub fn UpdateButton() -> Element {
 
 #[component]
 pub fn About() -> Element {
-    let forgetting = use_signal(|| false);
     if !OPEN() {
         return rsx! {};
     }
@@ -133,12 +131,6 @@ pub fn About() -> Element {
                     button { r#type: "button", class: "btn btn-s", onclick: move |_| reveal(engine().folder()),
                         Icon { svg: icon::FOLDER }
                         "Abrir la carpeta"
-                    }
-                    if has_key() {
-                        button { r#type: "button", class: "btn btn-s", onclick: move |_| forget_key(forgetting),
-                            Icon { svg: icon::KEY }
-                            "Borrar mi clave de CurseForge"
-                        }
                     }
                 }
                 details {

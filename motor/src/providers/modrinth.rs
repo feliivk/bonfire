@@ -140,8 +140,6 @@ impl From<Release> for Upload {
                 .filter(|d| d.dependency_type == "required")
                 .filter_map(|d| d.project_id)
                 .collect(),
-            server_pack: None,
-            client_only: false,
         }
     }
 }
@@ -210,12 +208,12 @@ impl Shop<'_> {
     }
 
     /// De muchas huellas a la vez, qué archivo publicado es cada una.
-    pub(super) async fn modrinth_identify(&self, hashes: &[&String]) -> Result<HashMap<usize, (Project, Upload)>> {
+    pub(super) async fn modrinth_identify(&self, hashes: &[String]) -> Result<HashMap<usize, (Project, Upload)>> {
         let mut found: HashMap<usize, Upload> = HashMap::new();
         for (block, some) in hashes.chunks(200).enumerate() {
             let body = serde_json::json!({ "hashes": some, "algorithm": "sha512" });
             let url = format!("{}/v2/version_files", self.at.modrinth);
-            let answer: HashMap<String, Release> = self.http.post(&url, &body, None).await?;
+            let answer: HashMap<String, Release> = self.http.post(&url, &body).await?;
             for (hash, mut release) in answer {
                 let Some(at) = some.iter().position(|h| h.eq_ignore_ascii_case(&hash)) else { continue };
                 // Una versión puede traer varios archivos; interesa este.

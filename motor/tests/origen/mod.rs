@@ -1,10 +1,11 @@
 //! Los sitios de descarga, de mentira: Paper, Mojang, Fabric, Forge, NeoForge,
-//! Adoptium, Modrinth, CurseForge y Hangar. Contestan con la misma forma que los
-//! de verdad, en pequeño y sin salir de este PC.
+//! Adoptium, Modrinth y Hangar. Contestan con la misma forma que los de verdad,
+//! en pequeño y sin salir de este PC.
 
 // Lo usan las pruebas y el ensayo de la ventana, y cada uno solo una parte.
 #![allow(dead_code)]
 
+pub mod pc;
 mod tienda;
 
 use motor::sources::Endpoints;
@@ -22,7 +23,7 @@ use tokio::net::{TcpListener, TcpStream};
 use zip::write::SimpleFileOptions;
 
 #[allow(unused_imports)]
-pub use tienda::{KEY, addon};
+pub use tienda::addon;
 
 pub struct Origin {
     pub url: String,
@@ -50,7 +51,6 @@ struct Site {
 struct Request {
     path: String,
     query: String,
-    key: Option<String>,
     body: Value,
 }
 
@@ -136,7 +136,6 @@ impl Origin {
             neoforge: here(),
             adoptium: here(),
             modrinth: here(),
-            curseforge: here(),
             hangar: here(),
             news: Some(format!("{}/novedades.json", self.url)),
         }
@@ -173,12 +172,7 @@ async fn read_request(stream: &mut TcpStream) -> Option<Request> {
     stream.read_exact(&mut body).await.ok()?;
     let target = head.split(' ').nth(1).unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    Some(Request {
-        path: path.into(),
-        query: decode(query),
-        key: header("x-api-key"),
-        body: serde_json::from_slice(&body).unwrap_or_default(),
-    })
+    Some(Request { path: path.into(), query: decode(query), body: serde_json::from_slice(&body).unwrap_or_default() })
 }
 
 fn decode(text: &str) -> String {
@@ -194,7 +188,6 @@ fn decode(text: &str) -> String {
 enum Reply {
     File(Vec<u8>),
     Json(Value),
-    NoKey,
     Nothing,
 }
 
@@ -210,7 +203,6 @@ impl Site {
         let (status, body, file) = match self.reply(&request) {
             Reply::File(bytes) => ("200 OK", bytes, true),
             Reply::Json(value) => ("200 OK", value.to_string().into_bytes(), false),
-            Reply::NoKey => ("403 Forbidden", vec![], false),
             Reply::Nothing => ("404 Not Found", b"{}".to_vec(), false),
         };
         let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
@@ -228,10 +220,6 @@ impl Site {
 
     fn reply(&self, request: &Request) -> Reply {
         let path = request.path.as_str();
-        // CurseForge pide la clave para todo, también para descargar.
-        if (path.starts_with("/v1/") || path.starts_with("/cf/")) && request.key.as_deref() != Some(KEY) {
-            return Reply::NoKey;
-        }
         if let Some(mut bytes) = self.file(path) {
             if self.corrupt.load(Ordering::Relaxed) {
                 bytes[0] ^= 1;

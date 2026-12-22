@@ -1,15 +1,18 @@
 //! Averigua qué es una carpeta o un archivo que trae el usuario: un servidor
-//! que ya funcionaba, un modpack o algo exportado desde bonfire.
+//! que ya funcionaba, un modpack, la instancia de otro launcher o algo exportado
+//! desde bonfire.
 
 use crate::command::{line, split_memory, words};
+use crate::launchers;
 use crate::loaders::{ARGS_FILE, HOMES};
 use crate::packs;
 use crate::profile::{Profile, Source, Value};
-use crate::server::{Advanced, BuildInfo, Record, usual_world};
+use crate::server::{Advanced, BuildInfo, PackInfo, Record, usual_world};
 use crate::sources::neoforge_game;
 use crate::tree::Tree;
 use crate::version::Version;
-use crate::{java, properties, worlds};
+use crate::worlds::{self, World};
+use crate::{java, properties};
 use anyhow::{Context, Result, bail, ensure};
 use regex_lite::{Captures, Regex};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -27,6 +30,8 @@ pub enum Shape {
     Export,
     /// Una lista de mods para descargar.
     Pack,
+    /// El Minecraft con mods de otro launcher.
+    Instance,
 }
 
 /// Lo que se averiguó antes de traerlo.
@@ -57,6 +62,12 @@ pub struct Found {
     pub running: bool,
     /// Ya se habían aceptado las condiciones del juego en este PC.
     pub accepted: bool,
+    /// El modpack que sigue, si se sabe.
+    pub pack: Option<PackInfo>,
+    /// Los mundos de un jugador con los que se podría empezar.
+    pub saves: Vec<World>,
+    /// El que eligió el usuario de esos.
+    pub follow: Option<PathBuf>,
     pub(crate) record: Option<Box<Record>>,
 }
 
@@ -69,7 +80,7 @@ impl Shape {
         let name = match self {
             Shape::Export => name.strip_prefix("servidor/")?,
             Shape::Server => name,
-            Shape::Pack => return None,
+            Shape::Pack | Shape::Instance => return None,
         };
         let first = name.split('/').next().unwrap_or_default();
         let left = name.contains('/') && LEFT.contains(&first) || name.ends_with("/session.lock");
@@ -78,12 +89,18 @@ impl Shape {
 }
 
 pub fn inspect(path: &Path, game: &Profile) -> Result<Found> {
+    let path = launchers::whole(path).unwrap_or(path);
     let tree = Tree::open(path)?;
     if tree.has("bonfire.json") && tree.under("servidor").next().is_some() {
         return exported(path, &tree, game);
     }
+    if !tree.has("server.properties")
+        && let Some(instance) = launchers::read(&tree)?
+    {
+        return instance.found(path, &tree, game);
+    }
     if let Some(pack) = packs::read(&tree)? {
-        return Ok(pack.found(path, &tree, game)?);
+        return pack.found(path, &tree, game);
     }
     if let Some(found) = server(path, &tree, game)? {
         return Ok(found);
@@ -127,6 +144,9 @@ fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
         size: weigh(tree, Shape::Export),
         running: record.process.is_some() && in_use(tree, &format!("servidor/{}", record.world)),
         accepted: false,
+        pack: record.pack.clone(),
+        saves: vec![],
+        follow: None,
         record: Some(Box::new(record)),
     })
 }
@@ -240,6 +260,9 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
         accepted: tree.folder().is_some() && tree.text("eula.txt").is_some_and(|t| accepted(&t)),
         world,
         path: tree.folder().unwrap_or(path).into(),
+        pack: None,
+        saves: vec![],
+        follow: None,
         record: None,
     }))
 }
@@ -560,10 +583,9 @@ const NOT_THERE: [&str; 14] = [
 
 /// Busca carpetas de servidores cerca de donde la gente suele ponerlos. Se
 /// rinde a los pocos segundos: es una ayuda, no un registro del disco.
-pub fn nearby(home: Option<&Path>, roots: &[PathBuf]) -> Vec<PathBuf> {
+pub fn nearby(roots: &[PathBuf]) -> Vec<PathBuf> {
     let until = Instant::now() + Duration::from_secs(4);
-    let mut pending: VecDeque<(PathBuf, u8)> = home.map(|h| (h.to_path_buf(), 3)).into_iter().collect();
-    pending.extend(roots.iter().map(|r| (r.clone(), 3)));
+    let mut pending: VecDeque<(PathBuf, u8)> = roots.iter().map(|r| (r.clone(), 3)).collect();
     let mut found = vec![];
     while let Some((dir, deep)) = pending.pop_front().filter(|_| Instant::now() < until && found.len() < 20) {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
@@ -652,7 +674,7 @@ mod tests {
         assert_eq!(look(&root).path, dir);
         put(&root, "otro/server.properties", "");
         assert!(inspect(&root, &builtin().unwrap()[0]).unwrap_err().to_string().contains("más de un servidor"));
-        assert_eq!(nearby(None, &[root.clone()]), [dir.clone(), root.join("otro")]);
+        assert_eq!(nearby(&[root.clone()]), [dir.clone(), root.join("otro")]);
 
         // Encendido, Minecraft tiene bloqueado su mundo.
         let lock = File::options().write(true).open(dir.join("world/session.lock")).unwrap();

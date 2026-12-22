@@ -3,7 +3,7 @@
 
 use crate::app::{Page, SNAP, open};
 use crate::camp::{Camp, Light};
-use crate::import::Import;
+use crate::import::{Import, Review, use_here};
 use crate::instance::GroupField;
 use crate::packs::Pack;
 use crate::scratch::Scratch;
@@ -70,7 +70,7 @@ fn spare_flame() -> Flame {
 impl Draft {
     /// Propone un nombre sin pisar el que haya escrito el usuario.
     pub fn suggest(mut self, name: &str) {
-        let short = name.chars().take(32).collect::<String>().trim().to_string();
+        let short = words::shorten(name, 32);
         if self.name.peek().trim().is_empty() || *self.name.peek() == *self.suggested.peek() {
             self.name.set(short.clone());
             self.suggested.set(short);
@@ -131,10 +131,17 @@ pub fn Create() -> Element {
 fn Form(game: String, children: Element) -> Element {
     let draft = use_draft(&game);
     let mut way = use_signal(|| Way::Scratch);
-    // Buscar en el PC tarda unos segundos: con una vez basta.
-    let nearby = use_signal(|| None::<Vec<Found>>);
+    let here = use_here();
+    // Lo que ya existía y se eligió para traerlo.
+    let mut chosen = use_signal(|| None::<Found>);
+    let take = move |found: Found| {
+        let mut memory = draft.memory;
+        draft.suggest(&found.name);
+        memory.set(found.memory);
+        chosen.set(Some(found));
+    };
     let name = (draft.name)();
-    let chosen = WAYS.iter().find(|w| w.0 == way()).map_or("", |w| w.1);
+    let now = WAYS.iter().find(|w| w.0 == way()).map_or("", |w| w.1);
     rsx! {
         Camp { flame: (draft.flame)(), light: Light::High,
             div { class: "camp-name",
@@ -148,17 +155,21 @@ fn Form(game: String, children: Element) -> Element {
             Segments {
                 label: "Cómo empezar",
                 options: WAYS.iter().map(|(_, id, label)| (id.to_string(), label.to_string())).collect::<Vec<_>>(),
-                value: chosen,
+                value: now,
                 onchange: move |id: String| {
                     if let Some(new) = WAYS.iter().find(|w| w.1 == id) {
+                        chosen.set(None);
                         way.set(new.0);
                     }
                 },
             }
-            match way() {
-                Way::Scratch => rsx! { Scratch { draft } },
-                Way::Pack => rsx! { Pack { draft, onimport: move |_| way.set(Way::Import) } },
-                Way::Import => rsx! { Import { draft, nearby } },
+            match (chosen(), way()) {
+                (Some(found), _) => rsx! {
+                    Review { draft, found, onchange: move |found| chosen.set(Some(found)), onback: move |_| chosen.set(None) }
+                },
+                (None, Way::Scratch) => rsx! { Scratch { draft } },
+                (None, Way::Pack) => rsx! { Pack { draft, here, onpick: take } },
+                (None, Way::Import) => rsx! { Import { draft, here, onpick: take } },
             }
         }
     }

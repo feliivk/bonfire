@@ -5,13 +5,11 @@ mod curseforge;
 mod hangar;
 mod modrinth;
 
-pub use curseforge::fingerprint;
-
 use crate::http::{Download, Http};
-use crate::profile::Addons;
+use crate::profile::{Addons, CurseForge};
 use crate::sources::Endpoints;
 use crate::text::Block;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -36,13 +34,39 @@ impl Provider {
         }
     }
 
+    /// Se busca y se descarga sin salir de bonfire.
+    pub fn inside(self) -> bool {
+        self != Provider::CurseForge
+    }
+
     pub fn pack_page(self, slug: &str) -> Option<String> {
         match self {
             Provider::Modrinth => Some(format!("https://modrinth.com/modpack/{slug}")),
+            // Los launchers recuerdan el número y no el nombre.
+            Provider::CurseForge if slug.bytes().all(|b| b.is_ascii_digit()) => Some(curseforge::page(slug)),
             Provider::CurseForge => Some(format!("https://www.curseforge.com/minecraft/modpacks/{slug}")),
             Provider::Hangar => None,
         }
     }
+
+    /// La página de un mod del que solo se sabe el identificador.
+    pub(crate) fn mod_page(self, id: &str) -> String {
+        match self {
+            Provider::Modrinth => format!("https://modrinth.com/project/{id}"),
+            Provider::CurseForge => curseforge::page(id),
+            Provider::Hangar => String::new(),
+        }
+    }
+}
+
+/// La página de CurseForge donde buscar modpacks.
+pub fn curseforge_packs(text: &str) -> String {
+    curseforge::search(&CurseForge { class: curseforge::PACKS.into(), loader: None }, None, text)
+}
+
+/// La página de CurseForge con lo que sirve para un servidor, si publican algo.
+pub fn curseforge_addons(rules: &Addons, version: &str, text: &str) -> Option<String> {
+    rules.curseforge.as_ref().map(|place| curseforge::search(place, Some(version), text))
 }
 
 /// Un mod, un plugin o un modpack, tal como lo presenta su página.
@@ -77,10 +101,6 @@ pub struct Upload {
     pub file: Option<Download>,
     /// Otros proyectos sin los que no funciona.
     pub needs: Vec<String>,
-    /// El identificador del paquete para servidores, si el autor hizo uno.
-    pub server_pack: Option<String>,
-    /// Solo sirve en el Minecraft de quien juega, no en el servidor.
-    pub client_only: bool,
 }
 
 /// La página de un proyecto, resumida.
@@ -95,14 +115,13 @@ pub struct Detail {
 pub struct Shop<'a> {
     pub http: &'a Http,
     pub at: &'a Endpoints,
-    /// La clave de CurseForge del usuario.
-    pub key: Option<&'a str>,
 }
 
 /// Cuántos resultados trae cada página de una búsqueda.
 pub const PAGE: usize = 20;
 
-pub const NO_KEY: &str = "Para usar CurseForge hace falta tu clave. Se pone una sola vez, al buscar.";
+/// CurseForge no contesta a los programas sin clave.
+const OUTSIDE: &str = "Lo de CurseForge se busca y se descarga desde su página.";
 
 fn local(date: DateTime<Utc>) -> NaiveDateTime {
     date.with_timezone(&Local).naive_local()
@@ -114,13 +133,10 @@ fn plain(id: &str) -> bool {
 }
 
 impl Shop<'_> {
-    /// Dónde se puede buscar lo que admite un tipo de servidor.
+    /// Dónde se puede buscar, sin salir de aquí, lo que admite un tipo de
+    /// servidor.
     pub fn sites(rules: &Addons) -> Vec<Provider> {
-        let has = |p: &Provider| match p {
-            Provider::Modrinth => true,
-            Provider::CurseForge => rules.curseforge.is_some(),
-            Provider::Hangar => rules.hangar.is_some(),
-        };
+        let has = |p: &Provider| p.inside() && (*p != Provider::Hangar || rules.hangar.is_some());
         Provider::ALL.into_iter().filter(has).collect()
     }
 
@@ -128,10 +144,7 @@ impl Shop<'_> {
     pub async fn search(&self, site: Provider, rules: &Addons, version: &str, text: &str, page: usize) -> Result<Vec<Project>> {
         match site {
             Provider::Modrinth => self.modrinth_search(&rules.project_type, &rules.loaders, Some(version), text, page).await,
-            Provider::CurseForge => {
-                let Some(place) = &rules.curseforge else { return Ok(vec![]) };
-                self.curseforge_search(place.class, place.loader, Some(version), text, page).await
-            }
+            Provider::CurseForge => bail!(OUTSIDE),
             Provider::Hangar => {
                 let Some(platform) = &rules.hangar else { return Ok(vec![]) };
                 self.hangar_search(platform, version, text, page).await
@@ -142,7 +155,7 @@ impl Shop<'_> {
     pub async fn search_packs(&self, site: Provider, loaders: &[String], text: &str, page: usize) -> Result<Vec<Project>> {
         match site {
             Provider::Modrinth => self.modrinth_search("modpack", loaders, None, text, page).await,
-            Provider::CurseForge => self.curseforge_search(curseforge::PACKS, None, None, text, page).await,
+            Provider::CurseForge => bail!(OUTSIDE),
             Provider::Hangar => Ok(vec![]),
         }
     }
@@ -153,7 +166,7 @@ impl Shop<'_> {
         }
         match site {
             Provider::Modrinth => self.modrinth_project(id).await,
-            Provider::CurseForge => self.curseforge_project(id).await,
+            Provider::CurseForge => bail!(OUTSIDE),
             Provider::Hangar => self.hangar_project(id).await,
         }
     }
@@ -161,7 +174,7 @@ impl Shop<'_> {
     pub async fn detail(&self, project: &Project) -> Result<Detail> {
         match project.provider {
             Provider::Modrinth => self.modrinth_detail(&project.id).await,
-            Provider::CurseForge => self.curseforge_detail(&project.id).await,
+            Provider::CurseForge => Ok(Detail { body: vec![], links: vec![] }),
             Provider::Hangar => self.hangar_detail(&project.id).await,
         }
     }
@@ -174,10 +187,7 @@ impl Shop<'_> {
         }
         let mut all = match site {
             Provider::Modrinth => self.modrinth_uploads(id, &rules.loaders, Some(version)).await?,
-            Provider::CurseForge => {
-                let loader = rules.curseforge.as_ref().and_then(|c| c.loader);
-                self.curseforge_uploads(id, loader, Some(version)).await?
-            }
+            Provider::CurseForge => bail!(OUTSIDE),
             Provider::Hangar => {
                 let platform = rules.hangar.as_deref().unwrap_or("PAPER");
                 self.hangar_uploads(id, platform, version).await?
@@ -193,7 +203,7 @@ impl Shop<'_> {
         }
         let mut all = match site {
             Provider::Modrinth => self.modrinth_uploads(id, &[], None).await?,
-            Provider::CurseForge => self.curseforge_uploads(id, None, None).await?,
+            Provider::CurseForge => bail!(OUTSIDE),
             Provider::Hangar => vec![],
         };
         all.sort_by_key(|u| std::cmp::Reverse(u.date));
@@ -207,24 +217,15 @@ impl Shop<'_> {
         }
         match site {
             Provider::Modrinth => self.modrinth_upload(id).await,
-            Provider::CurseForge => {
-                let all = self.curseforge_files(&[id.to_string()]).await?;
-                all.into_iter().next().context("Esa versión ya no está en CurseForge.")
-            }
+            Provider::CurseForge => bail!(OUTSIDE),
             Provider::Hangar => bail!("Hangar no tiene modpacks."),
         }
     }
 
-    /// Reconoce archivos por su contenido. Recibe la huella SHA-512 y la de
-    /// CurseForge de cada uno, y devuelve los que encontró, por posición.
-    pub async fn identify(&self, files: &[(String, u32)]) -> Result<HashMap<usize, (Project, Upload)>> {
-        let hashes: Vec<&String> = files.iter().map(|(sha, _)| sha).collect();
-        let mut found = self.modrinth_identify(&hashes).await?;
-        let left: Vec<(usize, u32)> = (0..files.len()).filter(|i| !found.contains_key(i)).map(|i| (i, files[i].1)).collect();
-        if self.key.is_some() && !left.is_empty() {
-            found.extend(self.curseforge_identify(&left).await?);
-        }
-        Ok(found)
+    /// Reconoce archivos por su contenido. Recibe la huella SHA-512 de cada uno
+    /// y devuelve los que encontró, por posición.
+    pub async fn identify(&self, hashes: &[String]) -> Result<HashMap<usize, (Project, Upload)>> {
+        self.modrinth_identify(hashes).await
     }
 }
 
@@ -241,5 +242,12 @@ mod tests {
     fn los_identificadores_no_se_salen_de_su_sitio() {
         assert!(["AANobbMI", "fabric-api", "394468", "xaeros_minimap"].into_iter().all(plain));
         assert!(!["", "../x", "a/b", "a?b", "..", "a b", "a%2Fb"].into_iter().any(plain));
+    }
+
+    #[test]
+    fn la_pagina_de_un_modpack_sale_del_nombre_o_del_numero() {
+        let page = |slug: &str| Provider::CurseForge.pack_page(slug).unwrap();
+        assert_eq!(page("682001"), "https://www.curseforge.com/projects/682001");
+        assert_eq!(page("cursed-walking"), "https://www.curseforge.com/minecraft/modpacks/cursed-walking");
     }
 }

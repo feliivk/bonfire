@@ -19,7 +19,6 @@ pub struct Endpoints {
     pub neoforge: String,
     pub adoptium: String,
     pub modrinth: String,
-    pub curseforge: String,
     pub hangar: String,
     /// Dónde se anuncian las versiones nuevas de bonfire.
     pub news: Option<String>,
@@ -36,7 +35,6 @@ impl Default for Endpoints {
             neoforge: "https://maven.neoforged.net".into(),
             adoptium: "https://api.adoptium.net".into(),
             modrinth: "https://api.modrinth.com".into(),
-            curseforge: "https://api.curseforge.com".into(),
             hangar: "https://hangar.papermc.io".into(),
             news: crate::update::NEWS.map(Into::into),
         }

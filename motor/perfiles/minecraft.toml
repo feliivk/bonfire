@@ -412,7 +412,7 @@ one = "plugin"
 folder = "plugins"
 project_type = "plugin"
 loaders = ["paper", "spigot", "bukkit"]
-curseforge = { class = 5 }
+curseforge = { class = "bukkit-plugins" }
 hangar = "PAPER"
 
 [[kinds]]
@@ -436,7 +436,7 @@ one = "mod"
 folder = "mods"
 project_type = "mod"
 loaders = ["fabric"]
-curseforge = { class = 6, loader = 4 }
+curseforge = { class = "mc-mods", loader = 4 }
 
 [[kinds]]
 id = "neoforge"
@@ -451,7 +451,7 @@ one = "mod"
 folder = "mods"
 project_type = "mod"
 loaders = ["neoforge"]
-curseforge = { class = 6, loader = 6 }
+curseforge = { class = "mc-mods", loader = 6 }
 
 [[kinds]]
 id = "forge"
@@ -466,7 +466,7 @@ one = "mod"
 folder = "mods"
 project_type = "mod"
 loaders = ["forge"]
-curseforge = { class = 6, loader = 1 }
+curseforge = { class = "mc-mods", loader = 1 }
 
 # Los dos que siguen solo salen al importar un servidor que ya existía. bonfire
 # lo arranca con su propio programa y no lo actualiza.
@@ -484,7 +484,7 @@ one = "plugin"
 folder = "plugins"
 project_type = "plugin"
 loaders = ["paper", "spigot", "bukkit"]
-curseforge = { class = 5 }
+curseforge = { class = "bukkit-plugins" }
 hangar = "PAPER"
 
 [[kinds]]
@@ -501,7 +501,7 @@ one = "mod"
 folder = "mods"
 project_type = "mod"
 loaders = ["forge"]
-curseforge = { class = 6, loader = 1 }
+curseforge = { class = "mc-mods", loader = 1 }
 
 # ── Ajustes ───────────────────────────────────────────────────
 

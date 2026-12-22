@@ -1,24 +1,53 @@
 //! Un servidor con un modpack: se elige de la lista y se instala la versión
-//! publicada por su autor.
+//! publicada por su autor. CurseForge solo se deja mirar desde un navegador, así
+//! que lo suyo se descarga allí y aquí se reconoce.
 
 use crate::create::{Basics, Draft, Extras, Summary};
-use crate::shop::{About, Answer, Hits, KeyCard, Picked, SearchField, Sites, has_key, use_finding};
-use crate::ui::{Wait, attempt};
+use crate::import::{Downloads, Here, Instances};
+use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, use_finding};
+use crate::ui::{Icon, Wait, attempt, browse, icon};
 use crate::{engine, words};
 use dioxus::prelude::*;
-use motor::providers::{PAGE, Project, Provider, Upload, best};
+use motor::providers::{PAGE, Project, Provider, Upload, best, curseforge_packs};
 use motor::version::Version;
-use motor::{NewWay, Results};
+use motor::{Found, NewWay, Results};
 
 /// Los sitios que publican modpacks.
 const SITES: [Provider; 2] = [Provider::CurseForge, Provider::Modrinth];
 
 #[component]
-pub fn Pack(draft: Draft, onimport: EventHandler<()>) -> Element {
-    let game = draft.game;
-    let mut site = use_signal(|| if has_key() { Provider::CurseForge } else { Provider::Modrinth });
-    let text = use_signal(String::new);
+pub fn Pack(draft: Draft, here: Here, onpick: EventHandler<Found>) -> Element {
+    let mut site = use_signal(|| SITES[0]);
     let mut chosen = use_signal(|| None::<Project>);
+    if let Some(project) = chosen() {
+        return rsx! { Chosen { draft, project, onback: move |_| chosen.set(None) } };
+    }
+    rsx! {
+        div { class: "stack narrow",
+            Sites { sites: SITES.to_vec(), value: site(), onchange: move |new: Option<Provider>| site.set(new.unwrap_or(site())) }
+            if site().inside() {
+                Published {
+                    draft,
+                    site: site(),
+                    onpick: move |project: Project| {
+                        draft.suggest(&project.title);
+                        chosen.set(Some(project));
+                    },
+                }
+            } else {
+                Outside {}
+                Downloads { draft, onpick }
+                Instances { draft, here, onpick }
+            }
+        }
+    }
+}
+
+/// Buscar en un sitio que contesta a los programas.
+#[component]
+fn Published(draft: Draft, site: ReadSignal<Provider>, onpick: EventHandler<Project>) -> Element {
+    let game = draft.game;
+    let text = use_signal(String::new);
     let finding = use_finding(
         move || (site(), text().trim().to_string()),
         move |(site, text), page| -> Answer {
@@ -30,32 +59,33 @@ pub fn Pack(draft: Draft, onimport: EventHandler<()>) -> Element {
             })
         },
     );
-    let locked = site() == Provider::CurseForge && !has_key();
-    if let Some(project) = chosen() {
-        return rsx! { Chosen { draft, project, onback: move |_| chosen.set(None) } };
-    }
     rsx! {
-        div { class: "stack narrow",
-            Sites { sites: SITES.to_vec(), value: site(), onchange: move |new: Option<Provider>| site.set(new.unwrap_or(site())) }
-            if locked {
-                KeyCard { onready: move |_| finding.again.call(()) }
-                p { class: "muted",
-                    "¿Ya descargaste el modpack desde su página? "
-                    button { r#type: "button", class: "link", onclick: move |_| onimport.call(()), "Impórtalo" }
-                    ": para eso no hace falta clave."
-                }
-            } else {
-                SearchField { id: "buscar", label: "Buscar un modpack", placeholder: "Nombre del modpack", value: text }
-                Hits {
-                    finding,
-                    nothing: "Ningún modpack se llama así. Prueba con otra palabra o en el otro sitio.",
-                    have: |_| false,
-                    onpick: move |project: Project| {
-                        draft.suggest(&project.title);
-                        chosen.set(Some(project));
-                    },
-                }
-            }
+        SearchField { id: "buscar", label: "Buscar un modpack", placeholder: "Nombre del modpack", value: text }
+        Hits {
+            finding,
+            nothing: "Ningún modpack se llama así. Prueba con otra palabra o en el otro sitio.",
+            have: |_| false,
+            onpick,
+        }
+    }
+}
+
+/// Buscar en CurseForge con el navegador.
+#[component]
+fn Outside() -> Element {
+    let text = use_signal(String::new);
+    rsx! {
+        form {
+            class: "toolbar",
+            onsubmit: move |e| {
+                e.prevent_default();
+                browse(&curseforge_packs(&text.peek()));
+            },
+            SearchField { id: "buscar", label: "Buscar un modpack", placeholder: "Nombre del modpack", value: text }
+            button { r#type: "submit", class: "btn btn-main", "Buscar en CurseForge" Icon { svg: icon::LINK } }
+        }
+        p { class: "muted",
+            "Se abre en tu navegador. En la página del modpack entra en Files, baja hasta Additional Files y descarga su «Server Pack»: aparecerá aquí."
         }
     }
 }
@@ -137,8 +167,6 @@ fn Chosen(draft: Draft, project: ReadSignal<Project>, onback: EventHandler<()>) 
                         dt { "Publicado" }
                         dd { {words::date(date)} }
                     }
-                    dt { "Paquete" }
-                    dd { if upload.server_pack.is_some() { "El oficial para servidores" } else { "Se monta con sus mods" } }
                 } else if uploads().is_none() {
                     dt { "Versión" }
                     dd { Wait {} }

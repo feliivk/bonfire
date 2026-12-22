@@ -22,7 +22,7 @@ async fn open(dir: &Path, network: Network) -> Result<Engine> {
         network,
         helper: std::env::current_exe()?,
         system_java: true,
-        places: Some(vec![]),
+        places: motor::Places::default(),
     })
     .await
 }

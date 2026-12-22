@@ -32,8 +32,9 @@ pub fn use_pictures() {
     });
     serve("mod", |parts| {
         let [id, file] = parts else { anyhow::bail!("falta el archivo") };
-        engine().addon_picture(id, &String::from_utf8(BASE64URL_NOPAD.decode(file.as_bytes())?)?)
+        engine().addon_picture(id, &unfold(file)?)
     });
+    serve("bajado", |parts| engine().arrived_picture(&unfold(parts.first().context("falta el archivo")?)?));
 }
 
 /// Contesta aparte, porque leer un archivo por dentro frenaría la ventana. Cada
@@ -73,6 +74,15 @@ pub fn drawing(id: &str, flame: Flame) -> String {
 /// El dibujo que trae un mod por dentro.
 pub fn addon(server: &str, file: &str) -> String {
     format!("/mod/{server}/{}", BASE64URL_NOPAD.encode(file.as_bytes()))
+}
+
+/// El de uno que acaba de llegar a Descargas.
+pub fn arrived(file: &str) -> String {
+    format!("/bajado/{}", BASE64URL_NOPAD.encode(file.as_bytes()))
+}
+
+fn unfold(file: &str) -> Result<String> {
+    Ok(String::from_utf8(BASE64URL_NOPAD.decode(file.as_bytes())?)?)
 }
 
 /// Las letras y los dibujos fijos, como variables de CSS.

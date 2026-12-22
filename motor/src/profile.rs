@@ -122,7 +122,9 @@ pub struct Addons {
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CurseForge {
-    pub class: u32,
+    /// La sección de su página.
+    pub class: String,
+    /// El número con el que su buscador llama a cada cargador de mods.
     pub loader: Option<u32>,
 }
 

@@ -6,6 +6,7 @@ use crate::http::{Download, Http, Progress};
 use crate::version::Version;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
+use tokio::process::Command;
 
 const PROGRAM: &str = if cfg!(windows) { "java.exe" } else { "java" };
 
@@ -27,6 +28,26 @@ pub fn needed(version: &str) -> u32 {
 /// La versión de un programa de Java, si su carpeta lo dice.
 pub fn version_of(program: &Path) -> Option<u32> {
     major(program.parent()?.parent()?)
+}
+
+/// Si con ese programa se abre algo que pide `minimum`. De uno que no dice su
+/// versión hay que fiarse.
+pub fn serves(program: &Path, minimum: u32) -> bool {
+    program.is_file() && version_of(program).is_none_or(|v| v >= minimum)
+}
+
+/// Un Java de 32 bits no puede usar la memoria que necesita un servidor.
+pub fn narrow(program: &Path) -> bool {
+    let home = program.parent().and_then(Path::parent);
+    home.and_then(|home| told(home, "OS_ARCH")).is_some_and(|arch| ["x86", "i386", "i586", "i686"].contains(&arch.as_str()))
+}
+
+/// Que no haga caso a las opciones que otro programa dejara puestas en Windows:
+/// cambiarían la memoria, o no lo dejarían abrir.
+pub(crate) fn alone(command: &mut Command) {
+    for name in ["_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"] {
+        command.env_remove(name);
+    }
 }
 
 /// Java hace una conexión consigo mismo con un archivo de paso. En algunas
@@ -55,10 +76,14 @@ pub(crate) fn can_meet_in(_: &Path) -> bool {
     true
 }
 
-/// La versión que declara una instalación en su archivo `release`.
-fn major(home: &Path) -> Option<u32> {
+/// Lo que declara una instalación en su archivo `release`.
+fn told(home: &Path, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(home.join("release")).ok()?;
-    let version = text.lines().find_map(|l| l.strip_prefix("JAVA_VERSION=\""))?.trim_end_matches('"');
+    text.lines().find_map(|l| Some(l.strip_prefix(key)?.strip_prefix('=')?.trim().trim_matches('"').to_string()))
+}
+
+fn major(home: &Path) -> Option<u32> {
+    let version = told(home, "JAVA_VERSION")?;
     let mut parts = version.split(['.', '_', '-', '+']).map(|p| p.parse().ok());
     match parts.next()?? {
         1 => parts.next()?,
@@ -90,7 +115,7 @@ fn homes(dirs: &Dirs, wanted: u32, system: bool) -> Vec<PathBuf> {
 pub fn find(dirs: &Dirs, wanted: u32, system: bool) -> Option<PathBuf> {
     homes(dirs, wanted, system).into_iter().filter(|home| major(home) == Some(wanted)).find_map(|home| {
         let program = home.join("bin").join(PROGRAM);
-        program.is_file().then_some(program)
+        (program.is_file() && !narrow(&program)).then_some(program)
     })
 }
 
@@ -141,6 +166,12 @@ mod tests {
         for (line, expected) in [("1.8.0_392", 8), ("21.0.5", 21), ("25", 25), ("17.0.9+9", 17)] {
             std::fs::write(dir.join("release"), format!("IMPLEMENTOR=\"X\"\nJAVA_VERSION=\"{line}\"\n")).unwrap();
             assert_eq!(major(&dir), Some(expected), "{line}");
+        }
+        let program = dir.join("bin").join(PROGRAM);
+        assert!(!narrow(&program), "no lo dice");
+        for (arch, small) in [("x86", true), ("i586", true), ("x86_64", false), ("amd64", false), ("aarch64", false)] {
+            std::fs::write(dir.join("release"), format!("JAVA_VERSION=\"21\"\nOS_ARCH=\"{arch}\"\n")).unwrap();
+            assert_eq!(narrow(&program), small, "{arch}");
         }
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(major(&dir), None);

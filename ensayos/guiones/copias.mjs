@@ -21,7 +21,8 @@ await run({}, async (p, ok) => {
   await p.shot('77-volver');
   await p.click('css:.dialog .btn-main');
   await p.text('Antes de un cambio');
-  ok(!(await p.js(`!!document.querySelector('dialog[open]')`)), 'la pregunta se cierra al terminar');
+  // La copia de antes sale en la lista mientras todavía se está volviendo.
+  await p.until(`!document.querySelector('dialog[open]')`, 'la pregunta se cierra al terminar');
   await p.wait(200);
   await p.shot('78-copias');
   await p.choose('#copias-horas', '24');

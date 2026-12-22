@@ -1,5 +1,5 @@
 // Lo que repiten varios guiones.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -33,7 +33,7 @@ export async function encender(p) {
 }
 
 export async function apagar(p) {
-  await p.click('css:.camp-head .btn');
+  await p.click('Apagar');
   await apagado(p);
   await p.wait(550);
 }
@@ -59,6 +59,15 @@ export function orden(p, file, what) {
 
 /** Lo que le hace Windows a la ventana: ver `app/examples/ensayo.rs`. */
 export const windows = (p, what) => orden(p, 'ventana.txt', what);
+
+/** Lo mismo, y espera lo que contesta la ventana. */
+export async function contesta(p, what) {
+  const file = join(p.dir, 'ventana-dijo.txt'), said = () => existsSync(file) && readFileSync(file, 'utf8');
+  rmSync(file, { force: true });
+  windows(p, what);
+  for (let i = 0; i < 80 && !said(); i++) await p.wait(50);
+  return said();
+}
 
 /** Lo que «baja» el navegador a la carpeta de Descargas. */
 export const bajar = (p, file) => orden(p, 'bajar.txt', file);

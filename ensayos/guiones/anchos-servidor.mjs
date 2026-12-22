@@ -31,12 +31,15 @@ await run({}, async (p, ok) => {
   for (const n of ['Steve', 'Marta', 'Nico', 'Alex_1234567890', 'Pau', 'Eva', 'Leo']) people.push(await jugar(address, n));
   await p.text('4 más están jugando');
   await look('amigos', [320, 414, 768, 1680, 2400]);
+  const high = () => p.js(`document.querySelector('.camp').getBoundingClientRect().height`);
+  ok(await high() > 200, 'con los amigos, el campamento entero');
   await p.click('Copias');
   await p.wait(200);
   await look('copias', [320]);
   await p.click('Consola');
   await p.wait(200);
-  await look('consola', [375, 1680]);
+  await look('consola', [320, 375, 768, 1180, 1680, 2400]);
+  ok(await high() < 110, 'en lo demás se encoge: ' + await high());
   await p.click('Ajustes');
   for (const [name, shots] of [['General', [320, 414]], ['Horario', [320]], ['Arranque', [320, 768]], ['server.properties', [320]]]) {
     await p.js(`[...document.querySelectorAll('.sections button')].find(b => b.innerText === '${name}').click()`);

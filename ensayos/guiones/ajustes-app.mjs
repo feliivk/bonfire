@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
-import { crear, encender, windows } from '../pasos.mjs';
+import { contesta, crear, encender, windows } from '../pasos.mjs';
 import { anchos } from '../revisa.mjs';
 
 const saved = p => { try { return JSON.parse(readFileSync(join(p.dir, 'bonfire/ajustes.json'), 'utf8')); } catch { return {}; } };
@@ -11,7 +11,7 @@ const seen = (p, yes) => p.until(`document.visibilityState === '${yes ? 'visible
 const gear = 'css:.camp-head [aria-label="Ajustes"]';
 const ended = async p => { for (let i = 0; i < 300 && !p.ended(); i++) await p.wait(50); return p.ended(); };
 /** Lo que mide un píxel del dibujo, en puntos de la pantalla. */
-const pixel = `(() => { const land = document.querySelector('.camp-land'); return land.getBoundingClientRect().width / 480 * devicePixelRatio; })()`;
+const pixel = `(() => { const land = document.querySelector('.camp-land'); return land.getBoundingClientRect().width / 960 * devicePixelRatio; })()`;
 const whole = n => Math.abs(n - Math.round(n)) < 0.02;
 
 await run({}, async (p, ok) => {
@@ -44,7 +44,7 @@ await run({}, async (p, ok) => {
   ok(saved(p).fire_moves === false, 'se guarda el fuego quieto');
 
   await p.click('Abrir al encender el PC');
-  await p.until(`document.querySelectorAll('.setting .switch')[0].checked`, 'el interruptor puesto');
+  await p.until(`[...document.querySelectorAll('.setting')].some(s => s.innerText.startsWith('Abrir al encender el PC') && s.querySelector('.switch').checked)`, 'el interruptor puesto');
   ok(existsSync(join(p.dir, 'Inicio/bonfire.lnk')), 'deja el acceso donde Windows lo abre');
   await p.click('Abrir al encender el PC');
   await p.wait(200);
@@ -91,6 +91,19 @@ await run({ fresh: false }, async (p, ok) => {
   await p.shot('184-portada-ajustes');
   await p.click(gear);
   ok(await p.js(`document.querySelector('.segments input:checked').parentElement.innerText`) === 'Esconder', 'y los ajustes lo enseñan');
+
+  // Al minimizar va a la barra de tareas, y junto al reloj si se prefiere.
+  ok(await contesta(p, 'minimizar') === 'barra', 'se minimiza como siempre');
+  windows(p, 'restaurar');
+  await seen(p, true);
+  await p.click('Junto al reloj');
+  await p.wait(200);
+  ok(saved(p).minimize_to_tray === true, 'recuerda que se minimice junto al reloj');
+  ok(await contesta(p, 'minimizar') === 'reloj', 'y desde entonces va ahí');
+  windows(p, 'menu 1008');
+  await seen(p, true);
+  ok(!await p.js(`!!document.querySelector('dialog[open]')`), 'sin preguntar nada');
+
   await p.click('Apagar');
   await p.wait(200);
   windows(p, 'cerrar');

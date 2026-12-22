@@ -1,10 +1,10 @@
 // Cerrar con algo en marcha: esconderse junto al reloj, volver, apagar y terminar
 // lo que esté a medias.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { out, program, run } from '../mando.mjs';
-import { crear, encender, jugar, puerto, windows } from '../pasos.mjs';
+import { contesta, crear, encender, jugar, puerto, windows } from '../pasos.mjs';
 import { anchos } from '../revisa.mjs';
 
 const seen = (p, yes) => p.until(`document.visibilityState === '${yes ? 'visible' : 'hidden'}'`, yes ? 'que vuelva' : 'que se esconda');
@@ -14,14 +14,6 @@ const ended = async (p, ms = 20000) => { for (let i = 0; i < ms / 50 && !p.ended
 /** Las piezas del menú llevan números seguidos, y se hace uno nuevo cada vez. */
 const menu = (times, piece) => `menu ${1000 + 4 * (times - 1) + piece}`;
 const OPEN = 0, LEAVE = 2;
-/** Lo que contesta la ventana a una orden. */
-const answer = async (p, order) => {
-  const file = join(p.dir, 'ventana-dijo.txt'), said = () => existsSync(file) && readFileSync(file, 'utf8');
-  rmSync(file, { force: true });
-  windows(p, order);
-  for (let i = 0; i < 80 && !said(); i++) await p.wait(50);
-  return said();
-};
 
 await run({}, async (p, ok) => {
   await p.resize(1180, 740);
@@ -36,7 +28,7 @@ await run({}, async (p, ok) => {
   await anchos(p, ok)('cerrar', [320, 414]);
   await p.click('Cancelar');
   await p.gone('¿Cerrar bonfire?');
-  ok(await answer(p, 'alt') === '1', 'soltar Alt no deja la página parada');
+  ok(await contesta(p, 'alt') === '1', 'soltar Alt no deja la página parada');
 
   await hide(p);
   await p.wait(500);

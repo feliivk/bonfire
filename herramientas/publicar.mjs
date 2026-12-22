@@ -12,15 +12,23 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { mine, seal } from './firma.mjs';
 
-/** Dónde busca Windows las bibliotecas que carga al abrir este programa. */
-function searchFlags(exe) {
+/** En qué parte del archivo está una tabla del programa: la 2 son sus recursos y la 10, cómo se carga. */
+function table(exe, which) {
   const head = exe.readUInt32LE(0x3c), optional = head + 24, sections = optional + exe.readUInt16LE(head + 20);
-  const rva = exe.readUInt32LE(optional + 112 + 8 * 10);
+  const rva = exe.readUInt32LE(optional + 112 + 8 * which);
   for (let at = sections; at < sections + 40 * exe.readUInt16LE(head + 6); at += 40) {
     const start = exe.readUInt32LE(at + 12), from = exe.readUInt32LE(at + 20);
-    if (rva >= start && rva < start + exe.readUInt32LE(at + 16)) return exe.readUInt16LE(rva - start + from + 0x4e);
+    if (rva >= start && rva < start + exe.readUInt32LE(at + 16)) return rva - start + from;
   }
-  return 0;
+  throw new Error(`El programa no tiene la tabla ${which}.`);
+}
+
+/** Si busca sus bibliotecas solo en Windows, y lleva el manifiesto que impide a otro archivo cambiarlo. */
+function trustsOnlyWindows(exe) {
+  const load = table(exe, 10), resources = table(exe, 2);
+  const kinds = exe.readUInt16LE(resources + 12) + exe.readUInt16LE(resources + 14);
+  const manifest = Array.from({ length: kinds }, (_, i) => exe.readUInt32LE(resources + 16 + 8 * i)).includes(24);
+  return exe.readUInt16LE(load + 0x4e) === 0x800 && manifest;
 }
 
 const root = resolve(import.meta.dirname, '..');
@@ -54,7 +62,7 @@ execFileSync('cargo', ['build', '--release', '--locked', '-p', 'bonfire', '--con
 const built = join(resolve(process.env.CARGO_TARGET_DIR ?? join(root, 'target')), 'release', 'bonfire.exe');
 const dist = join(root, 'dist'), file = `bonfire-${version}.exe`, body = readFileSync(built);
 // Lo pone `app/build.rs`. Si dejara de hacerlo no se notaría en nada.
-if (searchFlags(body) !== 0x800) {
+if (!trustsOnlyWindows(body)) {
   console.error('El programa cargaría bibliotecas de la carpeta en la que esté. Mira app/build.rs.');
   process.exit(1);
 }

@@ -1,6 +1,19 @@
 //! Le pone el icono al programa, que se dibuja con `cargo run -p motor --example
 //! arte`, y no le deja cargar bibliotecas de su propia carpeta.
 
+/// Sin uno propio, Windows leería el que hubiera junto al programa, y ahí se le puede
+/// decir de dónde saca cada biblioteca. Va por delante de todo lo que se pide abajo.
+#[cfg(windows)]
+const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>"#;
+
 fn main() {
     println!("cargo:rerun-if-changed=assets/bonfire.ico");
     // Suele abrirse desde Descargas, donde cualquier página puede dejar un archivo.
@@ -21,6 +34,7 @@ fn main() {
         .set_icon("assets/bonfire.ico")
         .set("FileDescription", "bonfire")
         .set("ProductName", "bonfire")
+        .set_manifest(MANIFEST)
         .compile()
-        .expect("no se pudo poner el icono");
+        .expect("no se pudo poner el icono ni el manifiesto");
 }

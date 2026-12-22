@@ -49,6 +49,8 @@ pub async fn next_order() -> Order {
 
 /// Avisa cuando alguien pulsa la X.
 pub static CLOSING: Notify = Notify::const_new();
+/// Avisa cuando la minimizan y tiene que ir junto al reloj.
+pub static MINIMIZING: Notify = Notify::const_new();
 /// Avisa cuando Windows se apaga y hay que guardar antes.
 pub static ENDING: Notify = Notify::const_new();
 /// Ya se apagó todo: la próxima vez se cierra de verdad.
@@ -193,6 +195,10 @@ pub fn show() {
     window().set_visible(true);
 }
 
+pub fn minimize() {
+    window().set_minimized(true);
+}
+
 pub fn starts_hidden() -> bool {
     HIDDEN.load(Ordering::Relaxed)
 }
@@ -256,7 +262,7 @@ mod native {
     use windows_sys::Win32::System::Threading::SetProcessShutdownParameters;
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, IsIconic, IsWindowVisible, PostMessageW, SC_KEYMENU, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOW,
+        FindWindowExW, IsIconic, IsWindowVisible, PostMessageW, SC_KEYMENU, SC_MINIMIZE, SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOW,
         SendMessageTimeoutW, SetForegroundWindow, ShowWindow, WM_APP, WM_CLOSE, WM_COPYDATA, WM_QUERYENDSESSION, WM_SYSCOMMAND,
     };
 
@@ -301,10 +307,15 @@ mod native {
             tray::come_back();
             return 0;
         }
+        let asked = |what: u32| message == WM_SYSCOMMAND && w & 0xFFF0 == what as usize;
+        if asked(SC_MINIMIZE) && engine().prefs().minimize_to_tray {
+            MINIMIZING.notify_one();
+            return 0;
+        }
         // Soltar Alt abre el menú de la ventana, que aquí no se ve. El navegador
         // espera a que se cierre, y la página se queda parada hasta el próximo
         // clic. Con Alt y la barra espaciadora sí se abre: `l` trae esa tecla.
-        if message == WM_SYSCOMMAND && w & 0xFFF0 == SC_KEYMENU as usize && l == 0 {
+        if asked(SC_KEYMENU) && l == 0 {
             return 0;
         }
         if message == WM_QUERYENDSESSION && engine().snapshot().servers.iter().any(|s| s.phase.alive()) {

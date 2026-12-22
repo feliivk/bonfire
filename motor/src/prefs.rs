@@ -24,6 +24,8 @@ pub struct Prefs {
     /// Los grupos que se dejaron cerrados en la portada.
     pub folded: BTreeSet<String>,
     pub on_close: OnClose,
+    /// Al minimizarla se va junto al reloj, y no a la barra de tareas.
+    pub minimize_to_tray: bool,
     /// El tamaño de todo, en tanto por ciento.
     pub zoom: u16,
     pub fire_moves: bool,
@@ -31,7 +33,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { folded: BTreeSet::new(), on_close: OnClose::Ask, zoom: 100, fire_moves: true }
+        Prefs { folded: BTreeSet::new(), on_close: OnClose::Ask, minimize_to_tray: false, zoom: 100, fire_moves: true }
     }
 }
 
@@ -80,7 +82,13 @@ mod tests {
     #[test]
     fn unas_preferencias_danadas_no_impiden_abrir() {
         let path = std::env::temp_dir().join(format!("bonfire-ajustes-{}.json", std::process::id()));
-        let prefs = Prefs { folded: ["Con amigos".to_string()].into(), on_close: OnClose::Hide, zoom: 125, fire_moves: false };
+        let prefs = Prefs {
+            folded: ["Con amigos".to_string()].into(),
+            on_close: OnClose::Hide,
+            minimize_to_tray: true,
+            zoom: 125,
+            fire_moves: false,
+        };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);
         // Las de otra versión pueden traer cosas que ya no existen, o no traer

@@ -329,6 +329,15 @@ fn Closing() -> Element {
             }
         }
     });
+    use_future(|| async {
+        loop {
+            window::MINIMIZING.notified().await;
+            // Sin el icono no habría cómo volver: se minimiza como siempre.
+            if tray::hide().is_err() {
+                window::minimize();
+            }
+        }
+    });
     use_future(move || async move {
         window::ENDING.notified().await;
         busy.set(true);

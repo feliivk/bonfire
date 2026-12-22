@@ -21,6 +21,8 @@ pub fn change(edit: impl FnOnce(&mut Values)) -> bool {
 
 const CLOSING: [(OnClose, &str, &str); 3] =
     [(OnClose::Ask, "preguntar", "Preguntar"), (OnClose::Hide, "esconder", "Esconder"), (OnClose::Leave, "apagar", "Apagar")];
+/// A dónde va al minimizarla. La primera es la de siempre en Windows.
+const PLACES: [(&str, &str); 2] = [("barra", "Barra de tareas"), ("reloj", "Junto al reloj")];
 const SIZES: [u16; 4] = [90, 100, 125, 150];
 
 /// El que lleva a los ajustes, arriba a la derecha.
@@ -62,6 +64,18 @@ pub fn Prefs() -> Element {
                                     change(|p| p.on_close = new.0);
                                 }
                             },
+                        }
+                    }
+                    if cfg!(windows) {
+                        Setting {
+                            label: "Al minimizarla",
+                            help: "Junto al reloj no ocupa sitio en la barra. Vuelve con un clic en su icono.",
+                            Segments {
+                                label: "Al minimizar la ventana",
+                                options: PLACES.iter().map(|(id, name)| (id.to_string(), name.to_string())).collect::<Vec<_>>(),
+                                value: PLACES[usize::from(now.minimize_to_tray)].0,
+                                onchange: move |id: String| _ = change(|p| p.minimize_to_tray = id == PLACES[1].0),
+                            }
                         }
                     }
                     if let Some(on) = with_pc() {

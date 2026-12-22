@@ -109,7 +109,7 @@ fn Told(toast: Toast) -> Element {
 
 /// Hace algo hasta el final aunque se cambie de página. Si falla, lo cuenta.
 pub async fn attempt<T: Send + 'static>(work: impl Future<Output = anyhow::Result<T>> + Send + 'static) -> Option<T> {
-    let task = tokio::spawn(async move { work.await.map_err(|e| tell(format!("{e:#}"))).ok() });
+    let task = tokio::spawn(async move { work.await.map_err(|e| tell(motor::explain(&e))).ok() });
     task.await.ok().flatten()
 }
 
@@ -132,9 +132,15 @@ pub fn go<T: Send + 'static>(
     });
 }
 
+/// Pregunta otra vez. Mientras contesta, se ve que se está buscando.
+pub fn again<T: 'static>(mut asked: Resource<T>) {
+    asked.clear();
+    asked.restart();
+}
+
 /// Para lo que se resuelve en el acto.
 pub fn check<T>(result: anyhow::Result<T>) -> Option<T> {
-    result.map_err(|e| tell(format!("{e:#}"))).ok()
+    result.map_err(|e| tell(motor::explain(&e))).ok()
 }
 
 pub fn js(script: &str) {
@@ -343,6 +349,13 @@ pub fn Setting(
     }
 }
 
+/// Pide el cambio sin que el navegador lo dé por hecho. Si no se puede guardar, el
+/// interruptor se queda como está de verdad y no enseña lo contrario.
+pub fn turn(e: &Event<MouseData>, ask: impl FnOnce()) {
+    e.prevent_default();
+    ask();
+}
+
 #[component]
 pub fn Switch(
     label: String,
@@ -372,7 +385,7 @@ pub fn Switch(
                 aria_describedby: if !help.is_empty() { "{id}-ayuda" },
                 checked: on,
                 disabled: locked,
-                onchange: move |e| onchange.call(e.checked()),
+                onclick: move |e| turn(&e, || onchange.call(!on)),
             }
         }
     }
@@ -397,7 +410,7 @@ pub fn Segments(
                         name: "{group}",
                         checked: id == value,
                         disabled: locked,
-                        onchange: move |_| onchange.call(id.clone()),
+                        onclick: move |e| turn(&e, || onchange.call(id.clone())),
                     }
                     span { "{name}" }
                 }
@@ -416,8 +429,10 @@ pub fn Stepper(
     #[props(default = 1)] step: i64,
     onchange: EventHandler<i64>,
 ) -> Element {
-    // Cambia en cada intento para que lo escrito fuera de rango vuelva atrás.
+    // Cambia en cada intento para que lo escrito fuera de rango vuelva atrás: al
+    // dibujarlo otra vez se escribe de nuevo el valor.
     let mut round = use_signal(|| 0);
+    let _ = round();
     // Con un rango enorme nadie va de uno en uno: solo se escribe.
     let short = max.saturating_sub(min) <= 1000;
     let mut set = move |wanted: i64| {
@@ -439,18 +454,15 @@ pub fn Stepper(
                     "−"
                 }
             }
-            for key in [round()] {
-                input {
-                    key: "{key}",
-                    class: "input",
-                    r#type: "number",
-                    inputmode: "numeric",
-                    aria_label: "{label}",
-                    min: "{min}",
-                    max: "{max}",
-                    value: "{value}",
-                    onchange: move |e| set(e.value().trim().parse().unwrap_or(value)),
-                }
+            input {
+                class: "input",
+                r#type: "number",
+                inputmode: "numeric",
+                aria_label: "{label}",
+                min: "{min}",
+                max: "{max}",
+                value: "{value}",
+                onchange: move |e| set(e.value().trim().parse().unwrap_or(value)),
             }
             if short {
                 button {
@@ -481,7 +493,7 @@ pub fn Flames(value: Flame, onchange: EventHandler<Flame>) -> Element {
                         name: "{group}",
                         aria_label: flame.label(),
                         checked: flame == value,
-                        onchange: move |_| onchange.call(flame),
+                        onclick: move |e| turn(&e, || onchange.call(flame)),
                     }
                     Spark { flame }
                 }
@@ -504,7 +516,7 @@ pub fn Lands(value: Land, flame: Flame, onchange: EventHandler<Land>) -> Element
                             name: "{group}",
                             aria_label: land.label(),
                             checked: land == value,
-                            onchange: move |_| onchange.call(land),
+                            onclick: move |e| turn(&e, || onchange.call(land)),
                         }
                         img { src: pics::postcard(land, flame), alt: "" }
                     }
@@ -554,9 +566,14 @@ pub fn Dialog(title: String, #[props(default)] wide: bool, onclose: EventHandler
             "data-wide": if wide { "" },
             aria_label: "{title}",
             "closedby": "any",
-            // Puede haber otro abierto debajo, como al pulsar la X con uno a la vista.
-            onmounted: move |_| js("document.querySelector('dialog:not([open])')?.showModal()"),
+            onmounted: move |_| js("dialogs.open()"),
             oncancel: move |e| {
+                e.prevent_default();
+                onclose.call(());
+            },
+            // Al navegador solo se le puede decir que no una vez: con la segunda lo
+            // cerraría aunque esté ocupado.
+            onkeydown: move |e| if e.key() == Key::Escape {
                 e.prevent_default();
                 onclose.call(());
             },
@@ -676,6 +693,17 @@ pub fn Notice(#[props(default)] bad: bool, #[props(default)] title: String, text
                 }
             }
             {children}
+        }
+    }
+}
+
+/// Lo que no se pudo consultar, y volver a intentarlo.
+#[component]
+pub fn Retry(text: String, onretry: EventHandler<()>) -> Element {
+    rsx! {
+        p { class: "small muted",
+            "{text} "
+            button { r#type: "button", class: "link", onclick: move |_| onretry.call(()), "Reintentar" }
         }
     }
 }

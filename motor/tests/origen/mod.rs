@@ -23,7 +23,7 @@ use tokio::net::{TcpListener, TcpStream};
 use zip::write::SimpleFileOptions;
 
 #[allow(unused_imports)]
-pub use tienda::addon;
+pub use tienda::{addon, side_mods};
 
 pub struct Origin {
     pub url: String,
@@ -33,6 +33,8 @@ pub struct Origin {
     pub late: Arc<AtomicBool>,
     /// Ya se publicó otra versión de bonfire.
     pub released: Arc<AtomicBool>,
+    /// Mientras sea cierto, a lo que se pregunta se contesta con un error.
+    pub down: Arc<AtomicBool>,
 }
 
 struct Site {
@@ -43,6 +45,7 @@ struct Site {
     corrupt: Arc<AtomicBool>,
     late: Arc<AtomicBool>,
     released: Arc<AtomicBool>,
+    down: Arc<AtomicBool>,
     /// Pausa entre trozos, para ver el avance de las descargas.
     slow: Duration,
 }
@@ -107,7 +110,7 @@ impl Origin {
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let off = || Arc::new(AtomicBool::new(false));
-        let (corrupt, late, released) = (off(), off(), off());
+        let (corrupt, late, released, down) = (off(), off(), off(), off());
         let site = Arc::new(Site {
             url: url.clone(),
             program: std::fs::read(fake_server()).expect("compila antes el ejemplo «falso»"),
@@ -115,6 +118,7 @@ impl Origin {
             corrupt: corrupt.clone(),
             late: late.clone(),
             released: released.clone(),
+            down: down.clone(),
             slow,
         });
         tokio::spawn(async move {
@@ -122,7 +126,7 @@ impl Origin {
                 tokio::spawn(site.clone().serve(stream));
             }
         });
-        Origin { url, corrupt, late, released }
+        Origin { url, corrupt, late, released, down }
     }
 
     pub fn endpoints(&self) -> Endpoints {
@@ -190,6 +194,7 @@ enum Reply {
     File(Vec<u8>),
     Json(Value),
     Nothing,
+    Down,
 }
 
 impl From<Option<Value>> for Reply {
@@ -205,6 +210,7 @@ impl Site {
             Reply::File(bytes) => ("200 OK", bytes, true),
             Reply::Json(value) => ("200 OK", value.to_string().into_bytes(), false),
             Reply::Nothing => ("404 Not Found", b"{}".to_vec(), false),
+            Reply::Down => ("503 Service Unavailable", vec![], false),
         };
         let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
         let _ = stream.write_all(head.as_bytes()).await;
@@ -227,6 +233,9 @@ impl Site {
             }
             return Reply::File(bytes);
         }
+        if self.down.load(Ordering::Relaxed) {
+            return Reply::Down;
+        }
         let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
         let late = self.late.load(Ordering::Relaxed);
         self.program_lists(&parts).or_else(|| self.shelf.answer(&parts, &request.query, &request.body, late)).into()
@@ -234,7 +243,10 @@ impl Site {
 
     fn file(&self, path: &str) -> Option<Vec<u8>> {
         let fabric = path.starts_with("/v2/versions/loader/26.3/") && path.ends_with("/server/jar");
-        if fabric || INSTALLERS.contains(&path) {
+        if fabric {
+            return Some(packed(&[("META-INF/MANIFEST.MF", b"Main-Class: net.fabricmc.installer.ServerLauncher\n")]));
+        }
+        if INSTALLERS.contains(&path) {
             return Some(jar(path));
         }
         // La huella que publican junto a cada instalador.

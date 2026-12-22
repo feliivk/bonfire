@@ -100,6 +100,13 @@ pub fn addon(slug: &str, version: &str) -> Vec<u8> {
     packed(&files.iter().map(|(n, b)| (*n, b.as_slice())).collect::<Vec<_>>())
 }
 
+/// Los plugins de voz y de mapa, que abren un puerto cada uno.
+pub fn side_mods(files: &std::path::Path) {
+    for slug in ["voicechat", "bluemap"] {
+        super::put(&files.join("plugins"), &format!("{slug}-1.0.jar"), addon(slug, "1.0"));
+    }
+}
+
 pub struct Shelf {
     url: String,
     /// De cada huella, qué archivo es.

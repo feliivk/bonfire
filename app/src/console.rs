@@ -19,6 +19,8 @@ pub fn Console(id: String, on: bool) -> Element {
     // Lo ya escrito, y por dónde se va al subir con las flechas.
     let mut past = use_signal(Vec::<String>::new);
     let mut at = use_signal(|| 0);
+    // Lo que estaba a medio escribir al empezar a subir.
+    let mut half = use_signal(String::new);
     let from = id.clone();
     use_future(move || {
         let id = from.clone();
@@ -51,13 +53,18 @@ pub fn Console(id: String, on: bool) -> Element {
     };
     let recall = move |e: KeyboardEvent| {
         let next = match e.key() {
-            Key::ArrowUp => at().saturating_sub(1),
-            Key::ArrowDown => (at() + 1).min(past.len()),
+            Key::ArrowUp => at().checked_sub(1),
+            Key::ArrowDown => Some(at() + 1).filter(|next| *next <= past.len()),
             _ => return,
         };
         e.prevent_default();
+        let Some(next) = next else { return };
+        if at() == past.len() {
+            half.set(order());
+        }
         at.set(next);
-        order.set(past.get(next).map(|t| t.clone()).unwrap_or_default());
+        let known = past.get(next).map(|text| text.clone());
+        order.set(known.unwrap_or_else(&*half));
     };
     let shown = |line: &&Line| !only_trouble() || matches!(line.level, Level::Warn | Level::Error);
     let nothing = !lines.read().iter().any(|l| shown(&l));

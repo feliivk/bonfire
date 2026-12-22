@@ -171,7 +171,13 @@ thread_local! {
 /// El campista de cada nombre: siempre el mismo, con la luz de ese fuego.
 pub fn camper(name: &str, light: Option<Flame>) -> Rc<str> {
     let key = format!("{}/{name}", light.map_or("", Flame::id));
-    CAMPERS.with_borrow_mut(|all| all.entry(key).or_insert_with(|| picture(&art::camper(name, light)).into()).clone())
+    CAMPERS.with_borrow_mut(|all| {
+        // Los nombres también los dice el PC de un amigo: que no crezca sin fin.
+        if all.len() >= 400 {
+            all.clear();
+        }
+        all.entry(key).or_insert_with(|| picture(&art::camper(name, light)).into()).clone()
+    })
 }
 
 #[cfg(test)]

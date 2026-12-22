@@ -168,7 +168,9 @@ export async function run(options, steps) {
     if (page) {
       if (page.errors.length) console.log('errores de la página:', [...new Set(page.errors)].slice(0, 8));
       const log = page.log().trim();
-      if (log) console.log('salida del programa:', log.slice(-1200));
+      // De una caída importa el principio: lo demás es por dónde pasó.
+      const fall = log.match(/^thread .* panicked at[\s\S]{0,600}/m)?.[0];
+      if (log) console.log('salida del programa:', fall ?? log.slice(-1200));
       await page.close();
     }
   }

@@ -13,6 +13,8 @@ fn main() {
             println!("cargo:rustc-link-arg=/DELAYLOAD:{late}.dll");
         }
         println!("cargo:rustc-link-arg=delayimp.lib");
+        // Las pruebas no usan todas, y el enlazador avisaría.
+        println!("cargo:rustc-link-arg=/IGNORE:4199");
     }
     #[cfg(windows)]
     winresource::WindowsResource::new()

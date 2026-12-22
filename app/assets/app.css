@@ -935,7 +935,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 }
 .setting + .setting { border-top: var(--rule-hair) solid var(--color-rule); }
 .setting p { max-width: 52ch; color: var(--color-ink-2); }
-.setting code { display: block; color: var(--color-muted); overflow-wrap: anywhere; }
+.setting code, .form code { display: block; color: var(--color-muted); overflow-wrap: anywhere; }
 .setting > .input { width: 20rem; }
 .setting > .stack-s, .setting > .order { width: 20rem; }
 .chosen { color: var(--color-ink-2); }
@@ -1234,11 +1234,17 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .person .person-side { grid-column: 2; grid-row: 2; }
   .person-more { padding-left: var(--space-xs); }
   .item { grid-template-columns: minmax(0, 1fr); }
-  .notice { grid-template-columns: auto minmax(0, 1fr); }
-  .notice > :is(.btn, .row) { grid-column: 2; justify-content: start; justify-self: start; }
   h1 { font-size: var(--text-lg); }
   .welcome h1 { font-size: var(--text-xl); }
   .camper span { max-width: calc(24 * var(--px)); }
+}
+
+/* Sin sitio al lado, el botón va debajo: con la ventana estrecha, y siempre en la
+   columna de la derecha y en la ficha de un amigo. */
+.columns > :last-child, .person-more { container-type: inline-size; }
+@container (max-width: 560px) {
+  .notice { grid-template-columns: auto minmax(0, 1fr); }
+  .notice > :is(.btn, .row) { grid-column: 2; justify-content: start; justify-self: start; }
 }
 
 @media (max-width: 860px) {

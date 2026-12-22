@@ -1,5 +1,6 @@
 //! La ventana del sistema: su aspecto, lo que carga y lo que pasa al cerrarla.
 
+use crate::app::turning_off;
 use crate::{engine, pics};
 use dioxus::desktop::tao::dpi::{LogicalSize, PhysicalPosition};
 use dioxus::desktop::tao::window::{Theme, Window};
@@ -137,6 +138,26 @@ window.menu = {
   open() { this.from = document.activeElement; this.items()[0]?.focus({ preventScroll: true }); },
   close() { this.from?.focus({ preventScroll: true }); this.from = null; },
 };
+// Al quitar un diálogo el foco se perdería: vuelve a donde se estaba al abrirlo.
+window.dialogs = {
+  open() {
+    // Puede haber otro abierto debajo, como al pulsar la X con uno a la vista.
+    const one = document.querySelector('dialog:not([open])');
+    if (!one) return;
+    one.from = document.activeElement === document.body ? this.last : document.activeElement;
+    one.showModal();
+  },
+};
+new MutationObserver(changes => {
+  const gone = changes.flatMap(c => [...c.removedNodes]).filter(n => n.tagName === 'DIALOG' && n.from).pop();
+  if (!gone) return;
+  dialogs.last = gone.from;
+  if (document.activeElement === document.body) gone.from.focus({ preventScroll: true });
+}).observe(document.documentElement, { childList: true, subtree: true });
+// Pulsar fuera dos veces con uno ocupado lo cierra sin preguntar. Vuelve a salir.
+addEventListener('close', e => {
+  if (e.target.tagName === 'DIALOG') setTimeout(() => e.target.isConnected && !e.target.open && e.target.showModal(), 60);
+}, true);
 addEventListener('keydown', e => {
   const veil = document.querySelector('.menu-veil');
   if (!veil) return;
@@ -260,9 +281,11 @@ pub fn zoom(percent: u16) {
     window.set_min_inner_size(Some(LogicalSize::new(NARROWEST * factor, 480.0)));
 }
 
-/// Cada servidor tiene su propio límite; este es por si algo se atasca.
+/// Cada servidor tiene su propio límite, y guardar un mundo grande lleva minutos.
+/// Este es por si algo se atasca.
 async fn stop_all() {
-    let _ = timeout(Duration::from_secs(120), tokio::spawn(engine().shutdown())).await;
+    let limit = if turning_off(&engine().snapshot()).is_empty() { 60 } else { 1200 };
+    let _ = timeout(Duration::from_secs(limit), tokio::spawn(engine().shutdown())).await;
 }
 
 /// Apaga lo que quede y cierra el programa. Con `next`, lo releva ese otro.

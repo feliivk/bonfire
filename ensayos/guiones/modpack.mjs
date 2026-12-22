@@ -74,6 +74,16 @@ await run({ env: { ENSAYO_PC: '1' } }, async (p, ok) => {
   ok(await p.js(names) === 'Just Enough Items (JEI),Lithium', 'los mods de la nueva: ' + await p.js(names));
   await encender(p);
   await apagar(p);
+  // La copia de antes del cambio trae el mundo, pero no los mods de entonces.
+  await p.click('Copias');
+  await p.click('Volver a esta');
+  await p.text('cuando el modpack estaba en la 3.1');
+  await p.text('usa «Volver» en Mods');
+  await p.wait(300);
+  await p.shot('52f-copia-de-otra-version');
+  await look('copia-de-otra-version', [320]);
+  await p.click('Cancelar');
+  await p.click('Mods');
   await p.click('Volver');
   await p.text('¿Volver a la 3.1?');
   await p.wait(300);

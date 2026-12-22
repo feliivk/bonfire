@@ -204,6 +204,7 @@ impl Engine {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
         ensure!(server.state().phase.idle(), "Apaga el servidor antes de restaurar una copia.");
+        self.finish_cut(&server).await?;
         self.bring_back(&server, file).await
     }
 

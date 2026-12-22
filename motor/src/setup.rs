@@ -20,7 +20,7 @@ use crate::version::Version;
 use crate::worlds::{self, World};
 use anyhow::{Context, Result, ensure};
 use chrono::Local;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -254,6 +254,12 @@ impl Engine {
             files::save(&server.files().join(&terms.file), terms.content.as_bytes())?;
         }
         self.name_addons(server).await;
+        // Aunque no se sepa de qué modpack son, lo que vino con él no se confunde
+        // con lo que se añada después.
+        if server.record().from_pack.is_empty() {
+            let came: BTreeSet<String> = server.state().addons.iter().map(|a| a.file.clone()).collect();
+            server.edit(|r| r.from_pack = came)?;
+        }
         Ok(())
     }
 

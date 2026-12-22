@@ -266,6 +266,7 @@ fn Update(view: ServerView) -> Element {
 #[component]
 fn Pack(id: String, pack: PackInfo, about: String, locked: bool) -> Element {
     let mut asking = use_signal(|| false);
+    let busy = use_signal(|| false);
     rsx! {
         Setting { label: "Modpack", help: "{words::pack(&pack.title, &pack.version)}, en {about}. Para pasar a otra versión, entra en Mods.",
             div { class: "row row-end",
@@ -280,10 +281,11 @@ fn Pack(id: String, pack: PackInfo, about: String, locked: bool) -> Element {
                 title: "¿Dejar de seguir el modpack?",
                 text: "Los mods se quedan como están y pasas a cuidarlos tú, uno a uno. Ya no podrás cambiarlos todos a la vez por los de otra versión.",
                 action: "Dejar de seguirlo",
+                doing: "Un momento",
+                busy: busy(),
                 onaccept: move |()| {
-                    if check(engine().leave_pack(&id)).is_some() {
-                        asking.set(false);
-                    }
+                    let id = id.clone();
+                    go(busy, async move { engine().leave_pack(&id).await }, move |()| asking.set(false));
                 },
                 onclose: move |()| asking.set(false),
             }

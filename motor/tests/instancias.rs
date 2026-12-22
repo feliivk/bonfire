@@ -371,8 +371,12 @@ async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
     assert_eq!((old.record.from_pack.len(), old.record.from_pack.contains("registro.jar")), (11, false));
     assert!(engine.update_addons(&id).await.unwrap_err().to_string().contains("modpack"));
     let root = engine.server_folder(&id).unwrap();
+    // Uno que se metió a mano en la carpeta, sin que la ventana lo sepa todavía.
+    let kites = ("mods/cometas.jar", pc::plain("forge", "cometas", "Cometas"));
+    [&root, &files].iter().for_each(|dir| put(dir, kites.0, &kites.1));
     let before = photo(&root);
     let mods = |view: &ServerView| view.addons.iter().map(|a| (a.file.clone(), a.enabled)).collect::<BTreeMap<_, _>>();
+    let all_old = mods(&old).into_iter().chain([("cometas.jar".to_string(), true)]).collect::<BTreeMap<_, _>>();
 
     // Lo que no es ese modpack no entra, y no se toca nada.
     let other = disk.0.join("otro.zip");
@@ -393,7 +397,7 @@ async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
     let change = engine.change_pack(&id, PackFrom::File(instance.clone())).await.unwrap();
     assert_eq!((change.version.as_str(), change.updated), ("v3.4", vec!["Armas".to_string()]));
     assert_eq!((change.added, change.removed), (vec!["Lunas".to_string()], vec!["Jaulas".to_string()]));
-    assert_eq!((change.kept, change.waiting), (vec!["Registro de bloques".to_string()], false));
+    assert_eq!((change.kept, change.waiting), (["Cometas", "Registro de bloques"].map(String::from).to_vec(), false));
     let now = view(&engine, &id);
     assert_eq!((now.record.loader.as_deref(), now.record.pack.as_ref().unwrap().version.as_str()), (Some("47.4.10"), "v3.4"));
     let here = mods(&now);
@@ -410,9 +414,12 @@ async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
     // Volver trae los mods y el mundo de entonces, y lo de ahora queda en una copia.
     put(&root, "mundo/level.dat", "mundo con lunas");
     let copies = view(&engine, &id).backups.len();
+    let then = |view: &ServerView| view.record.pack_then(view.backups.last().unwrap().at).map(String::from);
+    assert_eq!(then(&view(&engine, &id)).as_deref(), Some("v3.3"), "esa copia es de cuando llevaba otros mods");
     engine.undo_pack(&id).await.unwrap();
     let again = view(&engine, &id);
-    assert_eq!((mods(&again), &again.record.pack, &again.record.loader), (mods(&old), &old.record.pack, &old.record.loader));
+    assert_eq!((mods(&again), &again.record.pack, &again.record.loader), (all_old, &old.record.pack, &old.record.loader));
+    assert_eq!(then(&again), None, "y ahora vuelve a llevar los mismos");
     assert_eq!(text(root.join("mundo/level.dat")), "mundo de siempre");
     assert_eq!((again.record.before.as_ref(), again.backups.len()), (None, copies + 1));
     assert_eq!(photo(&root.join("mods")), photo(&files.join("mods")));
@@ -420,8 +427,18 @@ async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
     on(&engine, &id).await;
     off(&engine, &id).await;
 
+    // Si al cambiar no había mundo, el que haya después es de la versión nueva:
+    // al volver se aparta en una copia.
+    std::fs::remove_dir_all(root.join("mundo")).unwrap();
+    engine.change_pack(&id, PackFrom::File(instance.clone())).await.unwrap();
+    put(&root, "mundo/level.dat", "mundo que empezó con la v3.4");
+    let copies = view(&engine, &id).backups.len();
+    engine.undo_pack(&id).await.unwrap();
+    assert_eq!((root.join("mundo").exists(), view(&engine, &id).backups.len()), (false, copies + 1));
+    assert_eq!(photo(&root.join("mods")), photo(&files.join("mods")));
+
     // Quien prefiera cuidar los mods uno a uno, puede.
-    engine.leave_pack(&id).unwrap();
+    engine.leave_pack(&id).await.unwrap();
     assert_eq!(view(&engine, &id).record.pack, None);
     engine.shutdown().await;
     let later = Folder::new("al-dia-luego");

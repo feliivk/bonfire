@@ -2,10 +2,10 @@
 
 use crate::ui::{Confirm, Icon, Setting, Stepper, Wait, check, go, icon};
 use crate::{engine, words};
-use chrono::Local;
+use chrono::{Local, NaiveDateTime};
 use dioxus::prelude::*;
 use motor::backup::{Backup, Reason};
-use motor::{Phase, ServerView};
+use motor::{Phase, Record, ServerView};
 
 #[derive(Clone, PartialEq)]
 enum Ask {
@@ -19,6 +19,21 @@ fn reason(reason: Reason) -> &'static str {
         Reason::Automatic => "Automática",
         Reason::Safety => "Antes de un cambio",
     }
+}
+
+/// Lo que se cuenta antes de volver a una copia. Trae el mundo y la configuración,
+/// pero no los mods.
+fn warning(one: &Backup, record: &Record, now: NaiveDateTime) -> String {
+    let when = words::when(one.at, now);
+    let Some(version) = record.pack_then(one.at) else {
+        return format!("Es la de {when}. Antes se guarda otra del mundo como está ahora, por si te arrepientes.");
+    };
+    let then = if version.is_empty() { "tenía otra versión".into() } else { format!("estaba en la {version}") };
+    let undo = record.before.as_ref().is_some_and(|b| b.copy.as_ref() == Some(&one.file));
+    let both = if undo { " Para recuperar a la vez los mods de entonces, usa «Volver» en Mods." } else { "" };
+    format!(
+        "Es la de {when}, cuando el modpack {then}. Con los mods de ahora, ese mundo puede perder cosas.{both} Antes se guarda otra del mundo como está ahora."
+    )
 }
 
 #[component]
@@ -112,7 +127,7 @@ pub fn Backups(view: ServerView) -> Element {
                 Ask::Restore(one) => rsx! {
                     Confirm {
                         title: "¿Volver a esta copia?",
-                        text: "Es la de {words::when(one.at, now)}. Antes se guarda otra del mundo como está ahora, por si te arrepientes.",
+                        text: warning(&one, &view.record, now),
                         action: "Volver a esta copia",
                         doing: "Restaurando",
                         busy: busy(),

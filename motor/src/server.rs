@@ -50,6 +50,13 @@ pub struct Record {
     /// Cómo estaba antes de cambiar el modpack de versión.
     #[serde(default)]
     pub before: Option<Before>,
+    /// Qué juego de mods lleva: cada cambio de modpack estrena número, y volver
+    /// atrás recupera el de antes.
+    #[serde(default)]
+    pub era: u32,
+    /// Los que llevó y hasta cuándo. Dicen con qué mods se hizo cada copia.
+    #[serde(default)]
+    pub eras: Vec<Era>,
     /// Vacío hasta que termina la instalación.
     pub build: Option<BuildInfo>,
     /// Lo que falta para terminar de montarlo.
@@ -107,6 +114,23 @@ impl Record {
         self.pack.is_some() && (self.from_pack.is_empty() || self.from_pack.contains(file))
     }
 
+    /// La versión del modpack que tenía en ese momento, si los mods no eran los de
+    /// ahora. Vacía si no se sabía.
+    pub fn pack_then(&self, at: NaiveDateTime) -> Option<&str> {
+        let then = self.eras.iter().find(|era| era.until > at)?;
+        let now = self.pack.as_ref().map(|p| p.version.as_str()).unwrap_or_default();
+        let same = then.number == self.era || !now.is_empty() && then.version == now;
+        (!same).then_some(then.version.as_str())
+    }
+
+    /// Pasa a llevar otros mods: unos nuevos, o los de una vez anterior.
+    pub(crate) fn turn(&mut self, to: Option<u32>) {
+        let last = self.eras.iter().map(|e| e.number).max().unwrap_or(0).max(self.era);
+        let version = self.pack.as_ref().map(|p| p.version.clone()).unwrap_or_default();
+        self.eras.push(Era { until: Local::now().naive_local(), number: self.era, version });
+        self.era = to.unwrap_or(last + 1);
+    }
+
     /// Uno nuevo con lo de siempre, al que solo le falta lo propio.
     pub(crate) fn new(name: String, game: &str, kind: &str, version: &str) -> Record {
         Record {
@@ -122,6 +146,8 @@ impl Record {
             from_pack: BTreeSet::new(),
             loose: false,
             before: None,
+            era: 0,
+            eras: vec![],
             build: None,
             todo: vec![],
             world: usual_world(),
@@ -153,6 +179,8 @@ impl Record {
             friends: BTreeMap::new(),
             demote: vec![],
             before: None,
+            era: 0,
+            eras: vec![],
             schedule: None,
             schedule_done: None,
             process: None,
@@ -160,6 +188,13 @@ impl Record {
             ..self.clone()
         }
     }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Era {
+    pub until: NaiveDateTime,
+    pub number: u32,
+    pub version: String,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -567,5 +602,37 @@ mod tests {
         assert!(record.friends["Ana"].can_start && server.state().phase == Phase::Off);
         assert!(dir.join("bonfire.json").exists() && !dir.join("fogata.json").exists());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn sabe_con_que_mods_se_hizo_cada_copia() {
+        let mut record = Record::new("Zombis".into(), "minecraft", "forge", "1.20.1");
+        let day = |n: u32| chrono::NaiveDate::from_ymd_opt(2026, 12, n).unwrap().and_hms_opt(12, 0, 0).unwrap();
+        // Cada cambio, con su fecha puesta a mano.
+        let turn = |record: &mut Record, on: u32, to: Option<u32>, version: &str| {
+            record.turn(to);
+            record.eras.last_mut().unwrap().until = day(on);
+            record.pack.as_mut().unwrap().version = version.into();
+        };
+        record.pack = Some(PackInfo {
+            provider: Provider::CurseForge,
+            project: "1".into(),
+            slug: String::new(),
+            title: "Zombis".into(),
+            upload: String::new(),
+            version: "v3.3".into(),
+            icon: None,
+        });
+        assert_eq!(record.pack_then(day(1)), None);
+        turn(&mut record, 5, None, "v3.4");
+        assert_eq!((record.pack_then(day(1)), record.pack_then(day(6))), (Some("v3.3"), None));
+        // Volver recupera los de antes, y lo jugado en medio es lo que no encaja.
+        turn(&mut record, 7, Some(0), "v3.3");
+        assert_eq!((record.pack_then(day(1)), record.pack_then(day(6)), record.pack_then(day(8))), (None, Some("v3.4"), None));
+        // Pasar otra vez a la misma versión también vale.
+        turn(&mut record, 9, None, "v3.4");
+        assert_eq!((record.era, record.pack_then(day(6)), record.pack_then(day(8))), (2, None, Some("v3.3")));
+        turn(&mut record, 11, None, "");
+        assert_eq!((record.era, record.pack_then(day(10)), record.pack_then(day(12))), (3, Some("v3.4"), None));
     }
 }

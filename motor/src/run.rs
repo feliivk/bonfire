@@ -86,6 +86,7 @@ impl Engine {
     }
 
     async fn launch(&self, server: &Arc<Server>) -> Result<()> {
+        self.finish_cut(server).await?;
         let record = server.record();
         let game = self.game(&record.game)?;
         let build = record.build.as_ref().context("Todavía no está instalado.")?;
@@ -459,6 +460,12 @@ impl Engine {
                         let host = server.host.lock().unwrap().take();
                         if let Some(host) = host {
                             host.shutdown().await;
+                        }
+                        // Una copia o un cambio de modpack a medias se tendría que
+                        // deshacer al volver. Una instalación sigue por donde iba.
+                        let installing = server.state().phase == Phase::Installing;
+                        if !installing {
+                            let _ = server.busy.lock().await;
                         }
                     }
                 })

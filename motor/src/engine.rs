@@ -192,8 +192,11 @@ impl Engine {
             let id = entry.file_name().to_string_lossy().into_owned();
             match Server::load(id.clone(), entry.path(), &dirs) {
                 Ok(s) if games.iter().any(|g| g.id == s.record().game) => {
-                    if let Err(e) = renew::recover(&s) {
-                        warnings.push(format!("El modpack de «{}» quedó a medio cambiar: {e:#}", s.record().name));
+                    if let Err(e) = renew::settle(&s) {
+                        warnings.push(format!(
+                            "En «{}» quedó algo a medias. {e:#}. Se intenta otra vez al encenderlo.",
+                            s.record().name
+                        ));
                     }
                     servers.insert(id, Arc::new(s));
                 }

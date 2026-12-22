@@ -9,7 +9,7 @@ use crate::{engine, pick, pics, words};
 use chrono::{Local, TimeDelta};
 use dioxus::prelude::*;
 use motor::providers::{Upload, best};
-use motor::{Arrivals, Arrived, Found, PackChange, PackFrom, PackInfo, ServerView, UNDO_DAYS, pack_order};
+use motor::{Arrivals, Arrived, Before, Found, PackChange, PackFrom, PackInfo, ServerView, UNDO_DAYS, pack_order};
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use tokio::time::sleep;
@@ -71,9 +71,6 @@ fn use_mine(game: String, pack: Option<PackInfo>) -> Resource<Vec<Found>> {
 pub fn Follow(view: ServerView, pack: PackInfo) -> Element {
     // Abierta y sin elegir, o con una ya elegida.
     let mut open = use_signal(|| None::<Option<Next>>);
-    let mut asking = use_signal(|| false);
-    let undoing = use_signal(|| false);
-    let id = use_hook(|| view.id.clone());
     let mine = use_mine(view.record.game.clone(), Some(pack.clone()));
     let locked = view.phase.alive();
     let order = |found: &Found| pack_order(&found.pack_version(), &pack.version);
@@ -88,7 +85,6 @@ pub fn Follow(view: ServerView, pack: PackInfo) -> Element {
         format!("y este servidor, la {}", pack.version)
     };
     let enter = if behind { "Para entrar, actualiza tu instancia." } else { "Para entrar tienen que ser la misma." };
-    let before = view.record.before.clone();
     // Lo de CurseForge no trae dibujo, pero la instancia de este PC sí.
     let own = mine.read().as_ref().and_then(|all| all.first()?.icon.clone());
     let picture = pack.icon.clone().or(own.as_ref().map(|raw| pics::link("image/png", raw))).unwrap_or_default();
@@ -115,22 +111,46 @@ pub fn Follow(view: ServerView, pack: PackInfo) -> Element {
                 }
             }
         }
-        if let Some(before) = before.clone() {
-            Notice {
-                text: "Antes tenía {that(&before.version, \"otra versión\")}. Hasta el {words::date(before.at + TimeDelta::days(UNDO_DAYS))} puedes volver, con el mundo de entonces.",
-                button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(true),
-                    Icon { svg: icon::UNDO }
-                    "Volver"
-                }
-            }
-        }
         if let Some(first) = open() {
             Versions { view: view.clone(), first, onclose: move |()| open.set(None) }
         }
-        if let Some(before) = before.filter(|_| asking()) {
+    }
+}
+
+/// Volver a la versión de antes, mientras se guarde. También sirve si no se sabe
+/// de qué modpack son los mods.
+#[component]
+pub fn Undo(view: ServerView, before: Before) -> Element {
+    let mut asking = use_signal(|| false);
+    let undoing = use_signal(|| false);
+    let id = use_hook(|| view.id.clone());
+    let locked = view.phase.alive();
+    // Con la hora a la vista se reconoce el cambio aunque haya habido varios.
+    let when = words::when(before.at, Local::now().naive_local());
+    let until = match words::date(before.at + TimeDelta::days(UNDO_DAYS)).as_str() {
+        "hoy" => "hoy".to_string(),
+        day => format!("el {day}"),
+    };
+    let text = if before.copy.is_some() {
+        format!(
+            "Vuelven los mods y el mundo como estaban antes del cambio ({when}). El mundo de ahora se guarda antes en una copia."
+        )
+    } else {
+        format!(
+            "Vuelven los mods como estaban antes del cambio ({when}). Entonces no había mundo: el de ahora se guarda en una copia y se empieza otro."
+        )
+    };
+    rsx! {
+        Notice { text: "Antes tenía {that(&before.version, \"otra versión\")}. Hasta {until} puedes volver, con el mundo de entonces.",
+            button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(true),
+                Icon { svg: icon::UNDO }
+                "Volver"
+            }
+        }
+        if asking() {
             Confirm {
                 title: "¿Volver a {that(&before.version, \"la de antes\")}?",
-                text: "Vuelven los mods y el mundo de {words::when(before.at, Local::now().naive_local())}. El mundo de ahora se guarda antes en una copia.",
+                text,
                 action: "Volver",
                 doing: "Volviendo",
                 busy: undoing(),

@@ -3,7 +3,7 @@
 
 use crate::import::EVERY;
 use crate::kit::{KitButton, Whose};
-use crate::renew::{Follow, Next, Versions};
+use crate::renew::{Follow, Next, Undo, Versions};
 use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, use_finding};
 use crate::ui::{Dialog, Icon, Notice, Pic, Segments, Wait, attempt, browse, check, go, icon, say};
 use crate::{engine, pick, pics, words};
@@ -257,6 +257,9 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
         }
         if let Some(pack) = pack.cloned() {
             Follow { view: view.clone(), pack }
+        }
+        if let Some(before) = record.before.clone() {
+            Undo { view: view.clone(), before }
         }
         div { class: "stack",
             div { class: "toolbar",

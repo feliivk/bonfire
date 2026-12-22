@@ -30,6 +30,7 @@ nombre para ponerla sin volver a instalar nada.
   que lo encienden.
 - **Mods y plugins:** de Modrinth y Hangar, buscando desde la ventana. De
   CurseForge, bajando el archivo con el navegador: bonfire lo reconoce al llegar.
+  Si uno no deja encender el servidor, señala el más probable y enciende sin él.
 - **Modpacks:** cambiar de versión sin perder el mundo, y volver atrás durante 7
   días.
 - **Los mods de quien juega:** un botón prepara un archivo con los mismos mods y el

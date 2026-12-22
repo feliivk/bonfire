@@ -83,6 +83,8 @@ pub struct Project {
     pub updated: Option<NaiveDateTime>,
     /// Los amigos también lo tienen que instalar.
     pub friends: bool,
+    /// En un servidor sobra.
+    pub for_players: bool,
     pub page: String,
 }
 

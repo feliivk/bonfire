@@ -94,6 +94,7 @@ impl From<Entry> for Project {
             icon: entry.avatar_url.filter(|u| !u.is_empty()),
             updated: entry.last_updated.map(local),
             friends: false,
+            for_players: false,
         }
     }
 }

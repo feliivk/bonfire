@@ -1,7 +1,9 @@
 //! Entender cómo termina un servidor, con lo que va diciendo la consola.
 
+use crate::addons::Addon;
 use crate::log::Heard;
-use crate::profile::Profile;
+use crate::mend::{Clues, Fix};
+use crate::profile::{Problem, Profile};
 use crate::server::Trouble;
 
 /// Lo que una línea cuenta del final.
@@ -26,13 +28,15 @@ pub struct Fall {
     pub closes: bool,
     closing: bool,
     /// Un fallo de los que el perfil sabe explicar.
-    known: Option<Trouble>,
+    known: Option<Problem>,
     /// Se vio después de romperse, así que es ese.
     sure: bool,
     /// El origen, con las palabras del juego.
     cause: Option<String>,
     /// El error sigue en las líneas siguientes.
     open: bool,
+    /// Los mods de los que se habla.
+    pub clues: Clues,
 }
 
 impl Fall {
@@ -48,13 +52,14 @@ impl Fall {
             }
         }
         // Lo que escriben los jugadores empieza así y no es un fallo.
-        let chat = ["<", "[Not Secure]", "* "].iter().any(|start| heard.text.starts_with(start));
-        if !chat
-            && !self.sure
+        if ["<", "[Not Secure]", "* "].iter().any(|start| heard.text.starts_with(start)) {
+            return sign;
+        }
+        if !self.sure
             && let Some(p) = game.problems.iter().find(|p| p.pattern.0.is_match(&heard.text))
             && (self.known.is_none() || self.broken || p.closes)
         {
-            self.known = Some(Trouble { title: p.title.clone(), help: p.help.clone() });
+            self.known = Some(p.clone());
             self.sure = self.broken || p.closes;
             self.closes |= p.closes;
         }
@@ -77,15 +82,22 @@ impl Fall {
         }
     }
 
+    /// Qué cambiar si no abrió por sus mods. Lo que se adivina solo vale si no
+    /// se sabe ya que fue otra cosa.
+    pub fn fix(&self, all: &[Addon], loaders: &[String]) -> Option<Fix> {
+        let unsure = self.known.as_ref().is_none_or(|p| p.mods);
+        self.clues.missing(all, loaders).or_else(|| self.clues.guess(all, loaders).filter(|_| unsure))
+    }
+
     /// `last` es el último error que dejó en la consola.
     pub fn explain(self, last: Option<&str>) -> Trouble {
         let help = match (self.known, self.cause, last) {
-            (Some(known), ..) => return known,
+            (Some(known), ..) => return Trouble::new(&known.title, known.help),
             (_, Some(cause), _) => format!("Dio este error: {cause}"),
             (_, _, Some(last)) => format!("Lo último que dijo fue: {last}"),
             _ => "No explicó por qué. Mira la Consola.".into(),
         };
-        Trouble { title: "Se cerró solo".into(), help }
+        Trouble::new("Se cerró solo", help)
     }
 }
 

@@ -116,8 +116,7 @@ async fn main() {
         return sleep(Duration::from_secs(60)).await;
     }
     if Path::new("falla.txt").exists() {
-        say("ERROR", read("falla.txt").trim());
-        exit(1);
+        fail(&read("falla.txt"));
     }
     // Siempre dentro de este PC, diga lo que diga `server-ip`: si escuchara en la
     // red, Windows preguntaría al usuario en cada prueba.
@@ -168,6 +167,20 @@ async fn main() {
     let life = std::env::var("FALSO_VIDA").ok().and_then(|t| t.parse().ok()).unwrap_or(40);
     sleep(Duration::from_secs(life)).await;
     drop(lock);
+}
+
+/// No arranca, con las palabras que diga `falla.txt`. Si empieza por
+/// «con x.jar» o «sin x.jar», solo pasa mientras ese mod esté o falte.
+fn fail(text: &str) {
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let there = |name: &str| Path::new("mods").join(name.trim()).exists();
+    match first.split_once(' ') {
+        Some(("con", name)) if !there(name) => return,
+        Some(("sin", name)) if there(name) => return,
+        Some(("con" | "sin", _)) => print(rest),
+        _ => say("ERROR", text.trim()),
+    }
+    exit(1);
 }
 
 /// Se rompe con las palabras de Minecraft.

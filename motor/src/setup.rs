@@ -223,7 +223,7 @@ impl Engine {
         self.refresh_addons(server);
         server.state().phase = match result {
             Ok(()) => Phase::Off,
-            Err(e) => Phase::NotInstalled(Trouble { title: "No se pudo instalar".into(), help: format!("{e:#}") }),
+            Err(e) => Phase::NotInstalled(Trouble::new("No se pudo instalar", format!("{e:#}"))),
         };
         self.changed(server);
     }

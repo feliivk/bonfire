@@ -2,7 +2,7 @@
 
 use chrono::{Datelike, NaiveDateTime};
 use motor::worlds::World;
-use motor::{GuestPhase, GuestView, HostState, Phase, Player, Record, ServerView, What, Who};
+use motor::{GuestPhase, GuestView, HostState, Phase, Player, Record, ServerView, Trouble, What, Who, Why};
 use std::path::Path;
 
 /// El color del punto que acompaña a un estado.
@@ -23,6 +23,34 @@ impl Tone {
             Tone::Bad => "bad",
         }
     }
+}
+
+/// Por qué no está encendido: un título y una explicación. Lo que se adivina se
+/// dice como tal.
+pub fn broken(trouble: &Trouble) -> (String, String) {
+    let Some(fix) = &trouble.fix else { return (trouble.title.clone(), trouble.help.clone()) };
+    let (who, by, one) = (names(&fix.names, 3), names(&fix.needed, 3), fix.names.len() == 1);
+    let ask = format!("{} {} {by}.", if one { "Lo" } else { "Los" }, if fix.needed.len() == 1 { "pide" } else { "piden" });
+    let works = if fix.needed.len() == 1 { "funciona" } else { "funcionan" };
+    let without = if one { "él" } else { "ellos" };
+    let title = match (fix.why, one) {
+        (Why::Off, true) => format!("{who} está apagado"),
+        (Why::Off, false) => format!("{who} están apagados"),
+        (Why::Missing, true) => format!("Falta {who}"),
+        (Why::Missing, false) => format!("Faltan {who}"),
+        _ => trouble.title.clone(),
+    };
+    let text = match (fix.why, one) {
+        (Why::Off | Why::Missing, _) => ask,
+        (Why::ForPlayers, true) => format!("Seguramente es por {who}, que solo sirve en el PC de quien juega."),
+        (Why::ForPlayers, false) => format!("Seguramente es por {who}, que solo sirven en el PC de quien juega."),
+        (Why::Failed, _) if fix.files.is_empty() => {
+            format!("Parece que es por {who}. {by} no {works} sin {without}: prueba con otra versión en Mods.")
+        }
+        (Why::Failed, _) if by.is_empty() => format!("Parece que es por {who}."),
+        (Why::Failed, _) => format!("Parece que es por {who}. {by} no {works} sin {without}."),
+    };
+    (title, text)
 }
 
 /// «Ana, Luis y 3 más».
@@ -290,6 +318,7 @@ pub fn link(link: &motor::Link) -> String {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+    use motor::Fix;
 
     fn at(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(hour, minute, 0).unwrap()
@@ -303,6 +332,31 @@ mod tests {
         assert_eq!(names(&["Ana", "Inés"], 3), "Ana e Inés");
         assert_eq!(names(&["Ana", "Hierro"], 3), "Ana y Hierro");
         assert_eq!(names(&["Ana", "Luis", "Marta", "Nico", "Eva"], 3), "Ana, Luis, Marta y 2 más");
+    }
+
+    #[test]
+    fn dice_que_mod_no_lo_deja_encender() {
+        let told = |why, names: &[&str], needed: &[&str], files: usize| {
+            let own = |all: &[&str]| all.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            let fix = Fix { why, names: own(names), needed: own(needed), files: vec![String::new(); files] };
+            broken(&Trouble { fix: Some(fix), ..Trouble::new("Se cerró solo", "un error") })
+        };
+        assert_eq!(broken(&Trouble::new("Se cerró solo", "un error")), ("Se cerró solo".into(), "un error".into()));
+        assert_eq!(
+            told(Why::Off, &["JEI"], &["KubeJS", "Create"], 1),
+            ("JEI está apagado".into(), "Lo piden KubeJS y Create.".into())
+        );
+        assert_eq!(told(Why::Missing, &["a", "b"], &["Create"], 0), ("Faltan a y b".into(), "Los pide Create.".into()));
+        let (title, text) = told(Why::ForPlayers, &["Oculus"], &[], 1);
+        assert_eq!(
+            (title.as_str(), text.as_str()),
+            ("Se cerró solo", "Seguramente es por Oculus, que solo sirve en el PC de quien juega.")
+        );
+        assert_eq!(told(Why::Failed, &["Create"], &["Trenes"], 2).1, "Parece que es por Create. Trenes no funciona sin él.");
+        assert_eq!(
+            told(Why::Failed, &["Create"], &["Trenes", "Barcos"], 0).1,
+            "Parece que es por Create. Trenes y Barcos no funcionan sin él: prueba con otra versión en Mods."
+        );
     }
 
     #[test]

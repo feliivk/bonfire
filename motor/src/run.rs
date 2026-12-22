@@ -79,7 +79,7 @@ impl Engine {
         self.changed(server);
         let result = self.launch(server).await;
         if let Err(e) = &result {
-            server.state().phase = Phase::Crashed(Trouble { title: "No se pudo encender".into(), help: format!("{e:#}") });
+            server.state().phase = Phase::Crashed(Trouble::new("No se pudo encender", format!("{e:#}")));
         }
         self.changed(server);
         result
@@ -186,6 +186,12 @@ impl Engine {
     fn hear(&self, server: &Arc<Server>, raw: &str) {
         let record = server.record();
         let Ok(game) = self.game(&record.game) else { return };
+        // Con gente dentro no se separa nada: lo que escriben podría fingir otra línea.
+        let starting = matches!(server.state().phase, Phase::Starting(_));
+        if let Some(at) = log::seam(&game.log.line, raw).filter(|_| starting) {
+            self.hear(server, &raw[..at]);
+            return self.hear(server, &raw[at..]);
+        }
         let heard = log::parse(&game.log.line, raw);
         let text = &heard.text;
         if text.trim().is_empty() {
@@ -208,6 +214,9 @@ impl Engine {
             let mut state = server.state();
             state.push(heard.level, text);
             let sign = state.fall.learn(game, &record.kind, &heard);
+            if starting {
+                state.fall.clues.learn(&game.log, text);
+            }
             let broken = state.fall.broken;
             match &mut state.phase {
                 _ if sign == Some(Sign::Saved) => quiet = Some(SILENCE),
@@ -339,6 +348,8 @@ impl Engine {
     /// `forced`: hubo que cerrarlo desde aquí, así que su código de salida no dice
     /// nada.
     fn finished(&self, server: &Arc<Server>, status: Option<ExitStatus>, forced: bool) {
+        self.refresh_addons(server);
+        let loaders = self.loaders_of(&server.record()).unwrap_or_default();
         let (crash, again) = {
             let mut state = server.state();
             let clean = status.is_some_and(|s| s.success()) || state.fall.saved && (forced || !state.fall.closes);
@@ -347,8 +358,10 @@ impl Engine {
             // Encendido y con salida limpia: alguien escribió «stop» en el juego.
             // Minecraft sale igual de limpio cuando se rompe, pero antes lo dice.
             let crash = state.phase != Phase::Stopping && (fall.broken || !(was_on && clean));
-            let last = state.lines.iter().rev().find(|l| l.level == Level::Error);
-            let trouble = fall.explain(last.map(|l| l.text.trim()));
+            // Si llegó a abrir, sus mods estaban bien.
+            let fix = if was_on { None } else { fall.fix(&state.addons, &loaders) };
+            let last = state.lines.iter().rev().filter(|l| l.level == Level::Error).find_map(|l| log::gist(&l.text));
+            let trouble = Trouble { fix, ..fall.explain(last) };
             state.falls.retain(|t| t.elapsed() < Duration::from_secs(3600));
             let again = crash && was_on && state.record.restart && state.falls.len() < FALLS;
             if again {
@@ -369,7 +382,6 @@ impl Engine {
             Some(trouble) => What::Crashed(trouble.title),
             None => What::Off,
         });
-        self.refresh_addons(server);
         self.changed(server);
         if again {
             let (engine, server) = (self.clone(), server.clone());

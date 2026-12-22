@@ -11,11 +11,11 @@ use crate::friends::Friends;
 use crate::instance::{MoreButton, Target};
 use crate::power::{Do, act, ask};
 use crate::settings::Settings;
-use crate::ui::{Icon, Notice, Progress, Wait, icon};
+use crate::ui::{Icon, Notice, Progress, Wait, go, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
-use motor::Phase;
 use motor::art::Icon as Look;
+use motor::{Phase, ServerView, Trouble, Why};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
@@ -106,11 +106,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
         }
         div { class: "page",
             if let Some(trouble) = trouble {
-                Notice { bad: true, title: trouble.title, text: trouble.help,
-                    if matches!(view.phase, Phase::Crashed(_)) && tab() != Tab::Console {
-                        button { class: "btn btn-s", onclick: move |_| tab.set(Tab::Console), "Ver la consola" }
-                    }
-                }
+                Broken { view: view.clone(), trouble, tab }
             }
             if view.phase == Phase::Orphan {
                 Notice {
@@ -132,6 +128,58 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                 Tab::Addons => rsx! { Addons { view: view.clone() } },
                 Tab::Backups => rsx! { Backups { view: view.clone() } },
                 Tab::Console => rsx! { Console { id: id(), on: matches!(view.phase, Phase::On | Phase::Starting(_)) } },
+            }
+        }
+    }
+}
+
+/// Por qué no está encendido. Si es por un mod que se puede cambiar, lo cambia y
+/// vuelve a encender.
+#[component]
+fn Broken(view: ServerView, trouble: Trouble, tab: Signal<Tab>) -> Element {
+    let busy = use_signal(|| false);
+    let id = use_hook(|| view.id.clone());
+    let (title, text) = words::broken(&trouble);
+    let fix = trouble.fix.filter(|_| matches!(view.phase, Phase::Crashed(_)));
+    let one = |all: &[String]| all.len() == 1;
+    let absent = fix.as_ref().filter(|f| f.why == Why::Missing).map(|f| if one(&f.names) { "Buscarlo" } else { "Buscarlos" });
+    let ready = fix.as_ref().filter(|f| !f.files.is_empty());
+    let mend = ready.map(|f| match (f.why == Why::Off, one(&f.files)) {
+        (true, true) => "Encender con él",
+        (true, false) => "Encender con ellos",
+        (false, true) => "Encender sin él",
+        (false, false) => "Encender sin ellos",
+    });
+    rsx! {
+        Notice { bad: true, title, text,
+            if matches!(view.phase, Phase::Crashed(_)) {
+                div { class: "row row-end",
+                    if tab() != Tab::Console {
+                        button {
+                            r#type: "button",
+                            class: "btn btn-s",
+                            class: if mend.is_some() || absent.is_some() { "btn-quiet" },
+                            onclick: move |_| tab.set(Tab::Console),
+                            "Ver la consola"
+                        }
+                    }
+                    if let Some(find) = absent.filter(|_| tab() != Tab::Addons) {
+                        button { r#type: "button", class: "btn btn-s", onclick: move |_| tab.set(Tab::Addons), "{find}" }
+                    }
+                    if let Some(mend) = mend {
+                        button {
+                            r#type: "button",
+                            class: "btn btn-s",
+                            aria_busy: busy(),
+                            disabled: view.job.is_some(),
+                            onclick: move |_| {
+                                let id = id.clone();
+                                go(busy, async move { engine().mend(&id).await }, |()| ());
+                            },
+                            if busy() { "Un momento" Wait {} } else { "{mend}" }
+                        }
+                    }
+                }
             }
         }
     }

@@ -6,6 +6,7 @@ use crate::backup::{self, Backup};
 use crate::fall::Fall;
 use crate::files::{self, Dirs};
 use crate::log::{Level, Line};
+use crate::mend::Fix;
 use crate::profile::Value;
 use crate::providers::Provider;
 use crate::schedule::Schedule;
@@ -329,6 +330,14 @@ impl Phase {
 pub struct Trouble {
     pub title: String,
     pub help: String,
+    /// Si es por sus mods y se sabe cuáles.
+    pub fix: Option<Fix>,
+}
+
+impl Trouble {
+    pub fn new(title: &str, help: impl Into<String>) -> Trouble {
+        Trouble { title: title.into(), help: help.into(), fix: None }
+    }
 }
 
 /// Una tarea larga con su avance.
@@ -485,10 +494,7 @@ impl Server {
         let events = files::read_json(&dir.join("actividad.json")).ok().flatten().unwrap_or_default();
         let phase = match record.build {
             Some(_) if record.todo.is_empty() => Phase::Off,
-            _ => Phase::NotInstalled(Trouble {
-                title: "La instalación quedó a medias".into(),
-                help: "Vuelve a intentarlo; no se pierde nada.".into(),
-            }),
+            _ => Phase::NotInstalled(Trouble::new("La instalación quedó a medias", "Vuelve a intentarlo; no se pierde nada.")),
         };
         let backups = backup::list(&dirs.backups(&id));
         Ok(Server {

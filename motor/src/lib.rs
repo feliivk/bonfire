@@ -21,6 +21,7 @@ mod kit;
 mod launchers;
 pub mod loaders;
 pub mod log;
+mod mend;
 mod mods;
 pub mod packs;
 pub mod prefs;
@@ -47,6 +48,7 @@ pub use downloads::{Arrival, Arrivals, Arrived};
 pub use engine::*;
 pub use guests::{GuestPhase, GuestView, HostState, News, PackNews, SideView};
 pub use kit::{Kit, KitFile};
+pub use mend::{Fix, Why};
 pub use mods::Results;
 pub use renew::{PackChange, PackFrom, UNDO_DAYS, pack_order};
 pub use server::{

@@ -45,17 +45,37 @@ pub struct Heard {
 
 pub fn parse(rule: &Pattern, raw: &str) -> Heard {
     let raw = plain(raw);
-    let Some(found) = rule.0.captures(&raw) else {
+    let found = rule.0.captures(&raw);
+    let text = found.as_ref().map_or(raw.as_str(), |f| f.name("text").map_or("", |m| m.as_str())).to_string();
+    let Some(found) = found.filter(|f| f.name("trace").is_none()) else {
         // Las trazas de Java llegan sin prefijo.
-        let broken = raw.starts_with("\tat ") || raw.starts_with("Caused by:") || raw.contains("Exception");
-        return Heard { level: if broken { Level::Error } else { Level::Info }, text: raw, more: true };
+        let broken = text.starts_with("\tat ") || text.starts_with("Caused by:") || text.contains("Exception");
+        return Heard { level: if broken { Level::Error } else { Level::Info }, text, more: true };
     };
     let level = match found.name("level").map(|m| m.as_str()) {
         Some("WARN") => Level::Warn,
         Some("ERROR" | "FATAL") => Level::Error,
         _ => Level::Info,
     };
-    Heard { level, text: found.name("text").map_or("", |m| m.as_str()).to_string(), more: false }
+    Heard { level, text, more: false }
+}
+
+/// Algún mod escribe sin terminar la línea, y la siguiente se le pega. Devuelve
+/// por dónde se separan.
+pub fn seam(rule: &Pattern, raw: &str) -> Option<usize> {
+    if rule.0.is_match(raw) || !raw.contains("] [") {
+        return None;
+    }
+    raw.match_indices('[').map(|(at, _)| at).find(|at| *at > 0 && rule.0.is_match(&raw[*at..]))
+}
+
+/// Lo que cuenta un error, sin lo que Java le pone alrededor. `None` si es solo
+/// una línea de por dónde iba el programa.
+pub fn gist(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let text = text.strip_prefix("Exception in thread \"main\"").or(text.strip_prefix("Caused by:")).unwrap_or(text).trim();
+    let steps = text.starts_with("at ") || text.starts_with("... ") || text.starts_with("Suppressed:");
+    (!text.is_empty() && !steps).then_some(text)
 }
 
 #[cfg(test)]
@@ -78,6 +98,28 @@ mod tests {
         }
         let trace = parse(&game.log.line, "\tat java.lang.Thread.run(Thread.java)");
         assert!(trace.level == Level::Error && trace.more);
+    }
+
+    #[test]
+    fn separa_dos_lineas_que_llegan_juntas() {
+        // Así fue de verdad: la tabla de mods no termina en un salto de línea.
+        let rule = &builtin().unwrap().remove(0).log.line;
+        let table = "\t\tinteraction-v0-0.6.2.jar |0.6.2 |Manifest: NOSIGNATURE";
+        let line = "[05:28:24] [main/ERROR] [minecraft/Main]: Failed";
+        assert_eq!(seam(rule, &format!("{table}{line}")), Some(table.len()));
+        assert_eq!(seam(rule, line), None);
+        assert_eq!(seam(rule, table), None);
+    }
+
+    #[test]
+    fn se_queda_con_lo_que_cuenta_un_error() {
+        let why = "java.lang.module.FindException: Module org.lwjgl not found";
+        assert_eq!(gist(&format!("Exception in thread \"main\" {why}")), Some(why));
+        assert_eq!(gist(&format!("Caused by: {why}")), Some(why));
+        assert_eq!(gist("Failed to start the minecraft server"), Some("Failed to start the minecraft server"));
+        for line in ["\tat cpw.mods.X.main(X.java:141)", "\t... 43 more", "Exception in thread \"main\" "] {
+            assert_eq!(gist(line), None, "{line}");
+        }
     }
 
     #[test]

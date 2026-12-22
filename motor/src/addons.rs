@@ -34,7 +34,7 @@ pub struct Installed {
     pub friends: bool,
     /// Lo apagó bonfire porque no lo encontró para este Minecraft.
     pub waiting: bool,
-    /// Lo apagó bonfire porque solo sirve en el PC de quien juega.
+    /// Solo sirve en el PC de quien juega.
     pub for_players: bool,
 }
 
@@ -56,7 +56,7 @@ impl Installed {
             dependency: false,
             friends: project.friends,
             waiting: false,
-            for_players: false,
+            for_players: project.for_players,
         }
     }
 
@@ -73,6 +73,7 @@ impl Installed {
             icon: self.icon.clone(),
             updated: self.date,
             friends: self.friends,
+            for_players: self.for_players,
             page: self.page.clone(),
         }
     }

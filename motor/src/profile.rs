@@ -147,7 +147,8 @@ pub struct Launch {
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct LogRules {
-    /// Separa la hora y el nivel del texto.
+    /// Separa la hora y el nivel del texto. `trace` es lo que se pone delante de
+    /// cada línea de un error que escribió Java por su cuenta.
     pub line: Pattern,
     pub ready: Pattern,
     pub joined: Pattern,
@@ -158,6 +159,13 @@ pub struct LogRules {
     pub cause: Pattern,
     /// Empieza a cerrarse.
     pub closing: Pattern,
+    /// Un mod que se rompe al arrancar: `mod` es su nombre interno y `name`, el
+    /// que enseña.
+    #[serde(default)]
+    pub fails: Vec<Pattern>,
+    /// Un mod que no encuentra otro: `needs` es el que falta.
+    #[serde(default)]
+    pub lacks: Vec<Pattern>,
     #[serde(default)]
     pub steps: Vec<Step>,
 }
@@ -318,6 +326,9 @@ pub struct Problem {
     /// hace guardando todo, como si alguien lo hubiera apagado.
     #[serde(default)]
     pub closes: bool,
+    /// Lo causa un mod sin decir cuál.
+    #[serde(default)]
+    pub mods: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

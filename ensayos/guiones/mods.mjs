@@ -1,6 +1,9 @@
 // Mods de varios sitios: buscar, leer la ficha, añadir, ordenar y quitar.
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { run } from '../mando.mjs';
-import { bajar, crear, encender, navegador } from '../pasos.mjs';
+import { anchos } from '../revisa.mjs';
+import { apagar, bajar, crear, encender, navegador, state } from '../pasos.mjs';
 
 const rows = `[...document.querySelectorAll('.mods tbody tr')].map(r => r.querySelector('strong').innerText).join(', ')`;
 
@@ -102,6 +105,52 @@ await run({}, async (p, ok) => {
   const many = (await p.js(rows)).split(', ').length;
   await p.click('Quitar');
   await p.until(`!document.querySelector('.dialog') && document.querySelectorAll('.mods tbody tr').length === ${many - 1}`, 'quitado');
+
+  // Un mod no lo deja encender: se dice cuál, y enciende sin él.
+  const failure = join(p.dir, 'bonfire', 'servidores', 'con-mods', 'servidor', 'falla.txt');
+  const notice = `document.querySelector('.notice[data-bad]').innerText`;
+  const broken = async (lines) => {
+    writeFileSync(failure, lines.join('\n'));
+    await p.wait(550);
+    await p.click('css:.camp-head .btn-main');
+    await p.until(`${state} === 'Se cerró'`, 'se cerró', 20000);
+    await p.wait(200);
+  };
+  await broken([
+    'con jei-2.0.jar',
+    '[05:28:24] [main/ERROR] [minecraft/Main]: Failed to start the minecraft server',
+    'net.minecraftforge.fml.LoadingFailedException: Loading errors encountered: [',
+    '\tJust Enough Items (jei) has failed to load correctly',
+    ']',
+    '\tat net.minecraft.server.Main.main(Main.java:125)',
+  ]);
+  ok((await p.js(notice)).includes('Parece que es por Just Enough Items (JEI).'), 'dice cuál: ' + await p.js(notice));
+  await p.shot('69-un-mod-falla');
+  await anchos(p, ok)('un mod falla', [320, 414, 768]);
+  await p.click('Encender sin él');
+  await p.until(`${state} === 'Encendido, sin nadie jugando'`, 'encendido sin él', 20000);
+  ok(await p.js(`document.querySelectorAll('.mods tr[data-off]').length`) === 1, 'queda apagado en la lista');
+  await p.wait(550);
+  await apagar(p);
+
+  // Otro lo pide y está apagado: enciende con él.
+  await broken(['sin jei-2.0.jar', "\tMod ID: 'jei', Requested by: 'lithium', Expected range: '[1,)', Actual version: '[MISSING]'"]);
+  ok((await p.js(notice)).startsWith('Just Enough Items (JEI) está apagado'), 'dice que está apagado: ' + await p.js(notice));
+  await p.shot('69b-un-mod-apagado');
+  await p.click('Encender con él');
+  await p.until(`${state} === 'Encendido, sin nadie jugando'`, 'encendido con él', 20000);
+  await p.wait(550);
+  await apagar(p);
+
+  // Y si no está, lleva a buscarlo.
+  await p.click('Copias');
+  await broken(['sin nada.jar', "\t - Mod 'Lithium' (lithium) 1.0 requires any version of fabric-api, which is missing!"]);
+  ok((await p.js(notice)).startsWith('Falta fabric-api'), 'dice cuál falta');
+  await p.shot('69c-falta-un-mod');
+  await p.click('Buscarlo');
+  await p.until(`!!document.querySelector('.mods')`, 'en Mods');
+  rmSync(failure);
+  await p.wait(550);
 
   // Encendido no se tocan.
   await encender(p);

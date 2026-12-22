@@ -257,7 +257,12 @@ impl Engine {
 
     /// Cambia el archivo y lo apunta. Mientras se actualizan no se puede: la lista
     /// nueva se escribiría encima.
-    fn change_addon(&self, id: &str, change: impl FnOnce(&Path) -> Result<()>, note: impl FnOnce(&mut Record)) -> Result<()> {
+    pub(crate) fn change_addon(
+        &self,
+        id: &str,
+        change: impl FnOnce(&Path) -> Result<()>,
+        note: impl FnOnce(&mut Record),
+    ) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
         ensure!(!server.state().phase.alive(), IN_USE);

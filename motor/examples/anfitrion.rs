@@ -6,7 +6,8 @@
 //! En la carpeta tiene que haber una `bonfire` con el servidor. Deja escrita la
 //! dirección en `direccion.txt`, manda al servidor cada línea de `orden.txt` y
 //! espera a que aparezca un archivo `fin`. La orden `admitir` mete en la lista
-//! blanca a quien se haya quedado fuera.
+//! blanca a quien se haya quedado fuera. Si no enciende por un mod, hace lo que
+//! propone la ventana.
 
 use anyhow::{Context, Result, ensure};
 use motor::sources::Endpoints;
@@ -51,12 +52,29 @@ async fn main() -> Result<()> {
     let _ = host.revoke(&id, "Prueba").await;
     let code = host.invite(&id, "Prueba").await?;
 
+    // Como la ventana, cuando se le pide que averigüe de dónde salieron. La lista
+    // se lee después de abrir.
+    sleep(Duration::from_secs(4)).await;
+    if host.unnamed(&id) > 0 {
+        println!("reconocidos {:?} mods de {}", host.identify(&id).await, view()?.addons.len());
+    }
+
     let clock = Instant::now();
     host.start(&id).await?;
+    let mut tries = 0;
     loop {
         match view()?.phase {
             Phase::On => break,
-            Phase::Crashed(why) => anyhow::bail!("se cerró: {} · {}", why.title, why.help),
+            Phase::Crashed(Trouble { title, fix: Some(fix), .. }) if !fix.files.is_empty() && tries < 4 => {
+                tries += 1;
+                println!("{:>4} s  {title} · {:?} {:?}", clock.elapsed().as_secs(), fix.why, fix.names);
+                println!("        lo piden {:?}; cambian {} archivos", fix.needed, fix.files.len());
+                host.mend(&id).await?;
+            }
+            Phase::Crashed(why) => {
+                host.lines(&id, 0).iter().rev().take(150).rev().for_each(|line| println!("{}", line.text));
+                anyhow::bail!("se cerró: {} · {}", why.title, why.help)
+            }
             _ => sleep(Duration::from_millis(500)).await,
         }
         ensure!(clock.elapsed() < Duration::from_secs(480), "tardó demasiado");

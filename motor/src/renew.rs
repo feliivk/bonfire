@@ -97,8 +97,11 @@ fn compare(old: &[Addon], new: &[Addon], from_pack: &BTreeSet<String>) -> Plan {
         if (&next.file, next.size) != (&one.file, one.size) {
             plan.change.updated.push(title);
         }
-        // Los que apagó bonfire los decide otra vez la versión nueva.
-        let ours = one.info.client_only || one.record.as_ref().is_some_and(|r| r.for_players || r.waiting);
+        // Los que apagó bonfire los decide otra vez la versión nueva, salvo que
+        // sigan siendo solo para jugar: encendidos podrían no dejarlo abrir.
+        let useless = |a: &Addon| a.record.as_ref().is_some_and(|r| r.for_players);
+        let waiting = one.record.as_ref().is_some_and(|r| r.waiting);
+        let ours = one.info.client_only || waiting || useless(one) && !useless(next);
         if next.enabled && !one.enabled && !ours {
             plan.off.push(next.file.clone());
         }

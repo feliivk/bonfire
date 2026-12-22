@@ -7,6 +7,7 @@ Cada línea sale tal cual en la ventana de actualizar.
 - CurseForge funciona sin ninguna clave: baja el modpack con tu navegador y bonfire lo reconoce al llegar.
 - Crea un servidor desde una instancia de Prism o de otro launcher, con sus mismos mods y sin volver a descargarlos.
 - Cambia un modpack de versión sin perder el mundo, y vuelve atrás durante 7 días si algo sale mal.
+- Si un mod no deja encender el servidor, señala el más probable y enciendes sin él con un clic.
 - Si la lista blanca deja fuera a alguien, te avisa y lo dejas entrar con un clic.
 - Un botón prepara los mods del servidor para tu launcher. Tus amigos también lo tienen: importan un archivo y listo.
 - El chat de voz y el mapa del servidor también llegan a tus amigos por el túnel. Si algo se lo impide, dice qué.

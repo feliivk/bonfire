@@ -22,6 +22,8 @@ struct Hit {
     project_type: String,
     #[serde(default)]
     client_side: String,
+    #[serde(default)]
+    server_side: String,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +38,8 @@ struct Entry {
     project_type: String,
     #[serde(default)]
     client_side: String,
+    #[serde(default)]
+    server_side: String,
     #[serde(default)]
     body: String,
     source_url: Option<String>,
@@ -111,6 +115,7 @@ impl From<Hit> for Project {
             icon: hit.icon_url.filter(|u| !u.is_empty()),
             updated: hit.date_modified.map(local),
             friends: hit.client_side == "required",
+            for_players: hit.server_side == "unsupported",
         }
     }
 }
@@ -130,6 +135,7 @@ impl From<Entry> for Project {
             icon: entry.icon_url.filter(|u| !u.is_empty()),
             updated: entry.updated.map(local),
             friends: entry.client_side == "required",
+            for_players: entry.server_side == "unsupported",
         }
     }
 }

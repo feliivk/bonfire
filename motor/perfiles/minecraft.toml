@@ -61,13 +61,24 @@ say = "say {}"
 strip = "/"
 
 [log]
-line = '^\[[^\]]*\d\d:\d\d:\d\d[^\]]*?(?:\] \[[^\]]*/| )(?<level>[A-Z]+)\](?: \[[^\]]*\])?(?::| \([^)]*\)) (?<text>.*)$'
+line = '^\[[^\]]*\d\d:\d\d:\d\d[^\]]*?(?:\] \[[^\]]*/| )(?<level>[A-Z]+)\](?: \[[^\]]*\])?(?::| \([^)]*\)) (?<trace>\[java\.lang\.[\w.$:-]+\]: )?(?<text>.*)$'
 ready = '^Done \([\d.,]+s\)! For help'
 joined = '^(?<player>[^\s\[\]<>/]+)\[/(?<ip>[\d.]+|\[[\da-fA-F:.%]+\]):\d+\] logged in with entity id '
 left = '^(?<player>[^\s\[\]<>/]+) lost connection: '
 broken = '^(?:Encountered an unexpected exception|Failed to start the minecraft server|Minecraft has crashed!)'
 cause = '^(?:Caused by: )?(?<cause>[\w.$]+(?:Exception|Error)\b.*)'
 closing = '^Stopping server'
+fails = [
+  '^\s*(?:Caused by: )?(?:[\w.$]+Exception: )?(?<name>[^\s§].*?)(?: \((?<mod>[\w.-]+)\))? (?:has failed to load correctly|has class loading errors|encountered an error during the \S+ event phase)',
+  'Failed to (?:create mod instance|register automatic subscribers)\. ModID: (?<mod>[\w.-]+)',
+  "due to errors, provided by '(?<mod>[^']+)'",
+  'Mixin apply for mod (?<mod>[\w.-]+) failed',
+  'from mod (?<mod>[\w.-]+) failed injection check',
+]
+lacks = [
+  "Mod ID: '(?<needs>[^']+)', Requested by: '(?<mod>[^']+)', .*Actual version: '\\[MISSING\\]'",
+  '- [Mm]od .*? \((?<mod>[\w.-]+)\) .*? requires .* of (?:mod .* \()?(?<needs>[\w.-]+)\)?, which is (?:missing|disabled)',
+]
 steps = [
   { pattern = '^Downloading mojang_', text = "Descargando Minecraft" },
   { pattern = '^Applying patches', text = "Preparando Paper" },
@@ -936,6 +947,7 @@ help = "Suele ser por un antivirus, una VPN o la carpeta temporal de Windows. Re
 pattern = '^(?:Caused by: |\s*§.)?[\w.$]+Exception: Attempted to load class \S+ for invalid dist DEDICATED_SERVER'
 title = "Hay un mod que es solo para jugar"
 help = "Ese mod va en el Minecraft de cada jugador, no en el servidor. Mira en Consola cuál es y apágalo en Mods."
+mods = true
 
 [[problems]]
 pattern = 'Missing or unsupported mandatory dependencies'

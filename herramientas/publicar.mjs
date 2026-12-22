@@ -8,7 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { mine, seal } from './firma.mjs';
 
@@ -47,12 +47,19 @@ const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8'
 git('add', '-A');
 const tree = git('write-tree');
 rmSync(index);
-execFileSync('cargo', ['build', '--release', '--locked', '-p', 'bonfire'], { cwd: root, stdio: 'inherit' });
+// El compilador apunta en el programa de qué archivo sale cada error, con su ruta entera:
+// llevaría el nombre de usuario de quien lo hizo.
+const hide = `target.x86_64-pc-windows-msvc.rustflags=['--remap-path-prefix=${homedir()}=~']`;
+execFileSync('cargo', ['build', '--release', '--locked', '-p', 'bonfire', '--config', hide], { cwd: root, stdio: 'inherit' });
 const built = join(resolve(process.env.CARGO_TARGET_DIR ?? join(root, 'target')), 'release', 'bonfire.exe');
 const dist = join(root, 'dist'), file = `bonfire-${version}.exe`, body = readFileSync(built);
 // Lo pone `app/build.rs`. Si dejara de hacerlo no se notaría en nada.
 if (searchFlags(body) !== 0x800) {
   console.error('El programa cargaría bibliotecas de la carpeta en la que esté. Mira app/build.rs.');
+  process.exit(1);
+}
+if ([homedir(), homedir().replaceAll('\\', '/')].some(path => body.includes(path) || body.includes(Buffer.from(path, 'utf16le')))) {
+  console.error(`El programa lleva dentro la ruta ${homedir()}.`);
   process.exit(1);
 }
 mkdirSync(dist, { recursive: true });

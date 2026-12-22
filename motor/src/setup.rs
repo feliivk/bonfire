@@ -13,6 +13,7 @@ use crate::log::Level;
 use crate::packs;
 use crate::profile::{Import, Profile, Source, Value};
 use crate::providers::{Project, Upload};
+use crate::renew;
 use crate::server::{BuildInfo, Launched, PackInfo, Phase, Record, Server, Task, Trouble, What, usual_start};
 use crate::sources::{Build, Release};
 use crate::tree::Tree;
@@ -249,6 +250,7 @@ impl Engine {
             Some(build) => _ = self.java_for(server, build).await?,
             None => self.install(server, &record.version, record.loader.as_deref()).await?,
         }
+        renew::follow_world(server, self.game(&record.game)?)?;
         // Lo aceptó al crearlo, y lo copiado podía traer otra cosa.
         if let Some(terms) = &self.game(&record.game)?.terms {
             files::save(&server.files().join(&terms.file), terms.content.as_bytes())?;
@@ -275,9 +277,12 @@ impl Engine {
     }
 
     async fn copy_world(&self, server: &Arc<Server>, from: &Path) -> Result<()> {
+        // Si vino antes un modpack, puede llamarla de otra manera.
+        renew::follow_world(server, self.game(&server.record().game)?)?;
         let (from, to) = (from.to_path_buf(), server.files().join(&server.record().world));
         let progress = self.progress(server, "Copiando tu mundo");
         let copy = move || {
+            worlds::check_closed(&worlds::read(&from)?)?;
             let skip = |p: &Path| p.ends_with("session.lock");
             let total = files::weigh(&from, &skip);
             files::check_room(&to, total)?;
@@ -293,6 +298,7 @@ impl Engine {
             Some(source) => {
                 let busy = source.busy.lock().await;
                 ensure!(!source.state().phase.alive(), "Apaga «{}» para poder copiarlo.", source.record().name);
+                self.finish_cut(source).await?;
                 Some(busy)
             }
             None => None,
@@ -438,6 +444,7 @@ impl Engine {
             let path = server.files().join(&rules.file);
             let before = files::read(&path)?.map(|raw| String::from_utf8_lossy(&raw).into_owned()).unwrap_or_default();
             files::save(&path, crate::properties::edit(&before, &facts.properties).as_bytes())?;
+            renew::follow_world(server, game)?;
         }
         if let Some(icon) = &game.icon {
             files::save(&server.files().join(icon), &self.icon_of(server)?)?;
@@ -451,26 +458,34 @@ impl Engine {
     pub async fn update(&self, id: &str, version: &str) -> Result<Vec<String>> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        let record = server.record();
         ensure!(server.state().phase.idle(), "Apaga el servidor antes de cambiar de versión.");
+        self.finish_cut(&server).await?;
+        let record = server.record();
         ensure!(record.pack.is_none(), "Este servidor sigue a su modpack, que es quien decide la versión.");
         ensure!(
             Version::parse(version) >= Version::parse(&record.version),
             "Minecraft no puede volver a una versión anterior sin dañar el mundo."
         );
-        if server.files().join(&record.world).exists() {
-            self.make_backup(&server, Reason::Safety, None).await?;
-        }
-        // Un Java elegido a mano puede ser viejo para la nueva; `java_for` lo ve.
-        self.install(&server, version, None).await?;
+        self.make_backup(&server, Reason::Safety, None).await?;
         let moved = version != record.version;
+        // Se apunta antes de empezar. Si se corta, queda a medio instalar y se
+        // termina al volver: con el programa nuevo y la versión de antes apuntada,
+        // se podría elegir una más vieja que el mundo.
         server.edit(|r| {
-            r.loader = None;
+            (r.version, r.loader, r.build) = (version.into(), None, None);
             // Lo que abría la versión anterior ya no existe.
             if moved {
                 r.advanced.start = None;
             }
         })?;
+        // Un Java elegido a mano puede ser viejo para la nueva; `java_for` lo ve.
+        if let Err(e) = self.install(&server, version, None).await {
+            server.edit(|r| {
+                (r.version, r.loader, r.build) = (record.version.clone(), record.loader.clone(), record.build.clone());
+                r.advanced.start = record.advanced.start.clone();
+            })?;
+            return Err(e);
+        }
         if moved {
             server.event(What::Updated(version.into()));
         }
@@ -520,6 +535,7 @@ fn scratch(
             world.name,
             world.version.unwrap_or_default()
         );
+        worlds::check_closed(&world)?;
         record.todo.push(Task::World(folder.to_path_buf()));
     }
     Ok(record)
@@ -561,6 +577,7 @@ fn import(game: &Profile, found: &Found) -> Result<Record> {
         _ => Task::Archive(found.path.clone()),
     }];
     if let Some(world) = found.follow.as_ref().and_then(|folder| found.saves.iter().find(|w| w.folder == *folder)) {
+        worlds::check_closed(world)?;
         record.applied = game.adopt_rules(&found.version, &world.rules);
         record.settings.extend(record.applied.clone());
         record.todo.push(Task::World(world.folder.clone()));

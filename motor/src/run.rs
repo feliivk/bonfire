@@ -122,7 +122,9 @@ impl Engine {
             state.launched = Some(launched);
             state.played = false;
         }
-        server.edit(|r| r.process = process)?;
+        // Ya está abierto: aunque no se pueda apuntar, hay que vigilarlo. Solo se
+        // perdería reconocerlo si bonfire se cerrara de golpe.
+        let _ = server.edit(|r| r.process = process);
         server.running.send_replace(true);
         tokio::spawn(self.clone().watch(server.clone(), child, stdin, inbox));
         Ok(())

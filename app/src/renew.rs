@@ -131,15 +131,9 @@ pub fn Undo(view: ServerView, before: Before) -> Element {
         "hoy" => "hoy".to_string(),
         day => format!("el {day}"),
     };
-    let text = if before.copy.is_some() {
-        format!(
-            "Vuelven los mods y el mundo como estaban antes del cambio ({when}). El mundo de ahora se guarda antes en una copia."
-        )
-    } else {
-        format!(
-            "Vuelven los mods como estaban antes del cambio ({when}). Entonces no había mundo: el de ahora se guarda en una copia y se empieza otro."
-        )
-    };
+    let text = format!(
+        "Vuelven los mods y el mundo como estaban antes del cambio ({when}). El mundo de ahora se guarda antes en una copia."
+    );
     rsx! {
         Notice { text: "Antes tenía {that(&before.version, \"otra versión\")}. Hasta {until} puedes volver, con el mundo de entonces.",
             button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(true),

@@ -66,6 +66,11 @@ impl Fall {
         sign
     }
 
+    /// Si ya va camino de cerrarse, aunque la consola siga abierta.
+    pub fn ending(&self) -> bool {
+        self.closing || self.broken || self.closes
+    }
+
     fn sign(&mut self, game: &Profile, kind: &str, text: &str) -> Option<Sign> {
         let saved = game.kind(kind).ok().and_then(|k| k.saved.as_ref());
         if !self.broken && game.log.broken.0.is_match(text) {
@@ -132,6 +137,18 @@ Caused by: java.io.IOException: Unable to establish loopback connection
         );
         assert!(broken);
         assert_eq!(trouble.title, "Java no pudo abrir su conexión interna");
+    }
+
+    #[test]
+    fn sabe_si_ya_se_esta_cerrando() {
+        let game = builtin().unwrap().remove(0);
+        let mut fall = Fall::default();
+        let mut hear = |text: &str| {
+            fall.learn(&game, "paper", &log::parse(&game.log.line, &format!("[21:46:05 INFO]: {text}")));
+            fall.ending()
+        };
+        assert!(!hear("Saved the game") && !hear("<Ana> Stopping server"));
+        assert!(hear("Stopping server"));
     }
 
     #[test]

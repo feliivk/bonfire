@@ -29,7 +29,7 @@ fn warning(one: &Backup, record: &Record, now: NaiveDateTime) -> String {
         return format!("Es la de {when}. Antes se guarda otra del mundo como está ahora, por si te arrepientes.");
     };
     let then = if version.is_empty() { "tenía otra versión".into() } else { format!("estaba en la {version}") };
-    let undo = record.before.as_ref().is_some_and(|b| b.copy.as_ref() == Some(&one.file));
+    let undo = record.before.as_ref().is_some_and(|b| b.copy == one.file);
     let both = if undo { " Para recuperar a la vez los mods de entonces, usa «Volver» en Mods." } else { "" };
     format!(
         "Es la de {when}, cuando el modpack {then}. Con los mods de ahora, ese mundo puede perder cosas.{both} Antes se guarda otra del mundo como está ahora."
@@ -42,7 +42,8 @@ pub fn Backups(view: ServerView) -> Element {
     let making = use_signal(|| false);
     let busy = use_signal(|| false);
     let mut asking = use_signal(|| None::<Ask>);
-    let installed = !matches!(view.phase, Phase::Installing | Phase::NotInstalled(_));
+    // A medio abrir o cerrar está escribiendo el mundo.
+    let still = view.phase.idle() || view.phase == Phase::On;
     let plan = view.record.backups.clone();
     let (for_new, for_hours, for_keep) = (id.clone(), id.clone(), id.clone());
     let now = Local::now().naive_local();
@@ -54,7 +55,7 @@ pub fn Backups(view: ServerView) -> Element {
                     button {
                         class: "btn",
                         aria_busy: making(),
-                        disabled: !installed,
+                        disabled: !still,
                         onclick: move |_| {
                             let id = for_new.clone();
                             go(making, async move { engine().backup(&id).await }, |()| ());

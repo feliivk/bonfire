@@ -43,9 +43,10 @@ impl Engine {
     pub async fn export(&self, id: &str, to: &Path, world: bool) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
+        ensure!(!server.state().phase.alive(), "Apaga el servidor antes de exportarlo.");
+        self.finish_cut(&server).await?;
         let record = server.record();
         ensure!(record.build.is_some() && record.todo.is_empty(), "Termina de instalarlo antes de exportarlo.");
-        ensure!(!server.state().phase.alive(), "Apaga el servidor antes de exportarlo.");
         ensure!(!to.starts_with(server.files()), "Guárdalo fuera de la carpeta del servidor.");
         let game = self.game(&record.game)?;
         let own = self.kind(&record)?.source == Source::Own;

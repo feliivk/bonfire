@@ -2,6 +2,7 @@
 
 use crate::backup::{self, Reason};
 use crate::engine::Engine;
+use crate::renew;
 use crate::server::{Phase, Server, State, Usage, What};
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
@@ -151,6 +152,10 @@ impl Engine {
         let (engine, server) = (self.clone(), server.clone());
         tokio::spawn(async move {
             let _busy = server.busy.lock().await;
+            // Mientras esperaba su turno se pudo apagar.
+            if server.state().phase != Phase::On {
+                return;
+            }
             if let Err(e) = engine.make_backup(&server, Reason::Automatic, None).await {
                 server.event(What::BackupFailed(format!("{e:#}")));
                 engine.changed(&server);
@@ -163,6 +168,7 @@ impl Engine {
     pub async fn backup(&self, id: &str) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
+        self.finish_cut(&server).await?;
         self.make_backup(&server, Reason::Manual, None).await.map(drop)
     }
 
@@ -176,7 +182,11 @@ impl Engine {
             let mut state = server.state();
             lines.iter().for_each(|l| _ = state.send(l));
         };
-        let on = server.state().phase == Phase::On;
+        let phase = server.state().phase.clone();
+        let on = phase == Phase::On;
+        // A medio abrir o cerrar está escribiendo el mundo, y no se le puede pedir
+        // que espere.
+        ensure!(on || !phase.alive(), "Para hacer una copia, el servidor tiene que estar apagado o encendido del todo.");
         if on {
             let saved = server.saved.notified();
             tokio::pin!(saved);
@@ -198,10 +208,21 @@ impl Engine {
             say(&self.game(&server.record().game)?.backup.after);
         }
         let made = result??;
+        // Alguien pudo escribir «stop» en el juego: al cerrarse guarda el mundo, y
+        // la copia llevaría una parte de antes y otra de después.
+        let cut = on && {
+            let state = server.state();
+            state.phase.idle() || state.fall.ending()
+        };
+        if cut {
+            let _ = std::fs::remove_file(dir.join(&made));
+            bail!("El servidor se apagó mientras se hacía la copia, y así no serviría. Haz otra ahora.");
+        }
 
         let all = backup::list(&dir);
-        // La del modpack de antes hace falta mientras se pueda volver a él.
-        let needed = [spare, record.before.as_ref().and_then(|b| b.copy.as_deref())];
+        // La del modpack de antes hace falta mientras se pueda volver a él. Y la de
+        // ahora no es la más nueva si el reloj del PC iba adelantado.
+        let needed = [spare, record.before.as_ref().map(|b| b.copy.as_str()), Some(&made)];
         for old in backup::surplus(&all, record.backups.keep).into_iter().filter(|b| !needed.contains(&Some(b.file.as_str()))) {
             let _ = std::fs::remove_file(dir.join(&old.file));
         }
@@ -236,10 +257,10 @@ impl Engine {
         );
         self.make_backup(server, Reason::Safety, Some(file)).await?;
         let _working = self.work(server, "Restaurando la copia");
-        let (root, exclude) = (server.files(), self.game(&record.game)?.backup.exclude.clone());
+        let game = self.game(&record.game)?;
+        let (root, exclude) = (server.files(), game.backup.exclude.clone());
         tokio::task::spawn_blocking(move || backup::restore(&archive, &root, &exclude)).await??;
-        // El mundo trae sus propias reglas: hay que mandarlas todas otra vez.
-        server.edit(|r| r.applied.clear())?;
+        renew::accept_world(server, game)?;
         server.event(What::Restored);
         self.refresh_addons(server);
         Ok(())

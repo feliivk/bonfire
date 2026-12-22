@@ -7,6 +7,7 @@ use crate::engine::{Engine, check_name};
 use crate::files;
 use crate::java;
 use crate::profile::{Property, Template, Value};
+use crate::properties::WORLD;
 use crate::schedule::Schedule;
 use crate::server::{Phase, Record, Server};
 use crate::setup::check_group;
@@ -22,9 +23,6 @@ pub struct Startup {
     pub start: String,
     pub args: String,
 }
-
-/// La propiedad que dice en qué carpeta está el mundo.
-const WORLD: &str = "level-name";
 
 impl Engine {
     /// Cambia un ajuste. Si el juego lo permite, se nota al momento.

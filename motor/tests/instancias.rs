@@ -405,7 +405,8 @@ async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
     assert_eq!((here.get("registro.jar"), here.get("hornos-1.jar")), (Some(&true), Some(&false)), "lo del usuario sigue igual");
     assert_eq!(text(root.join("config/zombis.toml")), "version = v3.4\n");
     assert_eq!(text(root.join("mundo/level.dat")), "mundo de siempre");
-    assert!(now.record.before.as_ref().is_some_and(|b| b.version == "v3.3" && b.copy.is_some()));
+    let before = now.record.before.as_ref().unwrap();
+    assert!(before.version == "v3.3" && now.backups.iter().any(|b| b.file == before.copy));
     assert!(matches!(&now.events[0].what, What::PackChanged { version, .. } if version == "v3.4"));
     on(&engine, &id).await;
     assert!(engine.undo_pack(&id).await.is_err(), "encendido no");

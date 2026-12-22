@@ -242,8 +242,8 @@ pub struct Before {
     pub at: NaiveDateTime,
     /// La versión del modpack que tenía. Vacía si no se sabía.
     pub version: String,
-    /// La copia del mundo que se hizo en ese momento.
-    pub copy: Option<String>,
+    /// La copia que se hizo en ese momento.
+    pub copy: String,
 }
 
 /// Un paso para montar el servidor. Se apuntan antes de empezar y se borran al

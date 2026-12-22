@@ -1,6 +1,17 @@
 //! Lee y cambia archivos `.properties` de Java sin tocar lo que no conoce.
 
+use crate::server::usual_world;
 use std::collections::BTreeMap;
+
+/// La clave que dice en qué carpeta está el mundo.
+pub(crate) const WORLD: &str = "level-name";
+
+/// En qué carpeta está el mundo. Si no lo dice, en la de siempre; y si se sale de
+/// la del servidor, no se le hace caso.
+pub(crate) fn world(lines: &[(String, String)]) -> Option<String> {
+    let Some((_, name)) = lines.iter().find(|(key, _)| key == WORLD) else { return Some(usual_world()) };
+    crate::files::inside(name.trim()).map(|_| name.trim().to_string())
+}
 
 /// Cambia o añade las claves de `changes` y deja el resto igual, comentarios
 /// incluidos.

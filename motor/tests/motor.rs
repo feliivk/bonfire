@@ -2,7 +2,8 @@
 
 mod comun;
 
-use comun::origen::Origin;
+use chrono::Datelike;
+use comun::origen::{Origin, put};
 use comun::*;
 use motor::art::Flame;
 use motor::backup::Reason;
@@ -128,8 +129,22 @@ async fn copias_con_el_servidor_encendido_y_vuelta_atras() {
     assert!(files.join("server.jar").exists());
     let reasons: Vec<Reason> = engine.snapshot().servers[0].backups.iter().map(|b| b.reason).collect();
     assert_eq!(reasons, [Reason::Safety, Reason::Manual]);
+
+    // El reloj del PC estuvo adelantado, y la copia de ahora sale como la más vieja.
+    for day in 1..=6 {
+        put(&home.0, &format!("copias/{id}/2099-01-0{day}_10-00-00_previa_26.3.zip"), "de mañana");
+    }
+    // Desde que se hizo, el mundo cambió de carpeta: al volver, es la de entonces.
+    engine.set_property(&id, "level-name", Value::Text("otro".into())).unwrap();
+    assert_eq!(view(&engine, &id).record.world, "otro");
+    engine.restore(&id, &copy.file).await.unwrap();
+    let now = view(&engine, &id);
+    assert_eq!(now.record.world, "world");
+    let made = now.backups.iter().filter(|b| b.reason == Reason::Safety && b.at.year() < 2099).count();
+    assert_eq!(made, 1, "se borran las que sobran, pero no la que se acaba de hacer");
     engine.start(&id).await.unwrap();
     phase(&engine, Phase::On).await;
+    assert!(text(files.join("server.properties")).contains("level-name=world"));
     engine.shutdown().await;
     assert_eq!(engine.snapshot().servers[0].phase, Phase::Off);
 }
@@ -443,6 +458,13 @@ async fn plugins_con_sus_dependencias_y_cambio_de_version() {
     phase(&engine, Phase::Off).await;
 
     assert!(engine.update(&id, "26.2.1").await.is_err(), "nunca hacia atrás");
+    // Si la descarga falla, sigue en la de antes.
+    let before = view(&engine, &id).record;
+    origin.corrupt.store(true, Ordering::Relaxed);
+    assert!(engine.update(&id, "26.4.1").await.is_err());
+    origin.corrupt.store(false, Ordering::Relaxed);
+    let after = view(&engine, &id).record;
+    assert_eq!((&after.version, &after.build, &after.loader), (&before.version, &before.build, &before.loader));
     engine.enable_addon(&id, "voicechat-1.0.jar", false).unwrap();
     assert_eq!(engine.update(&id, "26.4.1").await.unwrap(), ["BlueMap"]);
     assert_eq!(

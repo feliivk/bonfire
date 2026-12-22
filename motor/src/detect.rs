@@ -185,11 +185,8 @@ impl Found {
     }
 }
 
-/// Mientras un servidor corre, Minecraft tiene bloqueado ese archivo.
 fn in_use(tree: &Tree, world: &str) -> bool {
-    let Some(root) = tree.folder() else { return false };
-    let lock = File::options().write(true).open(root.join(world).join("session.lock"));
-    lock.is_ok_and(|f| f.try_lock().is_err())
+    tree.folder().is_some_and(|root| worlds::in_use(&root.join(world)))
 }
 
 /// Si lo que hay que abrir está de verdad ahí.
@@ -228,7 +225,7 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
 
     let lines = properties::read(&tree.text("server.properties").unwrap_or_default());
     let line_of = |key: &str| lines.iter().find(|(k, _)| k == key).map(|(_, v)| v.trim().to_string());
-    let world = line_of("level-name").filter(|w| crate::files::inside(w).is_some()).unwrap_or_else(usual_world);
+    let world = properties::world(&lines).unwrap_or_else(usual_world);
     let level = tree.bytes(&format!("{world}/level.dat"), 64 << 20).and_then(|raw| worlds::parse(Path::new(&world), &raw).ok());
     let version = program.version.clone().or_else(|| level.as_ref()?.version.clone());
     let version = version.filter(|v| Version::parse(v).is_some()).unwrap_or_default();

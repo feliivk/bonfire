@@ -4,6 +4,7 @@ use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
 use flate2::read::GzDecoder;
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -49,6 +50,18 @@ pub fn under(saves: &Path) -> Vec<World> {
     let mut worlds: Vec<World> = entries.filter_map(|e| read(&e.path()).ok()).collect();
     worlds.sort_by_key(|w| std::cmp::Reverse(w.last_played));
     worlds
+}
+
+/// Mientras lo tiene abierto, Minecraft bloquea ese archivo.
+pub(crate) fn in_use(folder: &Path) -> bool {
+    let lock = File::options().write(true).open(folder.join("session.lock"));
+    lock.is_ok_and(|file| file.try_lock().is_err())
+}
+
+/// Copiado mientras se escribe, saldría con partes de dos momentos.
+pub(crate) fn check_closed(world: &World) -> Result<()> {
+    ensure!(!in_use(&world.folder), "«{}» está abierto en Minecraft. Sal de ese mundo para poder copiarlo entero.", world.name);
+    Ok(())
 }
 
 pub fn read(folder: &Path) -> Result<World> {
@@ -187,6 +200,20 @@ mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};
     use std::io::Write;
+
+    #[test]
+    fn sabe_si_minecraft_lo_tiene_abierto() {
+        let dir = crate::tree::tests::temp("mundo-abierto");
+        assert!(!in_use(&dir), "sin candado, nadie lo abrió nunca");
+        crate::tree::tests::put(&dir, "session.lock", "x");
+        assert!(!in_use(&dir), "el candado se queda al cerrar");
+        let game = File::options().write(true).open(dir.join("session.lock")).unwrap();
+        game.lock().unwrap();
+        assert!(in_use(&dir));
+        drop(game);
+        assert!(!in_use(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn named(tag: u8, name: &str, body: &[u8]) -> Vec<u8> {
         [&[tag], &(name.len() as u16).to_be_bytes()[..], name.as_bytes(), body].concat()

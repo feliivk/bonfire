@@ -192,8 +192,12 @@ impl Engine {
             let id = entry.file_name().to_string_lossy().into_owned();
             files::drop_halves(&dirs.backups(&id));
             match Server::load(id.clone(), entry.path(), &dirs) {
-                Ok(s) if games.iter().any(|g| g.id == s.record().game) => {
-                    if let Err(e) = renew::settle(&s) {
+                Ok(s) => {
+                    let Some(game) = games.iter().find(|g| g.id == s.record().game) else {
+                        warnings.push(format!("Falta el perfil del juego de «{}».", s.record().name));
+                        continue;
+                    };
+                    if let Err(e) = renew::settle(&s, game) {
                         warnings.push(format!(
                             "En «{}» quedó algo a medias. {e:#}. Se intenta otra vez al encenderlo.",
                             s.record().name
@@ -201,7 +205,6 @@ impl Engine {
                     }
                     servers.insert(id, Arc::new(s));
                 }
-                Ok(s) => warnings.push(format!("Falta el perfil del juego de «{}».", s.record().name)),
                 Err(_) => warnings.push(format!(
                     "No se puede abrir el servidor de la carpeta «{}»: su bonfire.json falta o está dañado. El mundo sigue ahí.",
                     entry.file_name().to_string_lossy()

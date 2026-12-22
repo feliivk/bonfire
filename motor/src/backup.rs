@@ -1,6 +1,6 @@
 //! Copias de seguridad: un zip por copia, con la fecha en el nombre.
 
-use crate::files::{WRITING, discard, relocate};
+use crate::files::{WRITING, check_room, discard, flush, relocate};
 use anyhow::{Context, Result, ensure};
 use chrono::{NaiveDateTime, TimeDelta};
 use std::fs::File;
@@ -179,6 +179,8 @@ pub fn create(
     let files = contents(root, exclude)?;
     ensure!(!files.is_empty(), "Todavía no hay nada que copiar. Enciende el servidor al menos una vez.");
     let total = weigh(root, &files);
+    // Con el disco lleno, quien está jugando se queda sin guardar.
+    check_room(dest, total).context("No se pudo hacer la copia")?;
     std::fs::create_dir_all(dest)?;
     // Dos copias en el mismo segundo no se pisan.
     let named = |late| format!("{}_{}_{version}.zip", (now + TimeDelta::seconds(late)).format(DATE), reason.word());
@@ -276,9 +278,13 @@ pub fn restore(archive: &Path, root: &Path, exclude: &[String]) -> Result<()> {
     recover(root)?;
     let at = Steps::of(root);
     ensure!(!at.old.exists(), "Otro programa está usando {}. Ciérralo y prueba otra vez.", at.old.display());
+    // Lo que quedara de otra vez se mezclaría con lo de esta.
+    discard(&at.fresh)?;
     let mut zip = ZipArchive::new(BufReader::new(File::open(archive)?)).context("La copia está dañada")?;
+    check_room(root, zip.decompressed_size().map_or(0, |size| size as u64)).context("No se pudo restaurar la copia")?;
     // `extract` rechaza las rutas que intentan salir de la carpeta.
-    if let Err(e) = zip.extract(&at.fresh) {
+    let out = zip.extract(&at.fresh).map_err(Into::into).and_then(|()| flush_all(&at.fresh));
+    if let Err(e) = out {
         let _ = discard(&at.fresh);
         return Err(e).context("La copia está dañada. Tu mundo actual no se tocó.");
     }
@@ -293,6 +299,12 @@ pub fn restore(archive: &Path, root: &Path, exclude: &[String]) -> Result<()> {
     }
     at.sweep();
     Ok(())
+}
+
+/// Lo de antes se borra al terminar, así que lo nuevo tiene que estar ya en el
+/// disco: con un corte de luz se perderían los dos.
+fn flush_all(dir: &Path) -> Result<()> {
+    contents(dir, &[])?.iter().try_for_each(|file| Ok(flush(&dir.join(file))?))
 }
 
 /// Mueve todo menos lo que diga `keep`, que se queda en su sitio.

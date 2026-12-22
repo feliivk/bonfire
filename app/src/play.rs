@@ -149,6 +149,9 @@ pub fn Choose(whose: Whose, about: Entry, onclose: EventHandler<()>) -> Element 
                 },
             }
             p { class: "small muted", "¿Ya tienes abierto Minecraft {about.version}? Entra en Multijugador: «{about.name}» sale solo al final de la lista." }
+            div { class: "row row-end",
+                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| onclose.call(()), "Cancelar" }
+            }
         }
     }
 }

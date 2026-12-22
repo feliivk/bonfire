@@ -50,6 +50,7 @@ try {
     await p.resize(1180, 740);
     await p.wait(300);
     ok(await p.js(`document.querySelector('.dialog').getBoundingClientRect().bottom - document.querySelector('.dialog .btn-main').getBoundingClientRect().bottom`) >= 16, 'el botón se ve entero y sin tocar el borde');
+    ok(await p.js(`(d => d.scrollHeight <= d.clientHeight)(document.querySelector('.dialog'))`), 'solo se desliza la lista de novedades');
     await p.key('Escape', 'Escape', 27);
     await p.until(`!document.querySelector('.dialog')`, 'cerrado');
     await p.click('Actualizar a la 9.9.9');

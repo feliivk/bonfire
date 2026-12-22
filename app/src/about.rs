@@ -92,8 +92,13 @@ pub fn About() -> Element {
     }
     let busy = LOOK() == Look::Installing;
     let off = turning_off(&SNAP.read());
+    let close = move |()| {
+        if !busy {
+            *OPEN.write() = false;
+        }
+    };
     rsx! {
-        Dialog { title: "bonfire {VERSION}", onclose: move |_| if !busy { *OPEN.write() = false },
+        Dialog { title: "bonfire {VERSION}", onclose: close,
             div { class: "update", role: "status",
                 match LOOK() {
                     Look::Searching => rsx! {
@@ -145,6 +150,9 @@ pub fn About() -> Element {
                     if reading() {
                         pre { {LICENCES} }
                     }
+                }
+                div { class: "row row-end",
+                    button { r#type: "button", class: "btn btn-quiet", onclick: move |_| close(()), "Cerrar" }
                 }
             }
         }

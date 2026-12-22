@@ -434,7 +434,8 @@ summary::marker { color: var(--color-muted); }
   --width: 16rem;
   position: fixed;
   left: clamp(var(--space-xs), var(--x), 100vw - var(--width) - var(--space-xs));
-  top: clamp(var(--space-xs), var(--y), 100vh - var(--rows) * var(--control-s) - var(--space-lg));
+  /* Lo de más es lo que ocupan las rayas y el borde. */
+  top: clamp(var(--space-xs), var(--y), 100vh - var(--rows) * var(--control-s) - var(--space-xl));
   z-index: 21;
   display: flex;
   flex-direction: column;
@@ -828,8 +829,8 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .prose h3:not(:first-child) { margin-top: var(--space-xs); }
 .prose ul, .news, .missing { display: flex; flex-direction: column; gap: var(--space-2xs); padding-left: var(--space-md); }
 .prose li, .news li, .missing li { list-style: square; }
-/* El botón de actualizar tiene que verse sin bajar. */
-.news { max-height: 14rem; padding-right: var(--space-sm); overflow: hidden auto; }
+/* El botón de actualizar tiene que verse sin bajar, y el diálogo entero también si cabe. */
+.news { max-height: clamp(7rem, min(80vh, 40rem) - 28rem, 14rem); padding-right: var(--space-sm); overflow: hidden auto; }
 .prose li::marker, .news li::marker, .missing li::marker { color: var(--color-muted); }
 .sheet-page { display: flex; flex-direction: column; gap: var(--space-md); max-height: 19rem; overflow: hidden auto; padding: var(--space-md); border-radius: var(--radius-control); corner-shape: notch; background: var(--color-paper); }
 .sheet-page:focus-visible { outline-offset: -2px; }

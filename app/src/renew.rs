@@ -206,7 +206,14 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
     }
     let Some(next) = chosen() else {
         let title = format!("Otra versión de {}", name.as_deref().unwrap_or("los mods"));
-        return rsx! { Dialog { title, onclose: close, Choices { view, onpick: move |next| chosen.set(Some(next)) } } };
+        return rsx! {
+            Dialog { title, onclose: close,
+                Choices { view, onpick: move |next| chosen.set(Some(next)) }
+                div { class: "row row-end",
+                    button { r#type: "button", class: "btn btn-quiet", onclick: move |_| close(()), "Cancelar" }
+                }
+            }
+        };
     };
     let change = {
         let (id, from) = (id.clone(), next.from.clone());

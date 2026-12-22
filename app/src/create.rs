@@ -60,6 +60,14 @@ fn use_draft(game: &str) -> Draft {
     }
 }
 
+/// Lleva a lo primero que falta. Se marca al dibujar, que puede ser unos
+/// fotogramas después.
+const TO_MISSING: &str = r#"(function look(left) {
+  const missing = document.querySelector('[aria-invalid="true"]');
+  if (missing) missing.focus();
+  else if (left) requestAnimationFrame(() => look(left - 1));
+})(30)"#;
+
 /// El primer color que no use otro servidor.
 fn spare_flame() -> Flame {
     let snap = SNAP.peek();
@@ -87,7 +95,7 @@ impl Draft {
         self.tried.set(true);
         let terms = accepted || self.game.terms.is_none() || *self.terms.peek();
         if self.name.peek().trim().is_empty() || !terms || !rest {
-            js("requestAnimationFrame(() => document.querySelector('[aria-invalid=\"true\"]')?.focus())");
+            js(TO_MISSING);
             return;
         }
         let Some(way) = way() else { return };

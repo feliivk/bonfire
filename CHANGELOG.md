@@ -2,6 +2,12 @@
 
 Cada línea sale tal cual en la ventana de actualizar.
 
+## 0.3.3 · 22 de diciembre de 2026
+
+- En Jugadores ves quién ha entrado en tu servidor, cuándo fue y cuánto lleva jugando.
+- Si alguien pierde sus cosas, se las devuelves desde una copia. Al mundo y a los demás no les pasa nada, y se puede deshacer.
+- Echa o veta a alguien con un clic, sin escribir órdenes.
+
 ## 0.3.2 · 22 de diciembre de 2026
 
 - El botón «Jugar» abre Minecraft y, con Prism Launcher, entra directo en el servidor.

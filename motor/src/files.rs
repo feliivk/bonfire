@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 use std::fs::File;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -86,7 +86,11 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_added_extension("tmp");
-        std::fs::write(&tmp, bytes)?;
+        let mut file = File::create(&tmp)?;
+        file.write_all(bytes)?;
+        // Sin esto, Windows puede apuntar el cambio de nombre antes que el texto.
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(&tmp, path)
     };
     write().with_context(|| format!("No se pudo guardar {}", path.display()))
@@ -98,9 +102,12 @@ pub fn relocate(from: &Path, to: &Path) -> Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    // Con una carpeta, Windows dice que no hay permiso; con un archivo, que lo
+    // tiene otro, y para eso Rust no tiene nombre.
+    let taken = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && e.raw_os_error() == Some(32);
     for _ in 0..12 {
         match std::fs::rename(from, to) {
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => std::thread::sleep(Duration::from_millis(250)),
+            Err(e) if taken(&e) => std::thread::sleep(Duration::from_millis(250)),
             other => return other.with_context(|| format!("No se pudo mover {}", from.display())),
         }
     }

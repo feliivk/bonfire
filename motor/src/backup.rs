@@ -1,6 +1,7 @@
 //! Copias de seguridad: un zip por copia, con la fecha en el nombre.
 
-use anyhow::{Context, Result, bail, ensure};
+use crate::files::{discard, relocate};
+use anyhow::{Context, Result, ensure};
 use chrono::{NaiveDateTime, TimeDelta};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write};
@@ -194,41 +195,103 @@ pub fn create(
     Ok(name)
 }
 
+/// Las carpetas de paso de una restauración, al lado de la del servidor. Cuáles
+/// hay dice por dónde iba, y así se puede seguir aunque se corte.
+struct Steps {
+    root: PathBuf,
+    /// Lo que trae la copia.
+    fresh: PathBuf,
+    /// Lo de ahora mientras sale. Si se corta, vuelve a su sitio.
+    leaving: PathBuf,
+    /// Lo de antes, cuando ya salió todo. Si se corta, se termina de poner lo nuevo.
+    old: PathBuf,
+}
+
+const TRASH: &str = "sobra";
+
+impl Steps {
+    fn of(root: &Path) -> Steps {
+        let side = |name: &str| root.with_added_extension(name);
+        Steps { root: root.into(), fresh: side("restaurando"), leaving: side("saliendo"), old: side("cambiado") }
+    }
+
+    fn enter(&self) -> Result<()> {
+        move_all(&self.fresh, &self.root, "", &|_| false)
+    }
+
+    fn come_back(&self) -> Result<()> {
+        move_all(&self.leaving, &self.root, "", &|_| false)?;
+        let _ = discard(&self.leaving);
+        Ok(())
+    }
+
+    /// Deja todo como antes de empezar.
+    fn undo(&self, stays: &dyn Fn(&str) -> bool) -> Result<()> {
+        if self.old.exists() {
+            // Sale primero lo nuevo: mezclado, no se sabría de quién es cada archivo.
+            move_all(&self.root, &self.fresh, "", stays)?;
+            relocate(&self.old, &self.leaving)?;
+        }
+        self.come_back()?;
+        let _ = discard(&self.fresh);
+        Ok(())
+    }
+
+    /// Borra lo que ya no hace falta. Primero le cambia el nombre, para que no
+    /// estorbe aunque Windows no lo deje borrar hasta otro día.
+    fn sweep(&self) {
+        let _ = discard(&self.fresh);
+        let mut names = (0..).map(|n| self.root.with_added_extension(format!("{TRASH}{n}")));
+        if self.old.exists()
+            && let Some(aside) = names.find(|name| !name.exists())
+        {
+            let _ = std::fs::rename(&self.old, aside);
+        }
+        let start = format!("{}.{TRASH}", self.root.file_name().unwrap_or_default().to_string_lossy());
+        for entry in self.root.parent().and_then(|dir| std::fs::read_dir(dir).ok()).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with(&start) {
+                let _ = discard(&entry.path());
+            }
+        }
+    }
+}
+
+/// Termina o deshace una restauración que se cortó, aunque fuera por un corte de
+/// luz. Dice si el servidor acabó con lo de la copia.
+pub fn recover(root: &Path) -> Result<bool> {
+    let at = Steps::of(root);
+    let half = at.old.exists() && at.fresh.exists();
+    if half {
+        at.enter()?;
+    } else if at.leaving.exists() {
+        at.come_back()?;
+    }
+    at.sweep();
+    Ok(half)
+}
+
 /// Cambia el contenido del servidor por el de la copia. Lo que las copias no
 /// incluyen se queda como está. Si algo falla, se vuelve al estado anterior.
 pub fn restore(archive: &Path, root: &Path, exclude: &[String]) -> Result<()> {
-    let side = |name: &str| root.with_added_extension(name);
-    let (fresh, old) = (side("restaurando"), side("anterior"));
-    if fresh.exists() {
-        std::fs::remove_dir_all(&fresh)?;
-    }
-    // Si quedó de un corte a mitad, ahí está lo único bueno: no se toca.
-    if old.exists() {
-        bail!("Quedó una restauración a medias en {}. Revísala antes de seguir.", old.display());
-    }
+    recover(root)?;
+    let at = Steps::of(root);
+    ensure!(!at.old.exists(), "Otro programa está usando {}. Ciérralo y prueba otra vez.", at.old.display());
     let mut zip = ZipArchive::new(BufReader::new(File::open(archive)?)).context("La copia está dañada")?;
     // `extract` rechaza las rutas que intentan salir de la carpeta.
-    if let Err(e) = zip.extract(&fresh) {
-        let _ = std::fs::remove_dir_all(&fresh);
+    if let Err(e) = zip.extract(&at.fresh) {
+        let _ = discard(&at.fresh);
         return Err(e).context("La copia está dañada. Tu mundo actual no se tocó.");
     }
 
-    std::fs::create_dir_all(&old)?;
-    let swap = (|| -> Result<()> {
-        move_all(root, &old, "", &|name| excluded(name, exclude))?;
-        move_all(&fresh, root, "", &|_| false)
-    })();
-    if let Err(e) = swap {
-        let _ = move_all(root, &fresh, "", &|name| excluded(name, exclude));
-        move_all(&old, root, "", &|_| false)
-            .with_context(|| format!("No se pudo restaurar ni volver atrás. Tu mundo está entero en {}", old.display()))?;
-        let _ = std::fs::remove_dir_all(&old);
-        let _ = std::fs::remove_dir_all(&fresh);
+    let stays = |name: &str| excluded(name, exclude);
+    std::fs::create_dir_all(&at.leaving)?;
+    let out = move_all(root, &at.leaving, "", &stays).and_then(|()| relocate(&at.leaving, &at.old));
+    if let Err(e) = out.and_then(|()| at.enter()) {
+        at.undo(&stays)
+            .context("No se pudo restaurar ni volver atrás. No falta nada: se intenta otra vez al encender el servidor.")?;
         return Err(e.context("No se pudo restaurar. Todo quedó como estaba."));
     }
-    // Un corte aquí solo deja basura; el mundo restaurado ya está en su sitio.
-    std::fs::remove_dir_all(&fresh)?;
-    std::fs::remove_dir_all(&old)?;
+    at.sweep();
     Ok(())
 }
 
@@ -248,7 +311,7 @@ fn move_all(from: &Path, to: &Path, at: &str, keep: &dyn Fn(&str) -> bool) -> Re
             // Si quedó algo dentro, sigue ahí.
             let _ = std::fs::remove_dir(&path);
         } else {
-            std::fs::rename(&path, &target).with_context(|| format!("Otro programa está usando {}", path.display()))?;
+            relocate(&path, &target)?;
         }
     }
     Ok(())
@@ -341,19 +404,56 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let dir = temp("bloqueo");
         let (root, dest) = (dir.join("servidor"), dir.join("copias"));
-        write(&root, "a.txt", "viejo");
-        write(&root, "world/level.dat", "viejo");
+        let files = ["a.txt", "world/data/a.dat", "world/level.dat", "world/region/r.mca", "z.txt"];
+        files.iter().for_each(|file| write(&root, file, "viejo"));
         create(&root, &dest, &[], now(), Reason::Manual, "1.21.11", &|_, _| {}).unwrap();
-        write(&root, "a.txt", "actual");
-        write(&root, "world/level.dat", "actual");
+        files.iter().for_each(|file| write(&root, file, "actual"));
         let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(root.join("world/level.dat")).unwrap();
         let error = restore(&dest.join(&list(&dest)[0].file), &root, &[]).unwrap_err();
         assert!(format!("{error:#}").contains("Todo quedó como estaba"), "{error:#}");
         drop(lock);
-        for file in ["a.txt", "world/level.dat"] {
+        for file in files {
             assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), "actual", "{file}");
         }
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Cada fila es cómo quedan las carpetas si el PC se apaga en ese momento.
+    #[test]
+    fn una_restauracion_cortada_se_termina_o_se_deshace() {
+        let dir = temp("corte");
+        let root = dir.join("servidor");
+        for (when, folders, expected, finished) in [
+            ("sacando la copia del zip", &[("servidor", "ab"), ("servidor.restaurando", "a")][..], "actual", false),
+            (
+                "sacando lo de ahora",
+                &[("servidor", "b"), ("servidor.saliendo", "a"), ("servidor.restaurando", "ab")],
+                "actual",
+                false,
+            ),
+            (
+                "poniendo lo de la copia",
+                &[("servidor", "a"), ("servidor.cambiado", "ab"), ("servidor.restaurando", "b")],
+                "copia",
+                true,
+            ),
+            ("borrando lo que sobra", &[("servidor", "ab"), ("servidor.cambiado", "b")], "copia", false),
+        ] {
+            std::fs::remove_dir_all(&dir).unwrap();
+            for (folder, files) in folders {
+                // La carpeta del servidor lleva lo que ya le tocaba en ese paso.
+                let from_copy = *folder == "servidor.restaurando" || *folder == "servidor" && expected == "copia";
+                for file in files.chars() {
+                    write(&dir.join(folder), &format!("world/{file}.dat"), if from_copy { "copia" } else { "actual" });
+                }
+            }
+            assert_eq!(recover(&root).unwrap(), finished, "{when}");
+            for file in ["a", "b"] {
+                assert_eq!(std::fs::read_to_string(root.join(format!("world/{file}.dat"))).unwrap(), expected, "{when}");
+            }
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "{when}: no deja carpetas a medias");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

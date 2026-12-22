@@ -1,0 +1,72 @@
+# bonfire
+
+Servidores de Minecraft para jugar con amigos, sin abrir puertos en el router.
+
+Creas el servidor, lo enciendes y le mandas un código a cada amigo. Ellos lo
+pegan en su bonfire y entran. No hace falta tocar el router, crear cuentas ni
+saber de redes.
+
+![La portada, con los servidores como campamentos](docs/capturas/portada.png)
+
+> Los servidores, los jugadores y los mods de las capturas son inventados.
+
+## Abrirlo
+
+Es un solo archivo para Windows 11 de 64 bits: `bonfire.exe`, con doble clic. En
+Windows 10 debería ir igual, pero todavía no se ha probado. No está firmado, así
+que Windows puede avisar la primera vez: **Más información** y **Ejecutar de
+todas formas**.
+
+Cuando haya una versión nueva junto al programa, aparece un botón junto al
+nombre para ponerla sin volver a instalar nada.
+
+## Qué hace
+
+- **Crear:** Paper, Original, Fabric, NeoForge y Forge, con el Java que
+  necesite cada versión. También a partir de un modpack.
+- **Traer lo que ya tienes:** un servidor hecho a mano, una instancia de Prism o
+  de otro launcher, un modpack descargado o un mundo tuyo.
+- **Como instancias:** nombre, icono, grupo, copiar, exportar y accesos directos
+  que lo encienden.
+- **Mods y plugins:** de Modrinth y Hangar, buscando desde la ventana. De
+  CurseForge, bajando el archivo con el navegador: bonfire lo reconoce al llegar.
+- **Modpacks:** cambiar de versión sin perder el mundo, y volver atrás durante 7
+  días.
+- **Los mods de quien juega:** un botón prepara un archivo con los mismos mods y el
+  servidor ya puesto, para importarlo en Prism, MultiMC, ATLauncher o la app de
+  Modrinth.
+- **Amigos:** una invitación por persona, quién puede encender el servidor, quién
+  es operador y la lista blanca con un clic. El chat de voz y el mapa también les
+  llegan.
+- **Cuidar el mundo:** copias automáticas, horario y volver a encender si se cae.
+- **Ajustes explicados**, y un apartado avanzado con la orden de arranque y
+  `server.properties` con interruptores.
+
+![Un servidor encendido, con los amigos junto al fuego](docs/capturas/servidor.png)
+
+![La lista de mods, con su icono, su versión y de dónde salió cada uno](docs/capturas/mods.png)
+
+## Lo que conviene saber
+
+- Tu PC tiene que estar encendido para que jueguen los demás.
+- En conexión directa, tus amigos pueden ver tu dirección IP, como en cualquier
+  partida entre dos PC.
+- Si dos redes no se dejan conectar directamente, el tráfico pasa cifrado por un
+  servidor intermedio gratuito y se nota más retraso.
+- No envía datos de uso a nadie.
+
+## Compilarlo
+
+Hacen falta [Rust](https://rustup.rs) y las herramientas de C++ de Visual Studio.
+
+```powershell
+cargo run --release -p bonfire
+```
+
+La primera vez tarda unos minutos.
+
+## Licencias
+
+Las letras y los iconos son de otras personas y llevan sus licencias en
+[app/assets/licencias.txt](app/assets/licencias.txt). bonfire no tiene relación
+con Mojang, Microsoft, CurseForge ni Modrinth.

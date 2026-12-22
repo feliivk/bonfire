@@ -1,0 +1,28 @@
+# Novedades
+
+Cada línea sale tal cual en la ventana de actualizar.
+
+## 0.3.0 · 22 de diciembre de 2026
+
+- CurseForge funciona sin ninguna clave: baja el modpack con tu navegador y bonfire lo reconoce al llegar.
+- Crea un servidor desde una instancia de Prism o de otro launcher, con sus mismos mods y sin volver a descargarlos.
+- Cambia un modpack de versión sin perder el mundo, y vuelve atrás durante 7 días si algo sale mal.
+- Si la lista blanca deja fuera a alguien, te avisa y lo dejas entrar con un clic.
+- Un botón prepara los mods del servidor para tu launcher. Tus amigos también lo tienen: importan un archivo y listo.
+- El chat de voz y el mapa del servidor también llegan a tus amigos por el túnel. Si algo se lo impide, dice qué.
+- Los servidores con mods se apagan en menos de medio minuto.
+
+## 0.2.0 · 22 de diciembre de 2026
+
+- Se llama bonfire y tiene letras más parejas en toda la ventana.
+- Los servidores son instancias: ponles nombre, icono y grupo, cópialos, expórtalos y crea accesos directos.
+- Trae un servidor que ya tenías y enciéndelo tal cual.
+- Instala modpacks y mods de Modrinth, y plugins de Hangar.
+- Cada mod se ve con su icono, su nombre de verdad, su versión, su fecha y de dónde salió.
+- Cambia la orden de arranque y server.properties con interruptores.
+- Un botón para actualizar el programa sin volver a instalarlo.
+
+## 0.1.0 · 21 de diciembre de 2026
+
+- Crea servidores de Minecraft e invita a tus amigos con un código, sin abrir puertos.
+- Ajustes explicados, plantillas, copias de seguridad, horario y consola.

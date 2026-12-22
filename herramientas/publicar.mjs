@@ -1,0 +1,31 @@
+// Prepara una versión para repartirla: compila el programa, lo deja en `dist`
+// con su número y escribe al lado el aviso que lee el botón de actualizar.
+//
+//   node herramientas/publicar.mjs
+//
+// El número sale de Cargo.toml. Lo que cuenta, de su apartado en CHANGELOG.md.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const root = resolve(import.meta.dirname, '..');
+const read = file => readFileSync(join(root, file), 'utf8');
+const version = read('Cargo.toml').match(/\[workspace\.package\]\s+version = "([^"]+)"/)[1];
+const told = read('CHANGELOG.md').split(/^## /m).find(part => part.split(/\s/, 1)[0] === version);
+const notes = (told?.match(/^- .+$/gm) ?? []).map(line => line.slice(2));
+if (!notes.length) {
+  console.error(`Falta contar la ${version} en CHANGELOG.md`);
+  process.exit(1);
+}
+
+execFileSync('cargo', ['build', '--release', '-p', 'bonfire'], { cwd: root, stdio: 'inherit' });
+const built = join(resolve(process.env.CARGO_TARGET_DIR ?? join(root, 'target')), 'release', 'bonfire.exe');
+const dist = join(root, 'dist'), file = `bonfire-${version}.exe`, body = readFileSync(built);
+mkdirSync(dist, { recursive: true });
+copyFileSync(built, join(dist, file));
+// El que se abre. Si ya está, no se toca: se actualiza él solo con su botón.
+if (!existsSync(join(dist, 'bonfire.exe'))) copyFileSync(built, join(dist, 'bonfire.exe'));
+const sha256 = createHash('sha256').update(body).digest('hex');
+writeFileSync(join(dist, 'novedades.json'), JSON.stringify({ version, notes, file, size: body.length, sha256 }, null, 2) + '\n');
+console.log(`dist/${file} · ${(body.length / 1e6).toFixed(1)} MB · ${notes.length} novedades`);

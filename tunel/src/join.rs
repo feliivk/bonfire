@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpSocket, UdpSocket};
 use tokio::sync::watch;
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
 const MAX_LOCAL_SESSIONS: usize = 64;
@@ -62,7 +62,8 @@ pub enum Status {
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct LocalPort {
     pub shared: Port,
-    /// Suele ser el mismo; cambia si ya estaba ocupado en este PC.
+    /// Suele ser el mismo; cambia si ya estaba ocupado en este PC. Es cero
+    /// mientras está suelto (ver [`Joined::release`]).
     pub local: u16,
 }
 
@@ -74,7 +75,15 @@ pub struct Joined {
     pub news: watch::Receiver<Option<String>>,
     endpoint: Endpoint,
     conn: watch::Receiver<Option<Connection>>,
-    _tasks: JoinSet<()>,
+    /// Lo que atiende cada puerto, en el orden de `ports`.
+    doors: Arc<Mutex<Vec<Door>>>,
+    tasks: JoinSet<()>,
+}
+
+/// Un puerto abierto en este PC.
+struct Door {
+    task: AbortHandle,
+    udp: Option<Arc<LocalUdp>>,
 }
 
 impl Joined {
@@ -103,6 +112,56 @@ impl Joined {
 
     pub async fn leave(self) {
         self.endpoint.close().await;
+    }
+
+    async fn open(&mut self, index: usize, shared: Port, wanted: u16, avoid: &[u16]) -> io::Result<(Door, u16)> {
+        match shared.proto {
+            Proto::Tcp => {
+                let listener = bind_tcp(wanted, avoid).await?;
+                let local = listener.local_addr()?.port();
+                let task = self.tasks.spawn(accept_tcp(listener, shared.number, self.conn.clone()));
+                Ok((Door { task, udp: None }, local))
+            }
+            Proto::Udp => {
+                let socket = bind_udp(wanted, avoid).await?;
+                let local = socket.local_addr()?.port();
+                let port = Arc::new(LocalUdp { socket, table: Mutex::default() });
+                let task = self.tasks.spawn(read_udp(port.clone(), index as u8, self.conn.clone()));
+                Ok((Door { task, udp: Some(port) }, local))
+            }
+        }
+    }
+
+    /// Suelta un puerto de este PC que hace falta para otra cosa, sin cortar la
+    /// partida. El primero es el del juego y no se suelta.
+    pub fn release(&mut self, number: u16) -> bool {
+        let Some(at) = (1..self.ports.len()).find(|i| self.ports[*i].local == number) else { return false };
+        let door = &mut self.doors.lock().unwrap()[at];
+        door.task.abort();
+        door.udp = None;
+        self.ports[at].local = 0;
+        true
+    }
+
+    /// Vuelve a abrir los que se soltaron o no encontraron libre su número. Dice
+    /// si cambió alguno.
+    pub async fn reclaim(&mut self, avoid: &[u16]) -> bool {
+        let mut any = false;
+        for at in 1..self.ports.len() {
+            let LocalPort { shared, local } = self.ports[at];
+            let ready = match shared.proto {
+                // Una página se abre en cualquiera.
+                Proto::Tcp => local == 0,
+                // La voz la busca el juego en ese número y en ningún otro.
+                Proto::Udp => local != shared.number && !avoid.contains(&shared.number) && port_is_free(shared),
+            };
+            if ready && let Ok((door, local)) = self.open(at, shared, shared.number, avoid).await {
+                std::mem::replace(&mut self.doors.lock().unwrap()[at], door).task.abort();
+                self.ports[at].local = local;
+                any = true;
+            }
+        }
+        any
     }
 }
 
@@ -140,37 +199,21 @@ pub async fn join(
     let (conn_tx, conn_rx) = watch::channel(Some(conn));
     let (status_tx, status) = watch::channel(Status::Online);
     let (news_tx, news) = watch::channel(None);
-    let mut tasks = JoinSet::new();
-    let mut local = Vec::new();
-    let mut udp = Vec::new();
-    for (index, shared) in ports.iter().enumerate() {
+    let (doors, tasks) = (Arc::default(), JoinSet::new());
+    let mut joined =
+        Joined { game, ports: vec![], status, news, endpoint: endpoint.clone(), conn: conn_rx.clone(), doors, tasks };
+    for (index, shared) in ports.iter().copied().enumerate() {
         // Los demás puertos los busca el juego por su número: se pide siempre ese.
         let before = previous.get(index).filter(|p| index == 0 && p.shared.proto == shared.proto);
         let wanted = before.map_or(shared.number, |p| p.local);
-        let index = index as u8;
-        match shared.proto {
-            Proto::Tcp => {
-                let listener = bind_tcp(wanted, avoid).await.map_err(|e| JoinError::Other(e.into()))?;
-                local.push(LocalPort { shared: *shared, local: local_port(listener.local_addr())? });
-                udp.push(None);
-                tasks.spawn(accept_tcp(listener, shared.number, conn_rx.clone()));
-            }
-            Proto::Udp => {
-                let socket = bind_udp(wanted, avoid).await.map_err(|e| JoinError::Other(e.into()))?;
-                local.push(LocalPort { shared: *shared, local: local_port(socket.local_addr())? });
-                let port = Arc::new(LocalUdp { socket, table: Mutex::default() });
-                udp.push(Some(port.clone()));
-                tasks.spawn(read_udp(port, index, conn_rx.clone()));
-            }
-        }
+        let (door, local) = joined.open(index, shared, wanted, avoid).await.map_err(|e| JoinError::Other(e.into()))?;
+        joined.doors.lock().unwrap().push(door);
+        joined.ports.push(LocalPort { shared, local });
     }
-    tasks.spawn(listen_news(conn_rx.clone(), news_tx));
-    tasks.spawn(supervise(endpoint.clone(), target, code.token, ports, udp, conn_tx, status_tx));
-    Ok(Joined { game, ports: local, status, news, endpoint, conn: conn_rx, _tasks: tasks })
-}
-
-fn local_port(addr: io::Result<SocketAddr>) -> Result<u16, JoinError> {
-    addr.map(|a| a.port()).map_err(|e| JoinError::Other(e.into()))
+    joined.tasks.spawn(listen_news(conn_rx, news_tx));
+    let doors = joined.doors.clone();
+    joined.tasks.spawn(supervise(endpoint, target, code.token, ports, doors, conn_tx, status_tx));
+    Ok(joined)
 }
 
 async fn dial(endpoint: &Endpoint, target: &EndpointAddr, token: &Token) -> Result<(Connection, String, Vec<Port>), JoinError> {
@@ -227,7 +270,7 @@ async fn supervise(
     target: EndpointAddr,
     token: Token,
     ports: Vec<Port>,
-    udp: Vec<Option<Arc<LocalUdp>>>,
+    doors: Arc<Mutex<Vec<Door>>>,
     conn_tx: watch::Sender<Option<Connection>>,
     status: watch::Sender<Status>,
 ) {
@@ -235,7 +278,7 @@ async fn supervise(
         let Some(conn) = conn_tx.borrow().clone() else {
             return;
         };
-        deliver_udp(&conn, &udp).await;
+        deliver_udp(&conn, &doors).await;
         let why = conn.closed().await;
         conn_tx.send_replace(None);
         if let ConnectionError::ApplicationClosed(close) = &why {
@@ -415,13 +458,13 @@ async fn read_udp(port: Arc<LocalUdp>, index: u8, conn: watch::Receiver<Option<C
     }
 }
 
-async fn deliver_udp(conn: &Connection, ports: &[Option<Arc<LocalUdp>>]) {
+async fn deliver_udp(conn: &Connection, doors: &Mutex<Vec<Door>>) {
     let mut packets = Reassembler::default();
     while let Ok(datagram) = conn.read_datagram().await {
         let Some((port, session, data)) = packets.push(datagram) else {
             continue;
         };
-        let Some(Some(port)) = ports.get(usize::from(port)) else {
+        let Some(port) = doors.lock().unwrap().get(usize::from(port)).and_then(|door| door.udp.clone()) else {
             continue;
         };
         let to = port.table.lock().unwrap().by_id.get(&session).copied();

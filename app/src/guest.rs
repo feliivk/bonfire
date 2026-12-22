@@ -147,8 +147,8 @@ pub fn GuestPage(id: u64) -> Element {
                     button { class: "btn btn-s", onclick: move |_| fresh.set(false), "Entendido" }
                 }
             }
-            if online && view.sides.iter().any(|s| s.blocked) {
-                Notice { title: "No vas a oír el chat de voz", text: "Otro programa de este PC usa el puerto que necesita. Ciérralo y vuelve a abrir bonfire." }
+            if online && view.sides.iter().any(|s| s.blocked && !s.web) {
+                Notice { title: "No vas a oír el chat de voz", text: "Otro servidor o programa de este PC usa el puerto que necesita. En cuanto lo cierres, vuelve solo." }
             }
             if let Some(pack) = pack {
                 Notice { title: "Antes de entrar, instala el modpack", text: "{words::pack(&pack.title, &pack.version)}, para Minecraft {view.version}.",

@@ -199,6 +199,49 @@ async fn los_puertos_cambian_sin_pedir_otro_codigo() {
     assert!(clock.elapsed() < Duration::from_secs(5), "tardó {:?}", clock.elapsed());
 }
 
+/// Un servidor de este PC necesita un puerto que estaba puesto para el de un
+/// amigo.
+#[tokio::test]
+async fn un_puerto_se_suelta_y_se_recupera_sin_salir() {
+    let (tcp, page) = (tcp_server().await, tcp_server().await);
+    // En un solo PC, el número de la voz ya lo tendría el servidor de eco.
+    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let voice = Port { proto: Proto::Udp, number: free };
+    let host = Host::start("Prueba", vec![tcp, voice, page], Store::in_memory(), Network::Local).await.unwrap();
+    let mut ana = enter(&host, "Ana").await;
+    let before = ana.ports.clone();
+    assert_eq!(before[1].local, free);
+    let (mut playing, _) = connect(before[0].local).await;
+
+    assert!(!ana.release(before[0].local), "el del juego no se suelta");
+    assert!(ana.release(free) && ana.release(before[2].local));
+    let mine = timeout(LIMIT, async {
+        loop {
+            match UdpSocket::bind(("127.0.0.1", free)).await {
+                Ok(socket) => break socket,
+                Err(_) => sleep(Duration::from_millis(10)).await,
+            }
+        }
+    });
+    let mine = mine.await.unwrap();
+
+    // La página se abre en otro sitio; la voz espera a que quede libre el suyo.
+    assert!(ana.reclaim(&[before[2].local]).await);
+    assert_eq!(ana.ports[1].local, 0);
+    assert_ne!(ana.ports[2].local, before[2].local);
+    connect(ana.ports[2].local).await;
+    drop(mine);
+    assert!(!ana.reclaim(&[free]).await, "todavía es de otro");
+    assert!(ana.reclaim(&[]).await);
+    assert_eq!(ana.ports[1], before[1]);
+
+    // Mientras tanto, la partida siguió.
+    let mut heard = [0; 4];
+    playing.write_all(b"sigo").await.unwrap();
+    timeout(LIMIT, playing.read_exact(&mut heard)).await.unwrap().unwrap();
+    assert_eq!((&heard, &*ana.status.borrow()), (b"sigo", &Status::Online));
+}
+
 /// Usa internet y los servidores públicos de iroh: `cargo test -- --ignored`
 async fn over_internet(network: Network) {
     let dir = std::env::temp_dir().join(format!("tunel-prueba-{}-{network:?}", std::process::id()));

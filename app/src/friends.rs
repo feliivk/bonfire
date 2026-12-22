@@ -273,7 +273,7 @@ pub fn Sides(sides: Vec<SideView>, working: &'static str) -> Element {
                     if let Some(page) = side.page {
                         a { class: "link", href: "{page}", "Abrir" }
                     } else if side.blocked {
-                        "No se oye"
+                        "Ocupado en este PC"
                     } else {
                         "{working}"
                     }

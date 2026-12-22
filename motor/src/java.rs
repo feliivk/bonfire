@@ -29,7 +29,6 @@ pub fn version_of(program: &Path) -> Option<u32> {
     major(program.parent()?.parent()?)
 }
 
-/// La versión que declara una instalación en su archivo `release`.
 /// Java hace una conexión consigo mismo con un archivo de paso. En algunas
 /// carpetas Windows deja crearlo pero no conectarse a él, y entonces ningún
 /// servidor arranca. Aquí se hace lo mismo antes, para saberlo.
@@ -56,6 +55,7 @@ pub(crate) fn can_meet_in(_: &Path) -> bool {
     true
 }
 
+/// La versión que declara una instalación en su archivo `release`.
 fn major(home: &Path) -> Option<u32> {
     let text = std::fs::read_to_string(home.join("release")).ok()?;
     let version = text.lines().find_map(|l| l.strip_prefix("JAVA_VERSION=\""))?.trim_end_matches('"');

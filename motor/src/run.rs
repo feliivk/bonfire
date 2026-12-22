@@ -97,6 +97,7 @@ impl Engine {
         if port != record.port {
             server.edit(|r| r.port = port)?;
         }
+        self.clear_sides(server, &record).await?;
         if !record.friends.is_empty() {
             self.host_or_warn(server).await;
         }
@@ -126,13 +127,39 @@ impl Engine {
         Ok(())
     }
 
+    /// Los puertos que abren sus mods van siempre con el mismo número: se le quitan
+    /// a quien se pueda y, si los tiene otro servidor encendido, se dice cuál. El
+    /// de voz cierra el servidor entero cuando no puede abrir el suyo.
+    async fn clear_sides(&self, server: &Arc<Server>, record: &Record) -> Result<()> {
+        let (_, sides) = self.shared_ports(server, record)?;
+        for (side, number) in sides.iter().filter(|(side, _)| !side.page) {
+            let rival = self.servers().into_iter().filter(|s| s.id != server.id).find_map(|s| {
+                let state = s.state();
+                let same = state.phase.alive() && state.sides.iter().any(|(_, n)| n == number);
+                same.then(|| state.record.name.clone())
+            });
+            if let Some(rival) = rival {
+                let what = side.name.to_lowercase();
+                bail!(
+                    "«{rival}» está encendido y usa el mismo puerto para su {what}, el {number}. Apágalo primero, o cambia ese número en la configuración del mod."
+                );
+            }
+        }
+        let numbers: Vec<u16> = sides.iter().map(|(_, number)| *number).collect();
+        server.state().sides = sides;
+        self.make_room(&numbers).await;
+        Ok(())
+    }
+
     async fn watch(self, server: Arc<Server>, mut child: Child, stdin: ChildStdin, inbox: mpsc::UnboundedReceiver<String>) {
         let writer = tokio::spawn(write(stdin, inbox));
         let out = child.stdout.take().map(|pipe| tokio::spawn(self.clone().listen(server.clone(), pipe)));
         let err = child.stderr.take().map(|pipe| tokio::spawn(self.clone().listen(server.clone(), pipe)));
+        let mut forced = false;
         let status = tokio::select! {
             status = child.wait() => status,
             _ = server.kill.notified() => {
+                forced = true;
                 let _ = child.start_kill();
                 child.wait().await
             }
@@ -142,7 +169,7 @@ impl Engine {
             let _ = timeout(Duration::from_secs(5), reader).await;
         }
         writer.abort();
-        self.finished(&server, status.ok());
+        self.finished(&server, status.ok(), forced);
     }
 
     async fn listen(self, server: Arc<Server>, pipe: impl AsyncRead + Unpin) {
@@ -308,10 +335,12 @@ impl Engine {
         Ok(())
     }
 
-    fn finished(&self, server: &Arc<Server>, status: Option<ExitStatus>) {
+    /// `forced`: hubo que cerrarlo desde aquí, así que su código de salida no dice
+    /// nada.
+    fn finished(&self, server: &Arc<Server>, status: Option<ExitStatus>, forced: bool) {
         let (crash, again) = {
             let mut state = server.state();
-            let clean = state.fall.saved || status.is_some_and(|s| s.success());
+            let clean = status.is_some_and(|s| s.success()) || state.fall.saved && (forced || !state.fall.closes);
             let was_on = state.phase == Phase::On;
             let fall = std::mem::take(&mut state.fall);
             // Encendido y con salida limpia: alguien escribió «stop» en el juego.

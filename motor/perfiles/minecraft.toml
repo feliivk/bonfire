@@ -897,6 +897,12 @@ summary = "Las reglas normales de Minecraft, sin tocar nada."
 # ── Fallos conocidos ──────────────────────────────────────────
 
 [[problems]]
+pattern = 'Failed to run voice chat at UDP port'
+title = "El chat de voz no pudo abrir su puerto"
+help = "Lo usa otro servidor o programa de este PC. Ciérralo y vuelve a encender este, o cambia el número en la configuración del mod."
+closes = true
+
+[[problems]]
 pattern = 'FAILED TO BIND TO PORT|Address already in use'
 title = "Otro programa usa el puerto"
 help = "Cierra el otro servidor de Minecraft que tengas abierto y vuelve a encender este."

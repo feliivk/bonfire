@@ -13,7 +13,7 @@ use std::process::exit;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::time::sleep;
 
 /// Como Java, sigue aunque ya nadie lea su consola.
@@ -61,6 +61,22 @@ fn read(file: &str) -> String {
 fn property(name: &str) -> String {
     let text = read("server.properties");
     text.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).unwrap_or_default().to_string()
+}
+
+/// Con `voz.txt`, abre un chat de voz como el de verdad: si no puede, cierra el
+/// servidor entero, y lo hace guardando todo.
+async fn voice() -> Option<UdpSocket> {
+    let port = read("voz.txt").trim().parse::<u16>().ok()?;
+    if let Ok(socket) = UdpSocket::bind(("127.0.0.1", port)).await {
+        return Some(socket);
+    }
+    let tail = "make sure no other application is running at that port";
+    say("ERROR", &format!("[voicechat] Failed to run voice chat at UDP port {port}, {tail}"));
+    say("ERROR", "[voicechat] Voice chat server error");
+    print("java.net.BindException: Address already in use: bind");
+    info("Stopping server");
+    info("ThreadedAnvilChunkStorage: All dimensions are saved");
+    exit(1)
 }
 
 /// Los nombres de la lista blanca.
@@ -128,6 +144,7 @@ async fn main() {
     let wait = std::env::var("FALSO_ESPERA").ok().and_then(|t| t.parse().ok()).unwrap_or(200);
     sleep(Duration::from_millis(wait)).await;
     info("Done (0.214s)! For help, type \"help\"");
+    let _voice = voice().await;
 
     let lock = Arc::new(lock);
     tokio::spawn(async move {

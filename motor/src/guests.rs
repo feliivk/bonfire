@@ -4,7 +4,7 @@ use crate::art::Flame;
 use crate::engine::{Engine, address};
 use crate::files;
 use crate::providers::Provider;
-use crate::server::{Phase, Side, State};
+use crate::server::{Phase, Server, Side, State};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -43,9 +43,11 @@ pub struct News {
 #[derive(Clone, PartialEq, Debug)]
 pub struct SideView {
     pub name: String,
-    /// La dirección para el navegador, si es una página.
+    /// Se mira en el navegador; lo demás lo busca el propio juego.
+    pub web: bool,
+    /// La dirección para el navegador, mientras esté abierta.
     pub page: Option<String>,
-    /// El juego lo busca con un número fijo, y otro programa lo ocupa aquí.
+    /// Otro servidor o programa de este PC ocupa el puerto que necesita.
     pub blocked: bool,
 }
 
@@ -54,8 +56,10 @@ impl SideView {
     pub(crate) fn new(side: &Side, wanted: u16, here: u16) -> SideView {
         SideView {
             name: side.name.clone(),
-            page: side.page.then(|| format!("http://{}", address(here))),
-            blocked: !side.page && here != wanted,
+            web: side.page,
+            page: (side.page && here != 0).then(|| format!("http://{}", address(here))),
+            // El juego lo busca con un número fijo; el navegador va a cualquiera.
+            blocked: here == 0 || !side.page && here != wanted,
         }
     }
 }
@@ -317,8 +321,7 @@ impl Engine {
             let Ok(code) = record.code.parse::<InviteCode>() else {
                 return show(GuestPhase::Ended("El código guardado está dañado. Pídele otro a tu amigo.".into()));
             };
-            // Un servidor propio apagado no debe perder su puerto por esto.
-            let own: Vec<u16> = self.servers().iter().map(|s| s.record().port).collect();
+            let own = self.own_ports();
             match join(&code, record.key, self.0.network, guest.addr.clone(), &record.ports, &own).await {
                 Ok(joined) => {
                     wait = Duration::from_secs(5);
@@ -356,10 +359,16 @@ impl Engine {
     async fn stay(&self, guest: &Guest, joined: Joined) -> Option<String> {
         let (mut status, mut news) = (joined.status.clone(), joined.news.clone());
         *guest.joined.lock().await = Some(joined);
+        // Un servidor propio pudo encenderse mientras se conectaba.
+        self.make_room(&self.own_ports()).await;
         loop {
             let told = news.borrow_and_update().as_deref().and_then(|t| serde_json::from_str::<News>(t).ok());
             let told = told.map(News::tidy);
-            let link = guest.joined.lock().await.as_ref().and_then(|j| j.link());
+            let (mut link, mut ports) = (None, None);
+            if let Some(joined) = guest.joined.lock().await.as_mut() {
+                link = joined.link();
+                ports = joined.reclaim(&self.own_ports()).await.then(|| joined.ports.clone());
+            }
             let now = status.borrow_and_update().clone();
             let mut save = false;
             {
@@ -371,6 +380,9 @@ impl Engine {
                     Status::Ended(reason) => return Some(reason),
                 }
                 state.link = link;
+                if let Some(ports) = ports {
+                    state.record.ports = ports;
+                }
                 if let Some(news) = &told {
                     let flame = Flame::from_id(&news.flame).unwrap_or_default();
                     let record = &mut state.record;
@@ -390,6 +402,31 @@ impl Engine {
                 changed = news.changed() => if changed.is_err() { return None },
                 // Para que los milisegundos que se ven sean los de ahora.
                 _ = sleep(Duration::from_secs(3)) => {}
+            }
+        }
+    }
+
+    /// Los que son de los servidores propios: el del juego siempre, para que uno
+    /// apagado no lo pierda, y los de sus mods mientras esté encendido.
+    fn own_ports(&self) -> Vec<u16> {
+        let of = |server: &Arc<Server>| {
+            let state = server.state();
+            let sides = state.sides.iter().filter(|_| state.phase.alive()).map(|(_, number)| *number);
+            sides.chain([state.record.port]).collect::<Vec<_>>()
+        };
+        self.servers().iter().flat_map(of).collect()
+    }
+
+    /// Un servidor propio va a abrir estos puertos: si alguno está puesto para el
+    /// de un amigo, se suelta sin salir de la partida.
+    pub(crate) async fn make_room(&self, wanted: &[u16]) {
+        let guests = self.0.guests.lock().unwrap().clone();
+        for guest in guests {
+            let Some(joined) = &mut *guest.joined.lock().await else { continue };
+            for number in wanted {
+                if joined.release(*number) {
+                    guest.state.lock().unwrap().record.ports = joined.ports.clone();
+                }
             }
         }
     }

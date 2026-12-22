@@ -22,6 +22,8 @@ pub struct Fall {
     pub broken: bool,
     /// Se cerró bien, aunque luego haya que cerrar el programa a la fuerza.
     pub saved: bool,
+    /// Se vio algo que cierra el servidor, aunque se despida como si nada.
+    pub closes: bool,
     closing: bool,
     /// Un fallo de los que el perfil sabe explicar.
     known: Option<Trouble>,
@@ -48,11 +50,13 @@ impl Fall {
         // Lo que escriben los jugadores empieza así y no es un fallo.
         let chat = ["<", "[Not Secure]", "* "].iter().any(|start| heard.text.starts_with(start));
         if !chat
-            && (self.known.is_none() || self.broken && !self.sure)
+            && !self.sure
             && let Some(p) = game.problems.iter().find(|p| p.pattern.0.is_match(&heard.text))
+            && (self.known.is_none() || self.broken || p.closes)
         {
             self.known = Some(Trouble { title: p.title.clone(), help: p.help.clone() });
-            self.sure = self.broken;
+            self.sure = self.broken || p.closes;
+            self.closes |= p.closes;
         }
         sign
     }
@@ -130,6 +134,25 @@ Caused by: java.io.IOException: Unable to establish loopback connection
         // La primera es de una copia de seguridad, con el servidor en marcha.
         assert_eq!(signs("forge"), [None, Some(Sign::Closing), None, Some(Sign::Saved)]);
         assert_eq!(signs("paper"), [None, Some(Sign::Closing), None, None]);
+    }
+
+    #[test]
+    fn el_chat_de_voz_sin_puerto_cierra_el_servidor() {
+        // Así fue de verdad: lo guarda todo y se despide como si nada.
+        let line = |who, text| format!("[22Dec2026 04:24:33.221] [{who}] [voicechat/]: {text}");
+        let (broken, trouble) = after(&[
+            line("Server thread/ERROR", "java.lang.UnsupportedClassVersionError: algo que no importaba"),
+            line(
+                "VoiceChatServerThread/ERROR",
+                "[voicechat] Failed to run voice chat at UDP port 24454, make sure no other application is running at that port",
+            ),
+            line("VoiceChatServerThread/ERROR", "[voicechat] Voice chat server error"),
+            "java.net.BindException: Address already in use: bind".into(),
+            line("Server thread/INFO", "Stopping server"),
+        ]
+        .join("\n"));
+        assert!(!broken);
+        assert_eq!(trouble.title, "El chat de voz no pudo abrir su puerto");
     }
 
     #[test]

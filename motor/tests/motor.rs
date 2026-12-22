@@ -249,6 +249,64 @@ async fn el_chat_de_voz_y_el_mapa_tambien_llegan() {
     (engine.shutdown().await, friend.shutdown().await);
 }
 
+/// Minecraft busca la voz siempre en el mismo número, y el mod cierra el servidor
+/// entero si no puede abrirlo.
+#[tokio::test(flavor = "multi_thread")]
+async fn el_puerto_de_la_voz_es_para_el_servidor_propio() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("voz-mia"), Folder::new("voz-suya"));
+    let (voice, map) = (port(), port());
+    let talks = |engine: &Engine, id: &str, opens: Option<u16>| {
+        let files = engine.server_folder(id).unwrap();
+        for (file, body) in [
+            ("plugins/voicechat/voicechat-server.properties", format!("port={}\n", opens.unwrap_or(voice))),
+            ("plugins/BlueMap/webserver.conf", format!("port: {map}\n")),
+        ] {
+            std::fs::create_dir_all(files.join(file).parent().unwrap()).unwrap();
+            std::fs::write(files.join(file), body).unwrap();
+        }
+        if let Some(port) = opens {
+            std::fs::write(files.join("voz.txt"), port.to_string()).unwrap();
+        }
+    };
+    // El de mi amigo está en otro PC: aquí no abre nada.
+    let friend = open(&away.0, &origin).await.unwrap();
+    let theirs = installed(&friend, basic("Suyo")).await;
+    talks(&friend, &theirs, None);
+    let code = friend.invite(&theirs, "Yo").await.unwrap();
+    friend.start(&theirs).await.unwrap();
+
+    let me = open(&home.0, &origin).await.unwrap();
+    me.join_at(&code, friend.host_addr(&theirs)).unwrap();
+    let heard = |s: &Snapshot| s.guests[0].sides.first().is_some_and(|voice| !voice.blocked);
+    let before = until(&me, "la voz de mi amigo", heard).await.guests.remove(0);
+
+    let (mine, other) = (installed(&me, basic("Mío")).await, installed(&me, basic("Otro")).await);
+    (talks(&me, &mine, Some(voice)), talks(&me, &other, Some(voice)));
+    me.start(&mine).await.unwrap();
+    until(&me, "el mío encendido", |_| view(&me, &mine).phase == Phase::On).await;
+    // La página de mi amigo se abre en otro sitio; su voz no puede.
+    let moved = |s: &Snapshot| s.guests[0].sides[1].page.is_some();
+    let now = until(&me, "la página en otro sitio", moved).await.guests.remove(0);
+    assert_eq!((now.phase, now.address), (GuestPhase::Online, before.address), "sigo en la partida");
+    assert!(now.sides[0].blocked && !now.sides[1].blocked);
+    assert_ne!(now.sides[1].page, before.sides[1].page);
+
+    let why = me.start(&other).await.unwrap_err().to_string();
+    assert!(why.contains("«Mío»") && why.contains(&voice.to_string()), "{why}");
+    me.stop(&mine).await.unwrap();
+    until(&me, "que vuelva la voz de mi amigo", heard).await;
+
+    // Si lo tiene un programa cualquiera, el servidor se cierra y se sabe por qué.
+    let taken = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    talks(&me, &other, Some(taken.local_addr().unwrap().port()));
+    me.edit(&other, |r| r.restart = false).unwrap();
+    me.start(&other).await.unwrap();
+    until(&me, "el cierre", |_| matches!(view(&me, &other).phase, Phase::Crashed(_))).await;
+    let Phase::Crashed(trouble) = view(&me, &other).phase else { unreachable!() };
+    assert_eq!(trouble.title, "El chat de voz no pudo abrir su puerto");
+    (friend.shutdown().await, me.shutdown().await);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn si_se_cae_dice_por_que_y_vuelve_solo() {
     let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("caidas"));

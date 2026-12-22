@@ -314,6 +314,10 @@ pub struct Problem {
     pub pattern: Pattern,
     pub title: String,
     pub help: String,
+    /// Después de esto el servidor se cierra aunque ya estuviera encendido, y lo
+    /// hace guardando todo, como si alguien lo hubiera apagado.
+    #[serde(default)]
+    pub closes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -13,7 +13,7 @@ use bytes::Bytes;
 use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -21,8 +21,8 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpSocket, UdpSocket};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
-use tokio::task::JoinHandle;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::{AbortHandle, JoinHandle};
 use tokio::time::timeout;
 
 const UDP_IDLE: Duration = Duration::from_secs(120);
@@ -145,11 +145,40 @@ pub struct Friend {
     pub link: Option<Link>,
 }
 
+/// Quienes todavía no enseñaron su invitación, del que más lleva al que menos.
+#[derive(Default)]
+struct Door {
+    last: u64,
+    waiting: VecDeque<(u64, AbortHandle)>,
+}
+
+impl Door {
+    /// El número de quien llega. Si no cabe, se va quien más lleva esperando: con la
+    /// invitación en la mano se tarda un momento.
+    fn room(&mut self) -> u64 {
+        if self.waiting.len() >= AT_THE_DOOR
+            && let Some((_, oldest)) = self.waiting.pop_front()
+        {
+            oldest.abort();
+        }
+        self.last += 1;
+        self.last
+    }
+
+    /// Da `false` si ya se le había echado.
+    fn leave(&mut self, visitor: u64) -> bool {
+        let before = self.waiting.len();
+        self.waiting.retain(|(one, _)| *one != visitor);
+        self.waiting.len() < before
+    }
+}
+
 struct Inner {
     endpoint: Endpoint,
     game: String,
     ports: Mutex<Vec<Port>>,
     store: Mutex<Store>,
+    door: Mutex<Door>,
     live: Mutex<HashMap<String, Connection>>,
     /// Lo último que se le cuenta a cada amigo, por nombre.
     news: watch::Sender<HashMap<String, String>>,
@@ -174,6 +203,7 @@ impl Host {
             game: game.to_string(),
             ports: Mutex::new(ports),
             store: Mutex::new(store),
+            door: Mutex::default(),
             live: Mutex::default(),
             news: watch::Sender::default(),
             requests,
@@ -182,17 +212,17 @@ impl Host {
         let accept = tokio::spawn({
             let inner = inner.clone();
             async move {
-                let door = Arc::new(Semaphore::new(AT_THE_DOOR));
                 while let Some(incoming) = inner.endpoint.accept().await {
-                    let Ok(seat) = door.clone().try_acquire_owned() else {
-                        incoming.refuse();
-                        continue;
-                    };
+                    // Cerrada hasta apuntarlo: si no, podría irse antes.
+                    let mut door = inner.door.lock().unwrap();
+                    let visitor = door.room();
                     let inner = inner.clone();
-                    tokio::spawn(async move {
+                    let visit = tokio::spawn(async move {
                         // Un fallo aquí es de un solo visitante; el resto sigue.
-                        let _ = inner.serve(incoming, seat).await;
+                        let _ = inner.serve(incoming, visitor).await;
+                        inner.door.lock().unwrap().leave(visitor);
                     });
+                    door.waiting.push_back((visitor, visit.abort_handle()));
                 }
             }
         });
@@ -299,7 +329,7 @@ impl Host {
 }
 
 impl Inner {
-    async fn serve(self: Arc<Self>, incoming: Incoming, seat: OwnedSemaphorePermit) -> Result<()> {
+    async fn serve(&self, incoming: Incoming, visitor: u64) -> Result<()> {
         let greet = async {
             let conn = incoming.await?;
             let (send, mut recv) = conn.accept_bi().await?;
@@ -314,6 +344,9 @@ impl Inner {
             let mut store = self.store.lock().unwrap();
             let checked = store.authenticate(&token, conn.remote_id());
             if let Ok(invite) = &checked {
+                if !self.door.lock().unwrap().leave(visitor) {
+                    return Ok(());
+                }
                 let old = self.live.lock().unwrap().insert(invite.name.clone(), conn.clone());
                 if let Some(old) = old {
                     old.close(CLOSE_REPLACED.into(), b"");
@@ -322,10 +355,7 @@ impl Inner {
             checked
         };
         let invite = match invite {
-            Ok(invite) => {
-                drop(seat);
-                invite
-            }
+            Ok(invite) => invite,
             Err(reason) => {
                 write_msg(&mut send, &Reply::Denied { reason }).await?;
                 let _ = send.finish();
@@ -594,6 +624,55 @@ mod tests {
         // Es de las que se reservan para los ejemplos: ningún PC la tiene.
         assert!(tcp_from(Ipv4Addr::new(192, 0, 2, 7)).is_err());
         assert!(tcp_from(source_ip(7)).is_ok());
+    }
+
+    #[tokio::test]
+    async fn quien_se_queda_en_la_puerta_no_tapa_a_los_demas() {
+        let ports = vec![Port { proto: Proto::Tcp, number: 9 }];
+        let host = Host::start("Prueba", ports, Store::in_memory(), Network::Local).await.unwrap();
+        let crowd = net::bind(SecretKey::generate(), Network::Local).await.unwrap();
+        // Llegan, y no dicen nada.
+        let mut waiting = vec![];
+        for _ in 0..AT_THE_DOOR {
+            waiting.push(crowd.connect(host.addr(), crate::wire::ALPN).await.unwrap());
+        }
+        let code = host.invite("Ana").unwrap();
+        let ana = crate::join(&code, SecretKey::generate(), Network::Local, Some(host.addr()), &[], &[]).await.unwrap();
+        // Una vez dentro, ya no es de quienes esperan.
+        for _ in 0..AT_THE_DOOR + 5 {
+            waiting.push(crowd.connect(host.addr(), crate::wire::ALPN).await.unwrap());
+        }
+        assert!(host.friends()[0].online);
+        assert_eq!(*ana.status.borrow(), crate::Status::Online);
+        let door = host.inner.door.lock().unwrap().waiting.len();
+        assert!((1..=AT_THE_DOOR).contains(&door), "{door}");
+        ana.leave().await;
+        host.shutdown().await;
+    }
+
+    /// Vacía el sitio en el disco de quien guarda ahí, o lo estorba.
+    fn block(file: &Path, blocked: bool) {
+        let _ = std::fs::remove_file(file);
+        let _ = std::fs::remove_dir_all(file);
+        if blocked {
+            std::fs::create_dir_all(file.join("estorbo")).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn si_no_se_pudo_guardar_se_prueba_mas_tarde() {
+        let dir = std::env::temp_dir().join(format!("tunel-tarde-{}", std::process::id()));
+        let (ports, store) = (vec![Port { proto: Proto::Tcp, number: 9 }], Store::open(&dir.join("amigos.json")).unwrap());
+        let host = Host::start("Prueba", ports, store, Network::Local).await.unwrap();
+        let (code, key) = (host.invite("Ana").unwrap(), SecretKey::generate());
+        let enter = async || crate::join(&code, key.clone(), Network::Local, Some(host.addr()), &[], &[]).await;
+        block(&dir.join("amigos.json"), true);
+        let later = enter().await.err().map(|e| (matches!(e, crate::JoinError::Later(_)), e.to_string()));
+        assert_eq!(later, Some((true, REFUSALS[2].into())));
+        block(&dir.join("amigos.json"), false);
+        enter().await.unwrap().leave().await;
+        host.shutdown().await;
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

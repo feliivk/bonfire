@@ -40,6 +40,8 @@ const QUIET: Duration = Duration::from_secs(10);
 pub enum JoinError {
     /// El anfitrión contestó que no.
     Denied(String),
+    /// Ahora no puede, pero más tarde quizá sí.
+    Later(String),
     /// No se llegó al otro PC.
     Unreachable,
     Other(anyhow::Error),
@@ -48,7 +50,7 @@ pub enum JoinError {
 impl fmt::Display for JoinError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            JoinError::Denied(reason) => f.write_str(reason),
+            JoinError::Denied(reason) | JoinError::Later(reason) => f.write_str(reason),
             JoinError::Unreachable => f.write_str(
                 "No se pudo llegar al PC de tu amigo. Comprueba que tiene la app abierta y que los dos tienen internet.",
             ),
@@ -284,7 +286,8 @@ async fn dial(endpoint: &Endpoint, target: &EndpointAddr, token: &Token) -> Resu
         Ok(Ok(Reply::Welcome { game, ports })) => Ok((conn, tidy(&game, 60), ports)),
         Ok(Ok(Reply::Denied { reason })) => {
             conn.close(0u32.into(), b"");
-            Err(JoinError::Denied(answered(&reason, &REFUSALS)))
+            let reason = answered(&reason, &REFUSALS);
+            Err(if reason == REFUSALS[2] { JoinError::Later(reason) } else { JoinError::Denied(reason) })
         }
         Ok(Err(e)) => Err(JoinError::Other(e)),
         Err(_) => Err(JoinError::Unreachable),

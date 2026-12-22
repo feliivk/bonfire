@@ -1,5 +1,6 @@
 //! Los amigos: a quién se invitó, qué puede hacer y cómo le va la conexión.
 
+use crate::server::leads;
 use crate::ui::{Confirm, CopyButton, Icon, Link, Notice, Person, Retry, Switch, Wait, again, attempt, check, go, icon, reveal};
 use crate::{engine, pics, words};
 use chrono::Local;
@@ -179,7 +180,7 @@ fn More(server: ServerView, friend: FriendView) -> Element {
                 p { class: "small muted", "Mándale el mensaje por donde quieras. Si no tiene bonfire, pásale también el programa." }
                 code { class: "code", "{code}" }
                 div { class: "row",
-                    CopyButton { class: "btn-main", label: "Copiar mensaje", text: { let text = message(&server, &code); move |()| text.clone() } }
+                    CopyButton { class: if leads(&server.phase) { "" } else { "btn-main" }, label: "Copiar mensaje", text: { let text = message(&server, &code); move |()| text.clone() } }
                     CopyButton { label: "Copiar solo el código", text: { let code = code.clone(); move |()| code.clone() } }
                     button {
                         r#type: "button",

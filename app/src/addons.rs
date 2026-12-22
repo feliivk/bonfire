@@ -4,6 +4,7 @@
 use crate::import::EVERY;
 use crate::kit::KitButton;
 use crate::renew::{Follow, Next, Undo, Versions};
+use crate::server::leads;
 use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, SortBy, use_finding};
 use crate::ui::{Dialog, Icon, Notice, Pic, Retry, Segments, Wait, again, attempt, browse, check, go, icon, say, turn};
 use crate::{engine, pick, pics, words};
@@ -165,7 +166,12 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
             div { class: "stack narrow",
                 p { class: "muted", "Todavía no hay ninguno. Lo que añadas aparece aquí con su versión y su página." }
                 div { class: "row",
-                    button { class: "btn btn-main", onclick: move |_| onadd.call(String::new()), Icon { svg: icon::PLUS } "Añadir {rules.title.to_lowercase()}" }
+                    button {
+                        class: if leads(&view.phase) { "btn" } else { "btn btn-main" },
+                        onclick: move |_| onadd.call(String::new()),
+                        Icon { svg: icon::PLUS }
+                        "Añadir {rules.title.to_lowercase()}"
+                    }
                 }
             }
         };

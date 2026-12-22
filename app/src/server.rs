@@ -29,6 +29,11 @@ pub enum Tab {
     Console,
 }
 
+/// Si lo siguiente es lo de arriba. El botón naranja es uno solo por pantalla.
+pub fn leads(phase: &Phase) -> bool {
+    matches!(phase, Phase::NotInstalled(_) | Phase::Off | Phase::Crashed(_) | Phase::Orphan)
+}
+
 #[component]
 pub fn ServerPage(id: ReadSignal<String>) -> Element {
     let view = use_memo(move || SNAP.read().servers.iter().find(|s| s.id == id()).cloned());

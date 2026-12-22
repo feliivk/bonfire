@@ -204,6 +204,9 @@ fn General(view: ServerView) -> Element {
     let id = use_hook(|| view.id.clone());
     let total = use_hook(motor::total_memory);
     let record = &view.record;
+    // Solo algunos juegos enseñan una imagen junto al servidor.
+    let shown = engine().game(&record.game).ok().filter(|g| g.icon.is_some());
+    let shown = shown.map(|g| format!("El icono también es el que se ve en {}.", g.name)).unwrap_or_default();
     let (name_id, flame_id, memory_id, lan_id, restart_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let lan = match home_address(record.port).filter(|_| record.lan) {
         Some(address) => {
@@ -222,7 +225,7 @@ fn General(view: ServerView) -> Element {
             Setting { label: "Color del fuego",
                 Flames { value: record.flame, onchange: move |flame| _ = check(engine().edit(&flame_id, |r| r.flame = flame)) }
             }
-            Setting { label: "Icono y grupo", help: "El icono también es el que se ve en Minecraft.",
+            Setting { label: "Icono y grupo", help: shown,
                 button { class: "btn", onclick: move |_| ask(Ask::Style(id.clone())), Icon { svg: icon::EDIT } "Cambiar" }
             }
             Setting { label: "Memoria", help: "Lo que puede gastar como máximo. Deja sitio para tu propio juego.",

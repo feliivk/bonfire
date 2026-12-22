@@ -215,6 +215,7 @@ fn GuestTile(view: GuestView) -> Element {
     let id = view.id;
     let (tone, state) = words::guest(&view, true);
     let news = view.news.as_ref().filter(|_| view.phase == GuestPhase::Online);
+    let game = engine().game(&view.game).map_or("", |g| &g.name);
     let light = match news.map(|n| n.state) {
         Some(HostState::On) => Light::High,
         Some(HostState::Starting | HostState::Stopping) => Light::Low,
@@ -225,7 +226,7 @@ fn GuestTile(view: GuestView) -> Element {
             button { r#type: "button", class: "tile-open", onclick: move |_| open(Page::Guest(id)),
                 Den { flame: view.flame, light, campers: news.map(|n| n.players.clone()).unwrap_or_default() }
                 strong { title: "{view.name}", "{view.name}" }
-                span { class: "small muted", if view.version.is_empty() { "De un amigo" } else { "Minecraft {view.version}" } }
+                span { class: "small muted", if view.version.is_empty() { "De un amigo" } else { "{game} {view.version}" } }
             }
             div { class: "tile-foot",
                 p { class: "status small", "data-tone": tone.id(), i {} span { "{state}" } }
@@ -237,6 +238,8 @@ fn GuestTile(view: GuestView) -> Element {
 
 #[component]
 fn Welcome() -> Element {
+    let games: Vec<&str> = engine().games().iter().map(|g| g.name.as_str()).collect();
+    let games = words::names(&games, 6);
     rsx! {
         Camp { flame: Flame::Brasa, light: Light::Out }
         div { class: "page",
@@ -244,17 +247,18 @@ fn Welcome() -> Element {
                 div { class: "stack",
                     h1 { "Juega con tus amigos sin tocar el router." }
                     p { class: "lead",
-                        "El servidor de Minecraft vive en este PC. Tus amigos entran con un código: sin abrir puertos, sin cuentas y sin pagar."
+                        "Montas el servidor en este PC y le pasas un código a cada amigo. Sin abrir puertos, sin cuentas y sin pagar."
                     }
                     div { class: "row",
                         button { class: "btn btn-main", onclick: move |_| open(Page::Create), "Crear servidor" }
                         button { class: "btn", onclick: move |_| open(Page::Join), "Entrar con un código" }
                     }
+                    p { class: "small muted", "Por ahora, para {games}." }
                 }
                 ol { class: "steps",
-                    li { "Crea el servidor, elige un modpack o trae uno que ya tengas." }
+                    li { "Crea el servidor o trae uno que ya tengas." }
                     li { "Invita a cada amigo con su propio código." }
-                    li { "Tu amigo abre bonfire en su PC, lo pega y entra a Minecraft como siempre." }
+                    li { "Tu amigo abre bonfire en su PC, lo pega y entra al juego como siempre." }
                 }
             }
         }

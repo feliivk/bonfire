@@ -9,7 +9,7 @@ use crate::worlds::{self, World};
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 /// Cómo acaban los archivos que un navegador todavía está bajando.
@@ -56,7 +56,7 @@ fn ending(path: &Path) -> String {
 }
 
 /// Lo que sirve de una carpeta, de lo más nuevo a lo más viejo.
-fn gather(dir: &Path, ends: &[&str], age: Duration, seen: &mut Seen, read: &dyn Fn(&Path) -> Option<Arrived>) -> Arrivals {
+fn gather(dir: &Path, ends: &[&str], age: Duration, seen: &Mutex<Seen>, read: &dyn Fn(&Path) -> Option<Arrived>) -> Arrivals {
     let mut out = Arrivals::default();
     let mut files = vec![];
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -72,9 +72,11 @@ fn gather(dir: &Path, ends: &[&str], age: Duration, seen: &mut Seen, read: &dyn 
     }
     files.sort_by(|a, b| b.cmp(a));
     for (changed, size, path) in files.into_iter().take(LOOK) {
-        let known = seen.get(&path).filter(|(s, c, _)| (*s, *c) == (size, changed)).map(|(_, _, what)| what.clone());
+        let same = |(s, c, _): &&(u64, SystemTime, _)| (*s, *c) == (size, changed);
+        let known = seen.lock().unwrap().get(&path).filter(same).map(|(_, _, what)| what.clone());
+        // Leer uno grande tarda, y mientras hay quien quiere mirar los demás.
         let what = known.unwrap_or_else(|| read(&path));
-        seen.insert(path.clone(), (size, changed, what.clone()));
+        seen.lock().unwrap().insert(path.clone(), (size, changed, what.clone()));
         out.list.extend(what.map(|what| Arrival { path, what }));
     }
     out
@@ -89,7 +91,11 @@ impl Engine {
     ) -> Arrivals {
         let Some(dir) = self.0.places.downloads.clone() else { return Arrivals::default() };
         let engine = self.clone();
-        let look = move || gather(&dir, ends, age, &mut engine.0.arrived.lock().unwrap(), &read);
+        let look = move || {
+            // De uno en uno: dos a la vez abrirían los mismos.
+            let _one = engine.0.gathering.lock();
+            gather(&dir, ends, age, &engine.0.arrived, &read)
+        };
         tokio::task::spawn_blocking(look).await.unwrap_or_default()
     }
 
@@ -163,14 +169,14 @@ mod tests {
 
     #[test]
     fn mira_lo_descargado_una_sola_vez() {
-        let (dir, mut seen, reads) = (temp("descargas"), Seen::new(), Cell::new(0));
+        let (dir, seen, reads) = (temp("descargas"), Mutex::new(Seen::new()), Cell::new(0));
         let read = |path: &Path| {
             reads.set(reads.get() + 1);
             let name = path.file_stem()?.to_string_lossy().into_owned();
             (name != "fotos").then_some(Arrived::OnlyList(name))
         };
-        let mut look = |ends: &[&str], age| {
-            let found = gather(&dir, ends, age, &mut seen, &read);
+        let look = |ends: &[&str], age| {
+            let found = gather(&dir, ends, age, &seen, &read);
             let names = |a: &Arrival| a.path.file_name().unwrap().to_string_lossy().into_owned();
             (found.list.iter().map(names).collect::<Vec<_>>(), found.busy)
         };
@@ -195,7 +201,7 @@ mod tests {
         // La que nadie toca desde hace horas ya no va a terminar.
         at("pack.zip.crdownload", 5);
         assert!(!look(&["zip"], FRESH).1);
-        assert_eq!(gather(&dir.join("no existe"), &["zip"], FRESH, &mut seen, &read), Arrivals::default());
+        assert_eq!(gather(&dir.join("no existe"), &["zip"], FRESH, &seen, &read), Arrivals::default());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

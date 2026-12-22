@@ -198,14 +198,20 @@ pub fn event(what: &What) -> String {
         What::On => "Encendido".into(),
         What::OnBy(friend) => format!("Lo encendió {friend}"),
         What::Off => "Apagado".into(),
+        What::Forced => "No terminaba de apagarse y hubo que cerrarlo".into(),
         What::Crashed(why) => format!("Se cerró: {}", lower(why)),
         What::Joined { player, friend: Some(friend) } if friend != player => format!("Entró {player} ({friend})"),
         What::Joined { player, .. } => format!("Entró {player}"),
         What::Left { player } => format!("Salió {player}"),
         What::Refused { player, friend } => format!("La lista blanca no dejó entrar a {}", friend.as_ref().unwrap_or(player)),
         What::Backup => "Copia guardada".into(),
+        What::BackupWithout(files) if files.len() == 1 => "Copia guardada, sin un archivo que no se dejó leer".into(),
+        What::BackupWithout(files) => format!("Copia guardada, sin {} archivos que no se dejaron leer", files.len()),
         What::BackupFailed(_) => "No se pudo hacer la copia".into(),
         What::Restored => "Copia restaurada".into(),
+        What::Posed { player, friend } => {
+            format!("{} quiso entrar con el nombre de {player}", friend.as_deref().unwrap_or("Alguien"))
+        }
         What::Kicked(player) => format!("Echaste a {player}"),
         What::Banned(player) => format!("Vetaste a {player}"),
         What::Pardoned(player) => format!("{player} puede volver a entrar"),
@@ -237,6 +243,14 @@ pub fn day(at: NaiveDateTime, now: NaiveDateTime) -> String {
 /// Un día, contado desde hoy.
 pub fn date(at: NaiveDateTime) -> String {
     day(at, chrono::Local::now().naive_local())
+}
+
+/// Un día, para seguir una frase: «hoy», «ayer» o «el 12 dic».
+pub fn on_day(at: NaiveDateTime) -> String {
+    match date(at) {
+        near if near == "hoy" || near == "ayer" => near,
+        far => format!("el {far}"),
+    }
 }
 
 /// Lo mismo con la hora.
@@ -345,6 +359,7 @@ pub fn memory(mb: u32) -> String {
 
 pub fn downloads(n: u64) -> String {
     match n {
+        1 => "1 descarga".into(),
         0..1000 => format!("{n} descargas"),
         1000..1_000_000 => format!("{} mil descargas", n / 1000),
         _ => {

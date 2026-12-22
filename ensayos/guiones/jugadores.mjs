@@ -36,7 +36,15 @@ await run({}, async (p, ok) => {
     await seen(name, 'Jug');
     await p.until(`!${row(name)}.querySelector('.small').textContent.startsWith('Jugando')`, name + ' se fue');
   };
+  // Quien monta el servidor entra primero: así se sabe cuál es su cuenta.
+  await visit('Steve', 'hola');
   await visit('Marta', 'hola');
+  // Otra cuenta en este mismo PC puede ser suya o de alguien que vino de visita.
+  await p.click('Amigos');
+  await p.text('Desde este PC entró «Marta», y quien es operador es «Steve».');
+  await p.wait(200);
+  await p.shot('200b-otra-cuenta', { full: true });
+  await look('otra-cuenta', [320, 414]);
   await p.click('Copias');
   await p.click('Hacer una copia');
   await p.until(`document.querySelectorAll('.list .item').length === 1`, 'la copia');

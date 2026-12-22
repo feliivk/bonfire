@@ -1,10 +1,11 @@
 //! El modpack de un servidor: cuál es, cómo pasarlo a otra versión sin perder el
 //! mundo y cómo volver a la de antes.
 
+use crate::backups::{Anyway, or_why};
 use crate::import::EVERY;
 use crate::packs::{plays_on, upload_label};
 use crate::shop::Picked;
-use crate::ui::{Confirm, Dialog, Icon, Notice, Pic, Progress, Wait, attempt, browse, go, icon};
+use crate::ui::{Confirm, Dialog, Icon, Notice, Pic, Progress, Retry, Wait, again, attempt, browse, go, icon, say};
 use crate::{engine, pick, pics, words};
 use chrono::{Local, TimeDelta};
 use dioxus::prelude::*;
@@ -43,7 +44,7 @@ impl Next {
         Next {
             version: upload.name.clone(),
             game: plays_on(&upload).cloned().unwrap_or_default(),
-            place: upload.date.map(|d| format!("Publicada el {}", words::date(d))).unwrap_or_default(),
+            place: upload.date.map(|d| format!("Publicada {}", words::on_day(d))).unwrap_or_default(),
             picture: pack.icon.clone().unwrap_or_default(),
             pixels: false,
             from: PackFrom::Upload(upload),
@@ -117,46 +118,62 @@ pub fn Follow(view: ServerView, pack: PackInfo) -> Element {
     }
 }
 
+#[derive(Clone, PartialEq)]
+enum Step {
+    Ask,
+    /// No se pudo guardar lo de ahora, y por qué.
+    Anyway(String),
+}
+
 /// Volver a la versión de antes, mientras se guarde. También sirve si no se sabe
 /// de qué modpack son los mods.
 #[component]
 pub fn Undo(view: ServerView, before: Before) -> Element {
-    let mut asking = use_signal(|| false);
+    let mut asking = use_signal(|| None::<Step>);
     let undoing = use_signal(|| false);
-    let id = use_hook(|| view.id.clone());
+    let id = use_hook(|| Signal::new(view.id.clone()));
     let locked = view.phase.alive();
     // Con la hora a la vista se reconoce el cambio aunque haya habido varios.
     let when = words::when(before.at, Local::now().naive_local());
-    let until = match words::date(before.at + TimeDelta::days(UNDO_DAYS)).as_str() {
-        "hoy" => "hoy".to_string(),
-        day => format!("el {day}"),
-    };
+    let until = words::on_day(before.at + TimeDelta::days(UNDO_DAYS));
     let text = format!(
         "Vuelven los mods y el mundo como estaban antes del cambio ({when}). El mundo de ahora se guarda antes en una copia."
     );
+    let undo = use_callback(move |anyway: bool| {
+        let id = id();
+        let work = async move {
+            let done = or_why(engine().undo_pack(&id, anyway).await)?;
+            // Al terminar ya no hay nada que deshacer y esto se quita de la vista.
+            if let Ok(Some(folder)) = &done {
+                say(format!("Lo que había no se borró: está en «{}», en la carpeta del servidor.", words::file(folder)));
+            }
+            Ok(done)
+        };
+        go(undoing, work, move |done| asking.set(done.err().map(Step::Anyway)));
+    });
     rsx! {
         Notice { text: "Antes tenía {that(&before.version, \"otra versión\")}. Hasta {until} puedes volver, con el mundo de entonces.",
-            button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(true),
+            button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(Some(Step::Ask)),
                 Icon { svg: icon::UNDO }
                 "Volver"
             }
         }
-        if asking() {
-            Confirm {
-                title: "¿Volver a {that(&before.version, \"la de antes\")}?",
-                text,
-                action: "Volver",
-                doing: "Volviendo",
-                busy: undoing(),
-                onaccept: {
-                    let id = id.clone();
-                    move |()| {
-                        let id = id.clone();
-                        go(undoing, async move { engine().undo_pack(&id).await }, move |()| asking.set(false));
-                    }
-                },
-                onclose: move |()| asking.set(false),
-            }
+        match asking() {
+            None => rsx! {},
+            Some(Step::Ask) => rsx! {
+                Confirm {
+                    title: "¿Volver a {that(&before.version, \"la de antes\")}?",
+                    text,
+                    action: "Volver",
+                    doing: "Volviendo",
+                    busy: undoing(),
+                    onaccept: move |()| undo(false),
+                    onclose: move |()| asking.set(None),
+                }
+            },
+            Some(Step::Anyway(why)) => rsx! {
+                Anyway { why, busy: undoing(), onaccept: move |()| undo(true), onclose: move |()| asking.set(None) }
+            },
         }
     }
 }
@@ -329,6 +346,7 @@ fn Published(pack: PackInfo, onpick: EventHandler<Next>) -> Element {
         }
     });
     let list = uploads().flatten().unwrap_or_default();
+    let failed = matches!(uploads(), Some(None));
     let chosen = list.iter().find(|u| Some(&u.id) == picked().as_ref()).or(best(&list)).cloned();
     let id = chosen.as_ref().map(|u| u.id.clone());
     let same = id.as_ref() == Some(&now);
@@ -342,7 +360,15 @@ fn Published(pack: PackInfo, onpick: EventHandler<Next>) -> Element {
                     disabled: list.is_empty(),
                     onchange: move |e| picked.set(Some(e.value())),
                     if list.is_empty() {
-                        option { if uploads().is_none() { "Buscando versiones" } else { "No se pudo mirar cuáles hay" } }
+                        option {
+                            if failed {
+                                "No se pudieron consultar"
+                            } else if uploads().is_none() {
+                                "Buscando versiones"
+                            } else {
+                                "No hay ninguna"
+                            }
+                        }
                     }
                     for one in &list {
                         option { key: "{one.id}", value: "{one.id}", selected: Some(&one.id) == id.as_ref(),
@@ -358,6 +384,9 @@ fn Published(pack: PackInfo, onpick: EventHandler<Next>) -> Element {
             }
             if same {
                 p { class: "help", "Es la que ya tiene." }
+            }
+            if failed {
+                Retry { text: "Revisa tu conexión a internet.", onretry: move |()| again(uploads) }
             }
         }
     }

@@ -1,6 +1,7 @@
 //! El perfil de un juego: cómo se instala, se arranca y se ajusta. Es un
 //! archivo TOML, así que añadir un juego no exige tocar el programa.
 
+use crate::properties::told;
 use crate::version::Version;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use regex_lite::Regex;
@@ -39,6 +40,10 @@ pub struct Profile {
     /// Imagen de 64×64 que el juego muestra junto al servidor.
     pub icon: Option<String>,
     pub backup: BackupRules,
+    /// Los archivos con quién puede entrar y quién manda. Son de este servidor y
+    /// de ahora: ni van en las copias ni pasan a otro.
+    #[serde(default)]
+    pub people: Vec<String>,
     pub operator: Option<Operator>,
     pub players: Option<Players>,
     pub allowlist: Option<Allowlist>,
@@ -57,6 +62,9 @@ pub struct SidePort {
     /// Lo que va por ahí, para contárselo a la gente.
     pub name: String,
     pub proto: Proto,
+    /// Los mods o plugins que lo abren. Su archivo se queda al quitarlos, y en ese
+    /// número puede haber después otra cosa.
+    pub mods: Vec<String>,
     /// Los archivos donde el mod puede guardar el número.
     pub files: Vec<String>,
     /// La línea que lo dice, con el grupo `port`. Cero o menos es el del juego.
@@ -180,6 +188,64 @@ pub struct Launch {
     /// Lo que el juego pide delante de una orden y la consola no.
     #[serde(default)]
     pub strip: String,
+    /// Lo que también se puede decir al abrirlo, y decide bonfire.
+    #[serde(default)]
+    pub ours: Ours,
+}
+
+/// Con otro puerto no entraría nadie, y con otro mundo las copias guardarían el que
+/// no es.
+#[derive(Clone, Default, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Ours {
+    pub port: Vec<String>,
+    pub address: Vec<String>,
+    pub world: Vec<String>,
+    /// La carpeta de los mundos.
+    pub worlds: Vec<String>,
+}
+
+/// Lo que se decía de eso en una orden escrita por otra persona.
+#[derive(Clone, Default, Debug, PartialEq)]
+pub(crate) struct Said {
+    /// Tal como estaba.
+    pub words: Vec<String>,
+    pub world: Option<String>,
+    pub worlds: Option<String>,
+    pub port: Option<String>,
+}
+
+impl Ours {
+    /// Separa lo que decide bonfire del resto de palabras.
+    pub(crate) fn part(&self, words: Vec<String>) -> (Vec<String>, Said) {
+        let (mut rest, mut said) = (vec![], Said::default());
+        let mut words = words.into_iter().peekable();
+        while let Some(word) = words.next() {
+            let (name, joined) = match word.split_once('=') {
+                Some((name, value)) => (name, Some(value.to_string())),
+                None => (word.as_str(), None),
+            };
+            let is = |names: &[String]| names.iter().any(|n| n == name);
+            let place = match () {
+                () if is(&self.world) => Some(&mut said.world),
+                () if is(&self.worlds) => Some(&mut said.worlds),
+                () if is(&self.port) => Some(&mut said.port),
+                () if is(&self.address) => None,
+                () => {
+                    rest.push(word);
+                    continue;
+                }
+            };
+            let next = || words.next_if(|next| !next.starts_with('-'));
+            let value = joined.or_else(next);
+            said.words.push(word.clone());
+            said.words.extend(value.clone().filter(|_| !word.contains('=')));
+            if let Some(place) = place {
+                *place = value;
+            }
+        }
+        (rest, said)
+    }
 }
 
 #[derive(Clone, Deserialize, Debug)]
@@ -222,6 +288,8 @@ pub struct Properties {
     pub file: String,
     /// Lo que bonfire escribe siempre: `{port}`, `{address}` y `{name}`.
     pub fixed: BTreeMap<String, String>,
+    /// La que dice si comprueba de quién es cada cuenta.
+    pub accounts: Option<String>,
     /// Las que se saben explicar. El resto se muestra con su nombre.
     #[serde(default)]
     pub known: Vec<Known>,
@@ -261,6 +329,8 @@ pub struct BackupRules {
     /// Rutas dentro de la carpeta del servidor que no se copian porque se
     /// vuelven a descargar o a crear.
     pub exclude: Vec<String>,
+    /// Lo que no puede faltar, dentro del mundo. Sin otro archivo, la copia sirve.
+    pub vital: Vec<String>,
     pub before: Vec<String>,
     pub saved: Pattern,
     pub after: Vec<String>,
@@ -271,6 +341,10 @@ pub struct BackupRules {
 pub struct Operator {
     pub grant: String,
     pub revoke: String,
+    /// Para echar a quien usa el nombre de quien manda.
+    pub taken: String,
+    /// Un JSON con el `name` de cada uno.
+    pub file: String,
 }
 
 /// Quién ha jugado, cómo sacarlo y dónde guarda el juego lo de cada uno.
@@ -527,6 +601,11 @@ impl Profile {
         Ok(())
     }
 
+    /// Lo que no va en una copia y, al volver a ella, se queda como esté.
+    pub(crate) fn uncopied(&self) -> Vec<String> {
+        [&self.backup.exclude[..], &self.people].concat()
+    }
+
     pub fn setting(&self, key: &str) -> Option<&Setting> {
         self.settings.iter().find(|s| s.key == key)
     }
@@ -573,10 +652,10 @@ impl Profile {
     pub fn adopt(&self, version: &str, lines: &[(String, String)]) -> (BTreeMap<String, Value>, BTreeMap<String, String>) {
         let (mut settings, mut own) = (BTreeMap::new(), BTreeMap::new());
         for (setting, target, key) in self.lined(version) {
-            let Some((_, text)) = lines.iter().find(|(k, _)| k == key) else { continue };
+            let Some(text) = told(lines, key) else { continue };
             match setting.input.read(target.plain(text)) {
                 Some(value) => _ = settings.insert(setting.key.clone(), value),
-                None => _ = own.insert(key.clone(), text.clone()),
+                None => _ = own.insert(key.clone(), text.to_string()),
             }
         }
         (settings, own)
@@ -607,7 +686,7 @@ impl Profile {
         keys.sort();
         keys.dedup();
         let one = |key: &String| {
-            let written = now.get(key).or_else(|| file.iter().find(|(k, _)| k == key).map(|(_, v)| v));
+            let written = now.get(key).cloned().or_else(|| told(file, key).map(String::from));
             let known = rules.known.iter().find(|k| k.key == *key);
             let owner = self.owner_of(version, key);
             let (label, help, input) = match (owner, known) {
@@ -615,7 +694,7 @@ impl Profile {
                 (_, Some(k)) => (Some(&k.label), k.help.as_str(), Some(&k.input)),
                 _ => (None, "", None),
             };
-            let text = written.cloned().or_else(|| known.map(|k| k.default.to_string())).unwrap_or_default();
+            let text = written.or_else(|| known.map(|k| k.default.to_string())).unwrap_or_default();
             // Un valor que no encaja en su control se enseña como está.
             let read = |i: &Input| {
                 let plain = match owner.and_then(|s| s.target(version)) {

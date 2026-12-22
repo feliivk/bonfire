@@ -3,6 +3,7 @@
 
 use crate::addons::{self, Addon, Installed, Pick, Store};
 use crate::engine::{Engine, IN_USE};
+use crate::explain;
 use crate::http::hex;
 use crate::jar;
 use crate::launchers;
@@ -80,7 +81,7 @@ impl Engine {
                     lists.push(list);
                 }
                 Err(e) if sites.len() == 1 => return Err(e),
-                Err(e) => out.failed.push((site, format!("{e:#}"))),
+                Err(e) => out.failed.push((site, explain(&e))),
             }
         }
         ensure!(!lists.is_empty() || out.failed.is_empty(), "{}", out.failed[0].1);
@@ -252,8 +253,17 @@ impl Engine {
         self.change_addon(id, |dir| addons::enable(dir, file, enabled), note)
     }
 
-    pub fn remove_addon(&self, id: &str, file: &str) -> Result<()> {
-        self.change_addon(id, |dir| addons::remove(dir, file), |r| r.addons.retain(|a| a.file != file))
+    /// Va a la papelera: puede ser uno que el usuario trajo a mano y que ya no
+    /// se encuentra en ningún sitio.
+    pub async fn remove_addon(&self, id: &str, file: &str) -> Result<()> {
+        let server = self.server(id)?;
+        let _busy = self.reserve(&server)?;
+        ensure!(!server.state().phase.alive(), IN_USE);
+        self.discard(&addons::find(&self.addon_folder(&server)?, file)?).await?;
+        server.edit(|r| r.addons.retain(|a| a.file != file))?;
+        self.refresh_addons(&server);
+        self.changed(&server);
+        Ok(())
     }
 
     /// Cambia el archivo y lo apunta. Mientras se actualizan no se puede: la lista

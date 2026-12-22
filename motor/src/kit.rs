@@ -10,6 +10,7 @@ use crate::programs::Run;
 use crate::providers::Provider;
 use crate::server::State;
 use crate::shortcut::file_name;
+use crate::version::Version;
 use anyhow::{Context, Result, ensure};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
@@ -36,7 +37,8 @@ pub struct Kit {
 #[derive(Clone, PartialEq, Debug)]
 pub struct KitFile {
     pub path: PathBuf,
-    pub mods: usize,
+    /// Cómo se llaman los que lleva, según su página.
+    pub mods: Vec<String>,
     pub others: Vec<String>,
     pub missing: usize,
     /// Los launchers de este PC que lo instalan si se les pide.
@@ -80,7 +82,7 @@ impl Kit {
         self.uploads.truncate(Self::UPLOADS);
         self.missing = self.missing.max(self.others.len());
         self.others.truncate(Self::OTHERS);
-        self.others.iter_mut().for_each(|o| *o = o.chars().filter(|c| !c.is_control()).take(60).collect());
+        self.others.iter_mut().for_each(|o| *o = tunel::tidy(o, 60));
         self
     }
 }
@@ -150,6 +152,7 @@ impl Engine {
 
     async fn write_kit(&self, kit: Kit, source: Source, name: &str, version: &str, address: &str) -> Result<KitFile> {
         ensure!(!kit.loader.is_empty(), "No se sabe qué cargador de mods lleva el servidor.");
+        ensure!(Version::parse(version).is_some(), "No se sabe qué versión de Minecraft lleva el servidor.");
         let pieces = self.shop().for_players(&kit.uploads).await?;
         ensure!(!pieces.is_empty(), "Ninguno de esos mods sigue en Modrinth.");
         let files = pieces.iter().map(|p| {
@@ -172,7 +175,9 @@ impl Engine {
         })
         .context("No se pudo guardar el paquete")?;
         let launchers = self.installers(&path).await?.into_iter().map(|(name, _)| name).collect();
-        Ok(KitFile { path, mods: pieces.len(), others: kit.others, missing: kit.missing, launchers })
+        let mut mods: Vec<String> = pieces.into_iter().map(|p| p.title).collect();
+        mods.sort_by_key(|title| title.to_lowercase());
+        Ok(KitFile { path, mods, others: kit.others, missing: kit.missing, launchers })
     }
 }
 

@@ -1,30 +1,103 @@
 //! Arrancar, escuchar y apagar el programa del servidor.
 
+use crate::accounts::who;
 use crate::command;
 use crate::engine::Engine;
+use crate::explain;
 use crate::fall::{Fall, Sign};
+use crate::guests::REFUSALS;
+use crate::java;
 use crate::log::{self, Level};
-use crate::players::is_name;
+use crate::profile::SidePort;
 use crate::server::{Phase, Player, Process, Record, Server, Side, Trouble, What, Who};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use chrono::Local;
 use regex_lite::Captures;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
-use tunel::{Host, Port, Store};
+use tunel::{Host, Port, Proto, Store};
 
 /// Más caídas que estas en una hora y deja de encenderlo solo.
 const FALLS: usize = 3;
 
-/// Con este silencio, uno que ya no tiene nada que guardar está colgado.
-const SILENCE: Duration = Duration::from_secs(15);
+/// Lo que cabe en una línea de la consola. Una más larga se corta.
+const WIDEST: u64 = 64 << 10;
+/// A cuántos se recuerda por no estar en la lista del juego.
+const KNOCKS: usize = 50;
+
+const SECOND: Duration = Duration::from_secs(1);
+
+/// Lo que se espera a un programa que debería estar terminando, en segundos.
+#[derive(Clone, Copy)]
+struct Patience {
+    /// Sin que haga nada.
+    quiet: u64,
+    /// En total, aunque siga.
+    most: u64,
+    /// Escribir en el disco también es hacer algo.
+    disk: bool,
+}
+
+/// Ya no tiene nada que guardar: si se calla, está colgado.
+const SAVED: Patience = Patience { quiet: 15, most: 90, disk: false };
+
+/// Puede estar guardando. Un mundo grande tarda minutos, y no lo cuenta.
+fn saving(quiet: u64) -> Patience {
+    Patience { quiet, most: quiet.max(600), disk: true }
+}
+
+/// Mira si un programa sigue haciendo algo. Cuenta vueltas de un segundo y no el
+/// reloj: si el PC se duerme, la hora salta y parecería que lleva horas quieto.
+struct Eye {
+    patience: Patience,
+    system: Option<System>,
+    process: Option<Process>,
+    last: (u64, u64),
+    still: u64,
+    turns: u64,
+}
+
+impl Eye {
+    fn on(process: Option<Process>, patience: Patience) -> Eye {
+        let system = System::new().ok().filter(|_| patience.disk);
+        Eye { patience, system, process, last: (0, 0), still: 0, turns: 0 }
+    }
+
+    fn written(&mut self) -> Option<u64> {
+        let pid = Pid::from_u32(self.process?.pid);
+        let system = self.system.as_mut()?;
+        let what = ProcessRefreshKind::nothing().with_disk_usage();
+        system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, what);
+        system.process(pid).map(|p| p.disk_usage().total_written_bytes)
+    }
+
+    /// Una vuelta más. `lines` son las que lleva escritas en la consola. Dice si ya
+    /// no hay nada que esperar.
+    fn tired(&mut self, lines: u64) -> bool {
+        let now = (lines, self.written().unwrap_or_default());
+        self.still = if now == self.last { self.still + 1 } else { 0 };
+        (self.last, self.turns) = (now, self.turns + 1);
+        self.still >= self.patience.quiet || self.turns >= self.patience.most
+    }
+}
+
+/// Espera a que se cierre. Da `false` si parece que ya no lo va a hacer.
+async fn settles(server: &Server, patience: Patience) -> bool {
+    let mut running = server.running.subscribe();
+    let mut eye = Eye::on(server.record().process, patience);
+    while timeout(SECOND, running.wait_for(|r| !r)).await.is_err() {
+        if eye.tired(server.state().count) {
+            return false;
+        }
+    }
+    true
+}
 
 /// Cuándo empezó ese proceso. Windows reutiliza los números, así que con el
 /// número solo no basta para saber si es el mismo.
@@ -33,22 +106,6 @@ pub(crate) fn started(pid: u32) -> Option<u64> {
     let pid = Pid::from_u32(pid);
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
     system.process(pid).map(|p| p.start_time())
-}
-
-/// La dirección que enseña la consola: `127.0.0.1`, `[::1]`, `[fe80::1%5]`…
-fn address(text: &str) -> Option<IpAddr> {
-    let text = text.trim_matches(['[', ']']);
-    let ip: IpAddr = text.split('%').next()?.parse().ok()?;
-    Some(ip.to_canonical())
-}
-
-/// Cada amigo llega por el túnel con su propia dirección.
-fn who(server: &Server, ip: &str) -> Who {
-    match address(ip) {
-        Some(IpAddr::V4(Ipv4Addr::LOCALHOST) | IpAddr::V6(Ipv6Addr::LOCALHOST)) => Who::Owner,
-        Some(ip) => server.friend_at(&ip.to_string()).map_or(Who::Unknown, Who::Friend),
-        None => Who::Unknown,
-    }
 }
 
 pub(crate) fn quiet(command: &mut Command) {
@@ -66,28 +123,43 @@ impl Engine {
 
     pub(crate) async fn start_server(&self, server: &Arc<Server>) -> Result<()> {
         let _busy = self.reserve(server)?;
-        {
-            let mut state = server.state();
-            match state.phase {
-                Phase::Off | Phase::Crashed(_) => {}
-                Phase::Installing | Phase::NotInstalled(_) => bail!("Todavía no está instalado."),
-                Phase::Orphan => bail!("Quedó encendido de la última vez. Apágalo primero."),
-                Phase::Starting(_) | Phase::On | Phase::Stopping => return Ok(()),
-            }
-            state.phase = Phase::Starting("Preparando".into());
-            state.fall = Fall::default();
-        }
-        self.changed(server);
-        let result = self.launch(server).await;
-        if let Err(e) = &result {
-            server.state().phase = Phase::Crashed(Trouble::new("No se pudo encender", format!("{e:#}")));
-        }
-        self.changed(server);
-        result
+        self.start_reserved(server).await
     }
 
-    async fn launch(&self, server: &Arc<Server>) -> Result<()> {
-        self.finish_cut(server).await?;
+    /// Quien llama ya tiene reservado el servidor.
+    async fn start_reserved(&self, server: &Arc<Server>) -> Result<()> {
+        self.still_open()?;
+        match server.state().phase {
+            Phase::Off | Phase::Crashed(_) => {}
+            Phase::Installing | Phase::NotInstalled(_) => bail!("Todavía no está instalado."),
+            Phase::Orphan => bail!("Quedó encendido de la última vez. Apágalo primero."),
+            Phase::Starting(_) | Phase::On | Phase::Stopping => return Ok(()),
+        }
+        let result = async {
+            // Con el mundo quieto, que es cuando se puede guardar.
+            self.finish_cut(server).await?;
+            self.keep_world(server).await?;
+            {
+                let mut state = server.state();
+                state.phase = Phase::Starting("Preparando".into());
+                state.fall = Fall::default();
+            }
+            self.changed(server);
+            self.launch(server).await
+        };
+        let result = result.await;
+        match &result {
+            Ok(true) => {}
+            // Se arrepintió antes de que se abriera nada.
+            Ok(false) => server.state().phase = Phase::Off,
+            Err(e) => server.state().phase = Phase::Crashed(Trouble::new("No se pudo encender", explain(e))),
+        }
+        self.changed(server);
+        result.map(drop)
+    }
+
+    /// Da `false` si mientras se preparaba alguien lo apagó.
+    async fn launch(&self, server: &Arc<Server>) -> Result<bool> {
         let record = server.record();
         let game = self.game(&record.game)?;
         let build = record.build.as_ref().context("Todavía no está instalado.")?;
@@ -111,6 +183,11 @@ impl Engine {
         command.args(args).current_dir(server.files());
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         quiet(&mut command);
+        java::alone(&mut command);
+        self.still_open()?;
+        if !matches!(server.state().phase, Phase::Starting(_)) {
+            return Ok(false);
+        }
         let mut child = command.spawn().with_context(|| format!("No se pudo abrir {program}"))?;
         let pid = child.id().unwrap_or_default();
         let process = started(pid).map(|started| Process { pid, started });
@@ -128,7 +205,7 @@ impl Engine {
         let _ = server.edit(|r| r.process = process);
         server.running.send_replace(true);
         tokio::spawn(self.clone().watch(server.clone(), child, stdin, inbox));
-        Ok(())
+        Ok(true)
     }
 
     /// Los puertos que abren sus mods van siempre con el mismo número: se le quitan
@@ -178,9 +255,13 @@ impl Engine {
 
     async fn listen(self, server: Arc<Server>, pipe: impl AsyncRead + Unpin) {
         let mut pipe = BufReader::new(pipe);
-        let mut raw = vec![];
-        while let Ok(1..) = pipe.read_until(b'\n', &mut raw).await {
-            self.hear(&server, String::from_utf8_lossy(&raw).trim_end_matches(['\r', '\n']));
+        let (mut raw, mut rest) = (vec![], false);
+        while let Ok(1..) = (&mut pipe).take(WIDEST).read_until(b'\n', &mut raw).await {
+            // Lo que sobra de una muy larga no es otra línea.
+            if !rest {
+                self.hear(&server, String::from_utf8_lossy(&raw).trim_end_matches(['\r', '\n']));
+            }
+            rest = !raw.ends_with(b"\n");
             raw.clear();
         }
     }
@@ -200,35 +281,38 @@ impl Engine {
         if text.trim().is_empty() {
             return;
         }
-        let player = |found: Captures| Player {
-            who: found.name("ip").map_or(Who::Unknown, |ip| who(server, ip.as_str())),
-            name: found["player"].to_string(),
+        let player = |found: Captures| {
+            let port = found.name("port").map(|port| port.as_str());
+            Player {
+                who: found.name("ip").map_or(Who::Unknown, |ip| who(server, ip.as_str(), port)),
+                name: found["player"].to_string(),
+            }
         };
-        let joined = game.log.joined.0.captures(text).map(player);
-        let refused = game.allowlist.as_ref().and_then(|l| l.refused.0.captures(text)).map(player);
-        let left = game.log.left.0.captures(text).map(|found| found["player"].to_string());
+        let told = heard.told();
+        let joined = game.log.joined.0.captures(text).filter(|_| told).map(player);
+        let refused = game.allowlist.as_ref().and_then(|l| l.refused.0.captures(text)).filter(|_| told).map(player);
+        let left = game.log.left.0.captures(text).filter(|_| told).map(|found| found["player"].to_string());
 
         let mut ready = false;
         let mut gone = false;
         let mut knocked = false;
-        let limit = Duration::from_secs(game.launch.stop_seconds);
-        let mut quiet = None;
+        let mut patience = None;
         {
             let mut state = server.state();
             state.push(heard.level, text);
-            let sign = state.fall.learn(game, &record.kind, &heard);
+            let sign = state.fall.learn(game, &record.kind, &heard, !starting);
             if starting {
                 state.fall.clues.learn(&game.log, text);
             }
             let broken = state.fall.broken;
             match &mut state.phase {
-                _ if sign == Some(Sign::Saved) => quiet = Some(SILENCE),
+                _ if sign == Some(Sign::Saved) => patience = Some(SAVED),
                 Phase::Starting(step) if sign == Some(Sign::Breaks) => {
                     *step = "Algo falló. Cerrando".into();
-                    quiet = Some(SILENCE);
+                    patience = Some(SAVED);
                 }
                 // Con un mundo abierto puede pasar mucho rato guardando callado.
-                Phase::On if sign == Some(Sign::Closing) && broken => quiet = Some(limit),
+                Phase::On if sign == Some(Sign::Closing) && broken => patience = Some(saving(game.launch.stop_seconds)),
                 Phase::Starting(_) if game.log.ready.0.is_match(text) => {
                     ready = true;
                     state.phase = Phase::On;
@@ -253,6 +337,8 @@ impl Engine {
                 knocked = !state.refused.contains(player);
                 state.refused.retain(|p| p.name != player.name);
                 state.refused.push(player.clone());
+                let extra = state.refused.len().saturating_sub(KNOCKS);
+                state.refused.drain(..extra);
             }
             if let Some(name) = &left {
                 let before = state.players.len();
@@ -260,14 +346,17 @@ impl Engine {
                 gone = state.players.len() != before;
             }
         }
-        if let Some(quiet) = quiet {
-            close_if_stuck(server, quiet, limit);
+        if let Some(patience) = patience {
+            close_if_stuck(server, patience, game.ports[0].proto);
         }
-        if game.backup.saved.0.is_match(text) {
+        if told && game.backup.saved.0.is_match(text) {
             server.saved.notify_waiters();
         }
         let notable = ready || joined.is_some() || gone || knocked;
         if ready {
+            let on = server.state().launched.as_ref().map(|l| l.addons.iter().cloned().collect()).unwrap_or_default();
+            let _ = server.edit(|r| (r.opened, r.same) = (on, None));
+            self.recall_operators(server, game);
             self.apply_settings(server);
             server.event(What::On);
             // Los mods que abren un puerto escriben el número al arrancar.
@@ -284,23 +373,11 @@ impl Engine {
             server.event(What::Refused { friend: player.friend(), player: player.name });
         }
         let now = Local::now().naive_local();
-        if let Some(player) = joined {
+        if let Some(player) = joined
+            && !self.meet(server, game, &player)
+        {
             let friend = player.friend();
             server.note(|diary| diary.came(&player.name, friend.clone(), now));
-            let _ = server.edit(|r| {
-                let access = match &player.who {
-                    Who::Owner => Some(&mut r.owner),
-                    Who::Friend(name) => r.friends.get_mut(name),
-                    Who::Unknown => None,
-                };
-                // Con otra cuenta, el permiso se le da de nuevo.
-                if let Some(access) = access.filter(|a| a.player.as_ref() != Some(&player.name)) {
-                    let old = access.player.replace(player.name.clone());
-                    if std::mem::take(&mut access.granted) {
-                        r.demote.extend(old);
-                    }
-                }
-            });
             server.event(What::Joined { player: player.name, friend });
         }
         if let Some(player) = left.filter(|_| gone) {
@@ -326,38 +403,14 @@ impl Engine {
         }
     }
 
-    /// Da y quita el permiso de operador a quien corresponda. Apagado no hace
-    /// nada: queda pendiente hasta que se encienda.
-    pub(crate) fn sync_operators(&self, server: &Server) -> Result<()> {
-        let record = server.record();
-        let Some(rules) = &self.game(&record.game)?.operator else { return Ok(()) };
-        if server.state().phase != Phase::On {
-            return Ok(());
-        }
-        let mut orders: Vec<(String, &String)> = record.demote.iter().map(|p| (p.clone(), &rules.revoke)).collect();
-        server.edit(|r| {
-            r.demote.clear();
-            for access in r.friends.values_mut().chain([&mut r.owner]).filter(|a| a.operator != a.granted) {
-                if let Some(player) = &access.player {
-                    orders.push((player.clone(), if access.operator { &rules.grant } else { &rules.revoke }));
-                    access.granted = access.operator;
-                }
-            }
-        })?;
-        // Sin cuentas de pago alguien puede llamarse `@a`, y sería una orden para todos.
-        for (player, order) in orders.iter().filter(|(player, _)| is_name(player)) {
-            server.state().send(&order.replace("{player}", player));
-        }
-        Ok(())
-    }
-
     /// `forced`: hubo que cerrarlo desde aquí, así que su código de salida no dice
     /// nada.
     fn finished(&self, server: &Arc<Server>, status: Option<ExitStatus>, forced: bool) {
         self.refresh_addons(server);
         let loaders = self.loaders_of(&server.record()).unwrap_or_default();
-        let (crash, again) = {
+        let (crash, again, lost) = {
             let mut state = server.state();
+            let lost = forced && !state.fall.saved;
             let clean = status.is_some_and(|s| s.success()) || state.fall.saved && (forced || !state.fall.closes);
             let was_on = state.phase == Phase::On;
             let fall = std::mem::take(&mut state.fall);
@@ -380,13 +433,14 @@ impl Engine {
             state.players.clear();
             state.refused.clear();
             state.phase = if crash { Phase::Crashed(trouble.clone()) } else { Phase::Off };
-            (crash.then_some(trouble), again)
+            (crash.then_some(trouble), again, lost)
         };
         server.note(|diary| diary.went(None, Local::now().naive_local()));
         let _ = server.edit(|r| r.process = None);
         server.running.send_replace(false);
         server.event(match crash {
             Some(trouble) => What::Crashed(trouble.title),
+            None if lost => What::Forced,
             None => What::Off,
         });
         self.changed(server);
@@ -394,18 +448,28 @@ impl Engine {
             let (engine, server) = (self.clone(), server.clone());
             tokio::spawn(async move {
                 sleep(Duration::from_secs(5)).await;
-                if matches!(server.state().phase, Phase::Crashed(_)) {
-                    let _ = engine.start_boxed(server).await;
-                }
+                let _ = engine.start_boxed(server, |phase| matches!(phase, Phase::Crashed(_))).await;
             });
         }
     }
 
+    /// Lo enciende cuando termine lo que esté haciendo, si entonces todavía toca:
+    /// nadie va a volver a pulsar el botón.
+    ///
     /// Encender lleva a vigilar, y vigilar a veces a encender otra vez. El
     /// compilador necesita que ese círculo pase por una caja.
-    pub(crate) fn start_boxed(&self, server: Arc<Server>) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    pub(crate) fn start_boxed(
+        &self,
+        server: Arc<Server>,
+        still: fn(&Phase) -> bool,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>> {
         let engine = self.clone();
-        Box::pin(async move { engine.start_server(&server).await })
+        Box::pin(async move {
+            let _busy = server.busy.lock().await;
+            // Mientras esperaba lo pudieron borrar.
+            engine.server(&server.id)?;
+            if still(&server.state().phase) { engine.start_reserved(&server).await } else { Ok(()) }
+        })
     }
 
     /// Lo apaga bien, guardando el mundo. Si no responde, lo cierra a la fuerza.
@@ -423,21 +487,25 @@ impl Engine {
         self.changed(&server);
         // Si hay una copia en marcha, se espera a que termine.
         let _busy = server.busy.lock().await;
-        let launch = &self.game(&server.record().game)?.launch;
-        let limit = Duration::from_secs(launch.stop_seconds);
-        if orphan {
-            self.stop_orphan(&server, limit).await;
-            server.edit(|r| r.process = None)?;
-            server.state().phase = Phase::Off;
-            server.event(What::Off);
-            self.changed(&server);
+        // Estaba a medio encender, y no llegó a abrirse.
+        if server.state().phase != Phase::Stopping {
             return Ok(());
         }
+        let launch = &self.game(&server.record().game)?.launch;
+        let patience = saving(launch.stop_seconds);
+        if orphan {
+            let result = self.stop_orphan(&server, patience).await;
+            match &result {
+                Ok(()) => self.orphan_gone(&server),
+                Err(_) => server.state().phase = Phase::Orphan,
+            }
+            self.changed(&server);
+            return result;
+        }
         server.state().send(&launch.stop);
-        let mut running = server.running.subscribe();
-        if timeout(limit, running.wait_for(|r| !r)).await.is_err() {
+        if !settles(&server, patience).await {
             server.kill.notify_waiters();
-            let _ = timeout(Duration::from_secs(10), running.wait_for(|r| !r)).await;
+            let _ = timeout(Duration::from_secs(10), server.running.subscribe().wait_for(|r| !r)).await;
         }
         Ok(())
     }
@@ -466,6 +534,8 @@ impl Engine {
 
     /// Apaga todo antes de cerrar la ventana.
     pub async fn shutdown(&self) {
+        // Desde aquí no se enciende nada más, y una copia a medias se deja.
+        self.0.closing.send_replace(true);
         let ids: Vec<String> = self.servers().iter().map(|s| s.id.clone()).collect();
         let stops: Vec<_> = ids
             .into_iter()
@@ -483,9 +553,8 @@ impl Engine {
                         // Una copia o un cambio de modpack a medias se tendría que
                         // deshacer al volver. Una instalación sigue por donde iba.
                         let installing = server.state().phase == Phase::Installing;
-                        if !installing {
-                            let _ = server.busy.lock().await;
-                        }
+                        let limit = Duration::from_secs(if installing { 5 } else { 3600 });
+                        let _ = timeout(limit, server.busy.lock()).await;
                     }
                 })
             })
@@ -509,24 +578,42 @@ impl Engine {
         }
     }
 
-    async fn stop_orphan(&self, server: &Server, limit: Duration) {
-        let Some(process) = server.record().process else { return };
+    async fn stop_orphan(&self, server: &Server, patience: Patience) -> Result<()> {
+        let Some(process) = server.record().process else { return Ok(()) };
         let alive = || started(process.pid) == Some(process.started);
+        if !alive() {
+            return Ok(());
+        }
         let mut helper = Command::new(&self.0.helper);
         helper.arg("--apagar").arg(process.pid.to_string());
         quiet(&mut helper);
-        let asked = helper.status().await.is_ok();
-        let until = Instant::now() + if asked { limit } else { Duration::ZERO };
-        while alive() && Instant::now() < until {
-            sleep(Duration::from_millis(300)).await;
+        let asked = helper.status().await.is_ok_and(|status| status.success());
+        // Sin enterarse no guardaría nada: a la fuerza no se cierra.
+        ensure!(
+            asked || !alive(),
+            "No se le pudo pedir que se apague. Entra al juego con tu jugador y escribe /stop, y así guarda el mundo antes de cerrarse."
+        );
+        let mut eye = Eye::on(Some(process), patience);
+        while alive() {
+            sleep(SECOND).await;
+            if eye.tired(0)
+                && let Ok(mut system) = System::new()
+            {
+                let pid = Pid::from_u32(process.pid);
+                system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
+                system.process(pid).map(|p| p.kill());
+                break;
+            }
         }
-        if alive()
-            && let Ok(mut system) = System::new()
-        {
-            let pid = Pid::from_u32(process.pid);
-            system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, ProcessRefreshKind::nothing());
-            system.process(pid).map(|p| p.kill());
-        }
+        Ok(())
+    }
+
+    /// El que quedó encendido ya no está.
+    pub(crate) fn orphan_gone(&self, server: &Server) {
+        let _ = server.edit(|r| r.process = None);
+        server.state().phase = Phase::Off;
+        server.event(What::Off);
+        self.changed(server);
     }
 
     // ── La puerta para los amigos ─────────────────────────────
@@ -534,7 +621,7 @@ impl Engine {
     /// Sin conexión, el servidor funciona igual para quien está en este PC.
     pub(crate) async fn host_or_warn(&self, server: &Arc<Server>) {
         if let Err(e) = self.host_ready(server).await {
-            server.state().push(Level::Error, &format!("Tus amigos no pueden entrar: {e:#}"));
+            server.state().push(Level::Error, &format!("Tus amigos no pueden entrar: {}", explain(&e)));
             self.touch();
         }
     }
@@ -550,6 +637,7 @@ impl Engine {
         }
         let store = Store::open(&server.dir.join("amigos.json"))?;
         let mut host = Host::start(&record.name, ports, store, self.0.network).await?;
+        host.set_open(server.state().phase.alive());
         if let Some(mut requests) = host.take_requests() {
             let (engine, server) = (self.clone(), server.clone());
             tokio::spawn(async move {
@@ -570,7 +658,9 @@ impl Engine {
         let game = self.game(&record.game)?;
         let mut ports = vec![Port { proto: game.ports[0].proto, number: record.port }];
         let mut sides = vec![];
-        for side in &game.side_ports {
+        let addons = server.state().addons.clone();
+        let here = |side: &SidePort| side.mods.iter().any(|id| addons.iter().any(|a| a.enabled && a.info.has(id)));
+        for side in game.side_ports.iter().filter(|side| here(side)) {
             let files = side.files.iter().filter_map(|f| std::fs::read_to_string(server.files().join(f)).ok());
             let told = files.flat_map(|t| t.lines().map(str::to_string).collect::<Vec<_>>()).find_map(|line| {
                 let found = side.line.0.captures(&line)?;
@@ -592,16 +682,16 @@ impl Engine {
     fn answer(&self, server: &Arc<Server>, friend: &str, text: &str) -> String {
         let allowed = server.record().friends.get(friend).is_some_and(|a| a.can_start);
         if text != "encender" {
-            return "Tu amigo tiene otra versión de bonfire y no entiende ese pedido.".into();
+            return REFUSALS[0].into();
         }
         if !allowed {
-            return "Tu amigo no te dio permiso para encenderlo.".into();
+            return REFUSALS[1].into();
         }
         if !server.state().phase.idle() {
             return "ok".into();
         }
         server.event(What::OnBy(friend.into()));
-        tokio::spawn(self.start_boxed(server.clone()));
+        tokio::spawn(self.start_boxed(server.clone(), |phase| phase.idle()));
         "ok".into()
     }
 
@@ -612,20 +702,23 @@ impl Engine {
 }
 
 /// Con algunos mods, el programa sigue abierto aunque el juego haya terminado.
-/// Se cierra cuando lleva `quiet` sin decir nada o, como mucho, en `limit`.
-fn close_if_stuck(server: &Arc<Server>, quiet: Duration, limit: Duration) {
+/// Se cierra cuando se acaba la paciencia.
+fn close_if_stuck(server: &Arc<Server>, patience: Patience, proto: Proto) {
     let server = server.clone();
     tokio::spawn(async move {
-        let (since, mut running) = (Instant::now(), server.running.subscribe());
-        let mut last = (server.state().count, since);
-        while timeout(Duration::from_secs(1), running.wait_for(|r| !r)).await.is_err() {
-            let lines = server.state().count;
-            if lines != last.0 {
-                last = (lines, Instant::now());
-            }
-            if last.1.elapsed() >= quiet || since.elapsed() >= limit {
-                return server.kill.notify_waiters();
-            }
+        if settles(&server, patience).await {
+            return;
+        }
+        let (on, number) = {
+            let state = server.state();
+            (state.phase == Phase::On, state.record.port)
+        };
+        // Lo primero que hace al terminar es cerrar su puerta. Si se puede seguir
+        // entrando, esa línea no era del juego.
+        if on && !tunel::port_is_free(Port { proto, number }) {
+            server.state().fall = Fall::default();
+        } else {
+            server.kill.notify_waiters();
         }
     });
 }
@@ -648,15 +741,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn entiende_las_direcciones_de_la_consola() {
-        let read = |text| address(text).map(|ip| ip.to_string());
-        assert_eq!(read("127.77.0.3").as_deref(), Some("127.77.0.3"));
-        for own in ["127.0.0.1", "[::ffff:127.0.0.1]"] {
-            assert_eq!(read(own).as_deref(), Some("127.0.0.1"));
+    fn se_espera_mientras_haga_algo() {
+        let mut eye = Eye::on(None, Patience { quiet: 3, most: 8, disk: false });
+        // Las líneas que lleva escritas en cada vuelta.
+        let turns = [1, 1, 1, 2, 2, 2].map(|lines| eye.tired(lines));
+        assert_eq!(turns, [false; 6], "habló a tiempo");
+        assert!(eye.tired(2), "lleva tres vueltas callado");
+        let mut eye = Eye::on(None, Patience { quiet: 3, most: 8, disk: false });
+        assert_eq!((1..=8).find(|turn| eye.tired(*turn)), Some(8), "tampoco se espera para siempre");
+    }
+
+    #[test]
+    fn guardar_callado_tambien_es_hacer_algo() {
+        let pid = std::process::id();
+        let own = started(pid).map(|started| Process { pid, started });
+        let mut eye = Eye::on(own, Patience { quiet: 2, most: 50, disk: true });
+        let file = std::env::temp_dir().join(format!("bonfire-guarda-{pid}"));
+        for turn in 0..5 {
+            std::fs::write(&file, vec![turn; 1 << 20]).unwrap();
+            assert!(!eye.tired(7), "vuelta {turn}");
         }
-        for own in ["[::1]", "[0:0:0:0:0:0:0:1%0]"] {
-            assert_eq!(read(own).as_deref(), Some("::1"));
-        }
-        assert_eq!(read("raro"), None);
+        std::fs::remove_file(&file).unwrap();
     }
 }

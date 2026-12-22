@@ -171,7 +171,7 @@ mod tests {
         let game = builtin().unwrap().remove(0);
         let mut fall = Fall::default();
         for heard in lines.lines().map(|line| log::parse(&game.log.line, line)) {
-            fall.learn(&game, "forge", &heard);
+            fall.learn(&game, "forge", &heard, false);
             fall.clues.learn(&game.log, &heard.text);
         }
         fall.fix(all, &["forge".into()])

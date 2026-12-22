@@ -94,7 +94,7 @@ pub fn build(launch: &Launch, record: &Record, info: &BuildInfo, java: &Path, te
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::profile::builtin;
+    use crate::profile::{Said, builtin};
 
     #[test]
     fn separa_y_junta_palabras() {
@@ -121,6 +121,18 @@ mod tests {
     }
 
     #[test]
+    fn lo_que_decide_bonfire_se_aparta_de_la_orden() {
+        let ours = &builtin().unwrap()[0].launch.ours;
+        let part = |text: &str| ours.part(words(text));
+        let (rest, said) = part("--world=../fuera -p 25570 --nojline -W D:/mundos --host --forceUpgrade");
+        assert_eq!(rest, ["--nojline", "--forceUpgrade"]);
+        assert_eq!(said.words, ["--world=../fuera", "-p", "25570", "-W", "D:/mundos", "--host"]);
+        let some = |text: &str| Some(text.to_string());
+        assert_eq!((said.world, said.worlds, said.port), (some("../fuera"), some("D:/mundos"), some("25570")));
+        assert_eq!(part("--nojline --eraseCache"), (vec!["--nojline".into(), "--eraseCache".into()], Said::default()));
+    }
+
+    #[test]
     fn lo_del_usuario_sustituye_a_lo_recomendado() {
         let game = builtin().unwrap().remove(0);
         let info = BuildInfo {
@@ -137,12 +149,12 @@ mod tests {
         assert!(plain.starts_with(start) && plain.ends_with(" -jar server.jar nogui"), "{plain}");
         record.advanced.jvm = Some("-Xmx9G -XX:+UseZGC".into());
         record.advanced.start = Some("@libraries/a/win_args.txt".into());
-        record.advanced.args = "--world \"mi mundo\"".into();
+        record.advanced.args = "--pidFile \"mi archivo\"".into();
         let own = made(&record);
         assert!(
             own.contains(" -Xmx2048M ") && own.contains("=C:/t -XX:+UseZGC ") && !own.contains("G1GC") && !own.contains("9G"),
             "{own}"
         );
-        assert!(own.ends_with(" @libraries/a/win_args.txt nogui --world \"mi mundo\""), "{own}");
+        assert!(own.ends_with(" @libraries/a/win_args.txt nogui --pidFile \"mi archivo\""), "{own}");
     }
 }

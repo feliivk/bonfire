@@ -12,11 +12,17 @@ use crate::server::{Phase, Server, Side, State};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
-use tunel::{EndpointAddr, InviteCode, JoinError, Joined, Link, LocalPort, SecretKey, Status, join};
+use tunel::{EndpointAddr, InviteCode, JoinError, Joined, Link, LocalPort, SecretKey, Status, join, tidy};
+
+const GUESTS: &str = "conexiones.json";
+
+/// Lo que se le contesta a quien pide encender un servidor y no puede.
+pub(crate) const REFUSALS: [&str; 2] =
+    ["Tu amigo tiene otra versión de bonfire y no entiende ese pedido.", "Tu amigo no te dio permiso para encenderlo."];
 
 /// Lo que el anfitrión le cuenta a cada amigo.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -65,12 +71,13 @@ pub struct SideView {
 }
 
 impl SideView {
-    /// `wanted` es el puerto que tiene en el servidor y `here`, el de este PC.
-    pub(crate) fn new(side: &Side, wanted: u16, here: u16) -> SideView {
+    /// `wanted` es el puerto que tiene en el servidor, `here` el de este PC y
+    /// `home` el nombre con el que se abre su página.
+    pub(crate) fn new(side: &Side, wanted: u16, here: u16, home: &str) -> SideView {
         SideView {
             name: side.name.clone(),
             web: side.page,
-            page: (side.page && here != 0).then(|| format!("http://{}", address(here))),
+            page: (side.page && here != 0).then(|| format!("http://{home}:{here}")),
             // El juego lo busca con un número fijo; el navegador va a cualquiera.
             blocked: here == 0 || !side.page && here != wanted,
         }
@@ -143,7 +150,7 @@ impl News {
     /// Se recorta al mandarlo, para que quepa, y al recibirlo, para que otro PC
     /// no pueda descolocar la ventana.
     fn tidy(mut self) -> News {
-        let cut = |text: &mut String, n| *text = text.chars().filter(|c| !c.is_control()).take(n).collect();
+        let cut = |text: &mut String, n| *text = tidy(text, n);
         cut(&mut self.name, 40);
         for text in [&mut self.land, &mut self.game, &mut self.kind, &mut self.version] {
             cut(text, 24);
@@ -246,6 +253,9 @@ impl Guest {
         let record = &state.record;
         let told = state.news.iter().flat_map(|n| &n.sides);
         let sides = told.zip(record.ports.iter().skip(1));
+        // Para el navegador, dos puertos del mismo nombre son el mismo sitio: la
+        // página de un amigo podría leer lo que guarde ahí otro programa.
+        let home = format!("amigo-{}.localhost", record.id);
         GuestView {
             id: record.id,
             name: record.name.clone(),
@@ -257,7 +267,7 @@ impl Guest {
             news: state.news.clone(),
             link: state.link,
             address: record.ports.first().map(|p| address(p.local)),
-            sides: sides.map(|(side, port)| SideView::new(side, port.shared.number, port.local)).collect(),
+            sides: sides.map(|(side, port)| SideView::new(side, port.shared.number, port.local, &home)).collect(),
             playing: state.playing,
         }
     }
@@ -280,18 +290,27 @@ impl Guest {
 }
 
 impl Engine {
-    pub(crate) fn load_guests(&self) -> Result<()> {
-        let records: Vec<GuestRecord> = files::read_json(&self.0.dirs.root.join("conexiones.json"))?.unwrap_or_default();
-        for record in records {
+    pub(crate) fn load_guests(&self) {
+        let file = self.0.dirs.root.join(GUESTS);
+        let records = files::read_json::<Vec<GuestRecord>>(&file).unwrap_or_else(|_| {
+            // Sin apartarla, la siguiente que se guarde se escribiría encima.
+            let aside = file.with_extension("dañado.json");
+            let kept = std::fs::rename(&file, &aside).is_ok();
+            let kept = if kept { " Lo que había quedó en conexiones.dañado.json." } else { "" };
+            self.warn(format!(
+                "No se pudo leer la lista de los servidores de tus amigos, y empieza vacía. Pídeles otro código.{kept}"
+            ));
+            None
+        });
+        for record in records.unwrap_or_default() {
             self.follow(Guest::new(record, None));
         }
-        Ok(())
     }
 
     fn save_guests(&self) -> Result<()> {
         let guests = self.0.guests.lock().unwrap();
         let records: Vec<GuestRecord> = guests.iter().map(|g| g.state.lock().unwrap().record.clone()).collect();
-        files::save_json(&self.0.dirs.root.join("conexiones.json"), &records)
+        files::save_json(&self.0.dirs.root.join(GUESTS), &records)
     }
 
     pub(crate) fn guest(&self, id: u64) -> Result<Arc<Guest>> {
@@ -370,6 +389,8 @@ impl Engine {
             self.touch();
         };
         let mut wait = Duration::from_secs(5);
+        // Que cambie de puertos es normal. Si no para, se le hace esperar.
+        let mut calm = Duration::ZERO;
         loop {
             let record = guest.state.lock().unwrap().record.clone();
             let Ok(code) = record.code.parse::<InviteCode>() else {
@@ -379,11 +400,12 @@ impl Engine {
             match join(&code, record.key, self.0.network, guest.addr.clone(), &record.ports, &own).await {
                 Ok(joined) => {
                     wait = Duration::from_secs(5);
+                    let since = Instant::now();
                     {
                         let mut state = guest.state.lock().unwrap();
                         state.phase = GuestPhase::Online;
                         state.record.ports = joined.ports.clone();
-                        state.record.name = joined.game.chars().filter(|c| !c.is_control()).take(40).collect();
+                        state.record.name = tidy(&joined.game, 40);
                     }
                     let _ = self.save_guests();
                     self.touch();
@@ -395,7 +417,10 @@ impl Engine {
                     if let Some(reason) = ended {
                         return show(GuestPhase::Ended(reason));
                     }
+                    let brief = since.elapsed() < Duration::from_secs(30);
+                    calm = if brief { (calm * 2).clamp(Duration::from_secs(1), Duration::from_secs(60)) } else { Duration::ZERO };
                     show(GuestPhase::Connecting);
+                    sleep(calm).await;
                     continue;
                 }
                 Err(JoinError::Denied(reason)) => return show(GuestPhase::Ended(reason)),
@@ -415,6 +440,8 @@ impl Engine {
         *guest.joined.lock().await = Some(joined);
         // Un servidor propio pudo encenderse mientras se conectaba.
         self.make_room(&self.own_ports()).await;
+        // El otro PC no decide cuántas veces se escribe en este disco.
+        let (mut saved, mut unsaved) = (None::<Instant>, false);
         loop {
             let told = news.borrow_and_update().as_deref().and_then(|t| serde_json::from_str::<News>(t).ok());
             let told = told.map(News::tidy);
@@ -425,7 +452,6 @@ impl Engine {
                 ports = joined.reclaim(&self.own_ports()).await.then(|| joined.ports.clone());
             }
             let now = status.borrow_and_update().clone();
-            let mut save = false;
             {
                 let mut state = guest.state.lock().unwrap();
                 match now {
@@ -442,19 +468,26 @@ impl Engine {
                     let record = &mut state.record;
                     let place = (Flame::from_id(&news.flame).unwrap_or_default(), Land::from(news.land.clone()));
                     let fresh = (&news.name, place, &news.game, &news.version);
-                    save = (&record.name, (record.flame, record.land), &record.game, &record.version) != fresh;
+                    unsaved |= (&record.name, (record.flame, record.land), &record.game, &record.version) != fresh;
                     (record.name, (record.flame, record.land)) = (news.name.clone(), place);
                     (record.game, record.version) = (news.game.clone(), news.version.clone());
                 }
                 state.news = told;
             }
-            if save {
+            if unsaved && saved.is_none_or(|at| at.elapsed() > Duration::from_secs(10)) {
                 let _ = self.save_guests();
+                (saved, unsaved) = (Some(Instant::now()), false);
             }
             self.touch();
             tokio::select! {
                 changed = status.changed() => if changed.is_err() { return None },
-                changed = news.changed() => if changed.is_err() { return None },
+                changed = news.changed() => {
+                    if changed.is_err() {
+                        return None;
+                    }
+                    // Si llegan muchas seguidas, basta con la última.
+                    sleep(Duration::from_millis(100)).await;
+                }
                 // Para que los milisegundos que se ven sean los de ahora.
                 _ = sleep(Duration::from_secs(3)) => {}
             }
@@ -497,7 +530,7 @@ impl Engine {
         let asking = guest.joined.lock().await.as_ref().map(|j| j.ask("encender".into()));
         let answer = asking.context("Ahora mismo no hay conexión con tu amigo.")?.await?;
         if answer != "ok" {
-            bail!("{}", answer.chars().filter(|c| !c.is_control()).take(200).collect::<String>());
+            bail!("{}", tunel::answered(&answer, &REFUSALS));
         }
         Ok(())
     }

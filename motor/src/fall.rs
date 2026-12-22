@@ -1,9 +1,9 @@
 //! Entender cómo termina un servidor, con lo que va diciendo la consola.
 
 use crate::addons::Addon;
-use crate::log::Heard;
+use crate::log::{Heard, Level};
 use crate::mend::{Clues, Fix};
-use crate::profile::{Problem, Profile};
+use crate::profile::{Pattern, Problem, Profile};
 use crate::server::Trouble;
 
 /// Lo que una línea cuenta del final.
@@ -40,8 +40,10 @@ pub struct Fall {
 }
 
 impl Fall {
-    pub fn learn(&mut self, game: &Profile, kind: &str, heard: &Heard) -> Option<Sign> {
-        let sign = self.sign(game, kind, &heard.text);
+    /// Con el servidor ya abierto (`open`) hay gente dentro, y la consola repite
+    /// muchas cosas que escriben ellos.
+    pub fn learn(&mut self, game: &Profile, kind: &str, heard: &Heard, open: bool) -> Option<Sign> {
+        let sign = self.sign(game, kind, heard, open);
         if sign == Some(Sign::Breaks) {
             (self.broken, self.open) = (true, true);
         } else if self.open {
@@ -52,11 +54,13 @@ impl Fall {
             }
         }
         // Lo que escriben los jugadores empieza así y no es un fallo.
-        if ["<", "[Not Secure]", "* "].iter().any(|start| heard.text.starts_with(start)) {
+        if open && heard.told() || ["<", "[Not Secure]", "* "].iter().any(|start| heard.text.starts_with(start)) {
             return sign;
         }
+        // Dar por cerrado un servidor que sigue lo dejaría sin copias.
+        let fits = |p: &&Problem| p.pattern.0.is_match(&heard.text) && (!p.closes || heard.level == Level::Error);
         if !self.sure
-            && let Some(p) = game.problems.iter().find(|p| p.pattern.0.is_match(&heard.text))
+            && let Some(p) = game.problems.iter().find(fits)
             && (self.known.is_none() || self.broken || p.closes)
         {
             self.known = Some(p.clone());
@@ -71,14 +75,16 @@ impl Fall {
         self.closing || self.broken || self.closes
     }
 
-    fn sign(&mut self, game: &Profile, kind: &str, text: &str) -> Option<Sign> {
+    fn sign(&mut self, game: &Profile, kind: &str, heard: &Heard, open: bool) -> Option<Sign> {
         let saved = game.kind(kind).ok().and_then(|k| k.saved.as_ref());
-        if !self.broken && game.log.broken.0.is_match(text) {
+        let says = |rule: &Pattern| heard.told() && rule.0.is_match(&heard.text);
+        let failed = !open || !heard.more && heard.level == Level::Error;
+        if !self.broken && failed && game.log.broken.0.is_match(&heard.text) {
             Some(Sign::Breaks)
-        } else if !self.closing && game.log.closing.0.is_match(text) {
+        } else if !self.closing && says(&game.log.closing) {
             self.closing = true;
             Some(Sign::Closing)
-        } else if self.closing && !self.saved && saved.is_some_and(|s| s.0.is_match(text)) {
+        } else if self.closing && !self.saved && saved.is_some_and(says) {
             // Al hacer una copia dice lo mismo, pero entonces no se está cerrando.
             self.saved = true;
             Some(Sign::Saved)
@@ -116,9 +122,38 @@ mod tests {
         let game = builtin().unwrap().remove(0);
         let mut fall = Fall::default();
         for line in lines.lines() {
-            fall.learn(&game, "forge", &log::parse(&game.log.line, line));
+            fall.learn(&game, "forge", &log::parse(&game.log.line, line), false);
         }
         (fall.broken, fall.explain(Some("lo último")))
+    }
+
+    /// Con gente dentro, lo que dice un aviso o el chat puede ser cosa de ellos.
+    #[test]
+    fn un_jugador_no_puede_fingir_el_final() {
+        let game = builtin().unwrap().remove(0);
+        let after = |lines: &[&str]| {
+            let mut fall = Fall::default();
+            let signs = lines.iter().map(|line| fall.learn(&game, "forge", &log::parse(&game.log.line, line), true));
+            (signs.flatten().collect::<Vec<_>>(), fall.ending(), fall.known.map(|p| p.title))
+        };
+        for line in [
+            "[21:46:05] [Server thread/WARN]: Stopping server (vehicle of Ana) moved wrongly! 0.31",
+            "[21:46:05] [Server thread/WARN]: Minecraft has crashed! (vehicle of Ana) moved too quickly! 9.0,0.0,0.0",
+            "[21:46:05] [Server thread/INFO]: Ana issued server command: /msg Ana Failed to run voice chat at UDP port 24454",
+            "[21:46:05] [Server thread/INFO]: Named entity Pig['Failed to run voice chat at UDP port 1'/7, l='world'] died: se cayó",
+            "[21:46:05] [Server thread/INFO]: Named entity Pig['OutOfMemoryError'/7, l='world'] died: se cayó",
+            "[21:46:05] [Server thread/WARN]: [voicechat] Failed to run voice chat at UDP port 1 (vehicle of Ana) moved wrongly! 1.0",
+            "Stopping server",
+        ] {
+            assert_eq!(after(&[line]), (vec![], false, None), "{line}");
+        }
+        let real = "[21:46:05] [VoiceChatServerThread/ERROR]: [voicechat] Failed to run voice chat at UDP port 24454, make sure";
+        assert_eq!(after(&[real]), (vec![], true, Some("El chat de voz no pudo abrir su puerto".into())));
+        let ends = [
+            "[21:46:05] [Server thread/ERROR]: Encountered an unexpected exception",
+            "[21:46:06] [Server thread/INFO]: Stopping server",
+        ];
+        assert_eq!(after(&ends), (vec![Sign::Breaks, Sign::Closing], true, None));
     }
 
     #[test]
@@ -144,7 +179,7 @@ Caused by: java.io.IOException: Unable to establish loopback connection
         let game = builtin().unwrap().remove(0);
         let mut fall = Fall::default();
         let mut hear = |text: &str| {
-            fall.learn(&game, "paper", &log::parse(&game.log.line, &format!("[21:46:05 INFO]: {text}")));
+            fall.learn(&game, "paper", &log::parse(&game.log.line, &format!("[21:46:05 INFO]: {text}")), true);
             fall.ending()
         };
         assert!(!hear("Saved the game") && !hear("<Ana> Stopping server"));
@@ -158,7 +193,7 @@ Caused by: java.io.IOException: Unable to establish loopback connection
             let mut fall = Fall::default();
             let texts = ["ThreadedAnvilChunkStorage: All dimensions are saved", "Stopping server", "Saving worlds"];
             let heard = |text: &str| log::parse(&game.log.line, &format!("[21:46:05] [Server thread/INFO]: {text}"));
-            texts.iter().chain([&texts[0]]).map(|text| fall.learn(&game, kind, &heard(text))).collect::<Vec<_>>()
+            texts.iter().chain([&texts[0]]).map(|text| fall.learn(&game, kind, &heard(text), true)).collect::<Vec<_>>()
         };
         // La primera es de una copia de seguridad, con el servidor en marcha.
         assert_eq!(signs("forge"), [None, Some(Sign::Closing), None, Some(Sign::Saved)]);

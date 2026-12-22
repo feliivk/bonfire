@@ -29,11 +29,20 @@ pub struct Prefs {
     /// El tamaño de todo, en tanto por ciento.
     pub zoom: u16,
     pub fire_moves: bool,
+    /// El PC no se duerme solo con un servidor encendido.
+    pub stay_awake: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { folded: BTreeSet::new(), on_close: OnClose::Ask, minimize_to_tray: false, zoom: 100, fire_moves: true }
+        Prefs {
+            folded: BTreeSet::new(),
+            on_close: OnClose::Ask,
+            minimize_to_tray: false,
+            zoom: 100,
+            fire_moves: true,
+            stay_awake: true,
+        }
     }
 }
 
@@ -88,6 +97,7 @@ mod tests {
             minimize_to_tray: true,
             zoom: 125,
             fire_moves: false,
+            stay_awake: false,
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);

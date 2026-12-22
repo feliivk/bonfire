@@ -48,6 +48,9 @@ pub(crate) struct Seen {
     pub since: Option<NaiveDateTime>,
 }
 
+/// De cuántas personas se acuerda un servidor.
+const REMEMBERED: usize = 500;
+
 /// Quién ha jugado en un servidor, por su nombre en minúsculas.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -109,6 +112,8 @@ pub struct Keepsake {
 pub struct Belongings {
     pub now: Option<Things>,
     pub kept: Vec<Keepsake>,
+    /// En cuántas copias hay algo suyo que no sirve: son de otra versión del juego.
+    pub foreign: usize,
 }
 
 /// Lo que puede llevar un nombre. El punto es de quien entra desde un móvil o
@@ -194,10 +199,11 @@ fn playtime(raw: &[u8]) -> Option<Duration> {
     ticks.into_iter().find_map(Json::as_u64).map(|ticks| Duration::from_secs(ticks / 20))
 }
 
-/// Qué nombre tiene cada cuenta. El juego lo guarda en una lista y Forge, además,
-/// en otra con otra forma.
-fn accounts(root: &Path, rules: &Players) -> BTreeMap<String, String> {
-    let mut all = BTreeMap::new();
+/// Cada cuenta con su nombre, primero la que entró hace menos: sin cuentas de
+/// pago, un mismo nombre puede tener dos. El juego las guarda en ese orden, y
+/// Forge, además, en otra lista con otra forma.
+fn accounts(root: &Path, rules: &Players) -> Vec<(String, String)> {
+    let (mut all, mut known) = (vec![], HashSet::new());
     for file in &rules.names {
         let Ok(Some(raw)) = files::read(&root.join(file)) else { continue };
         let pairs: Vec<(String, String)> = match serde_json::from_slice(&raw) {
@@ -209,8 +215,11 @@ fn accounts(root: &Path, rules: &Players) -> BTreeMap<String, String> {
             _ => continue,
         };
         for (id, name) in pairs.into_iter().filter(|(id, _)| is_account(id)) {
-            // Va primero quien entró hace menos, y con el nombre que usa ahora.
-            all.entry(id.to_lowercase()).or_insert(name);
+            // La primera vez que sale lleva el nombre que usa ahora.
+            let id = id.to_lowercase();
+            if known.insert(id.clone()) {
+                all.push((id, name));
+            }
         }
     }
     all
@@ -274,6 +283,12 @@ impl Diary {
         let new = || Seen { name: name.into(), last: now, seconds: 0, friend: None, since: None };
         let seen = self.0.entry(name.to_lowercase()).or_insert_with(new);
         *seen = Seen { name: name.into(), last: now, friend, since: seen.since.or(Some(now)), seconds: seen.seconds };
+        // Sin comprobar las cuentas, alguien podría entrar cada vez con otro nombre.
+        while self.0.len() > REMEMBERED {
+            let gone = self.0.iter().filter(|(_, seen)| seen.since.is_none()).min_by_key(|(_, seen)| seen.last);
+            let Some(gone) = gone.map(|(key, _)| key.clone()) else { return };
+            self.0.remove(&gone);
+        }
     }
 
     /// Y que se fue. Sin nombre, todos: se apagó el servidor.
@@ -387,7 +402,6 @@ impl Engine {
         let (root, record) = (server.files(), server.record());
         let mut known = accounts(&root, rules).into_iter().filter(|(_, name)| name.eq_ignore_ascii_case(player));
         let files = |account: &str| places(&rules.things, &record.world, account).collect::<Vec<_>>();
-        // Sin cuentas de pago, un mismo nombre pudo tener dos.
         let found = known.find(|(account, _)| files(account).iter().any(|f| root.join(f).is_file()));
         let (account, _) = found.with_context(|| format!("El juego no guarda nada de {player} en este mundo."))?;
         Ok(Person { files: files(&account), account })
@@ -418,11 +432,17 @@ impl Engine {
             found.sort_by_key(|(_, at, _)| Reverse(*at));
             // Quien no jugó entre dos copias lleva lo mismo en las dos.
             let mut known: HashSet<Vec<u8>> = now.iter().map(|now| now.data.clone()).collect();
+            let mut foreign = 0;
             let kept = found.into_iter().filter_map(|(from, at, raw)| {
                 let then = Sheet::read(&raw).ok()?;
-                known.insert(then.over(now.as_ref(), &rules).ok()?).then_some(Keepsake { from, at, things: then.things })
+                let Ok(merged) = then.over(now.as_ref(), &rules) else {
+                    foreign += 1;
+                    return None;
+                };
+                known.insert(merged).then_some(Keepsake { from, at, things: then.things })
             });
-            Belongings { kept: kept.collect(), now: now.map(|now| now.things) }
+            let kept = kept.collect();
+            Belongings { kept, foreign, now: now.map(|now| now.things) }
         })
         .await
         .map_err(Into::into)
@@ -529,7 +549,8 @@ mod tests {
         let mods = group("ForgeCaps", &[int("mochila", level)]);
         let life = named(5, "Health", &health.to_be_bytes());
         let chest = list("EnderItems", &[pile(chest, vec![])]);
-        let all = [int("DataVersion", version), int("XpLevel", level), life, int("Pos", place), chest, mods];
+        let world = int("WorldUUIDMost", place);
+        let all = [int("DataVersion", version), int("XpLevel", level), life, int("Pos", place), world, chest, mods];
         Sheet::read(&pack(&group("", &all))).unwrap()
     }
 
@@ -548,6 +569,7 @@ mod tests {
                 all.insert(path.join("/"), value);
             })
             .unwrap();
+            assert_eq!(all["Pos"], all["WorldUUIDMost"], "el sitio y su mundo van juntos");
             ["XpLevel", "ForgeCaps/mochila", "Health", "Pos", "EnderItems/0/id"].map(|key| all[key].clone())
         };
         let copy = sheet(3465, 31, 20.0, 1, "nada");
@@ -559,6 +581,25 @@ mod tests {
         assert_eq!(seen(copy.over(None, &rules).unwrap()), ["31", "31", "20", "1", "nada"], "con lo de ahora dañado, entera");
         let error = copy.over(Some(&sheet(3700, 0, 20.0, 2, "diamantes")), &rules).unwrap_err().to_string();
         assert!(error.contains("otra versión"), "{error}");
+    }
+
+    #[test]
+    fn de_dos_cuentas_con_el_mismo_nombre_va_primero_la_ultima() {
+        let dir = std::env::temp_dir().join(format!("bonfire-cuentas-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rules = crate::profile::builtin().unwrap()[0].players.clone().unwrap();
+        let id = |n: u8| format!("{n:08x}-0000-4000-8000-000000000000");
+        let list = format!(
+            r#"[{{"name":"Ana","uuid":"{}"}},{{"name":"Ana","uuid":"{}"}},{{"name":"Luis","uuid":"../x"}}]"#,
+            id(9),
+            id(1)
+        );
+        std::fs::write(dir.join("usercache.json"), list).unwrap();
+        // El de antes no manda sobre el que usa ahora.
+        std::fs::write(dir.join("usernamecache.json"), format!(r#"{{"{}":"AnaVieja","{}":"Eva"}}"#, id(1), id(5))).unwrap();
+        let found: Vec<(String, String)> = accounts(&dir, &rules);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, [(id(9), "Ana".into()), (id(1), "Ana".into()), (id(5), "Eva".to_string())]);
     }
 
     #[test]
@@ -596,5 +637,14 @@ mod tests {
         diary.came("ana", None, at("2026-12-22 20:40:00"));
         diary.went(None, at("2026-12-22 19:00:00"));
         assert_eq!(diary.0["ana"].seconds, 1800);
+
+        // Por muchos nombres que pasen, se queda con los últimos y con quien siga dentro.
+        diary.came("Eva", None, at("2026-12-22 21:00:00"));
+        for n in 0..REMEMBERED as i64 {
+            let now = at("2026-12-22 21:00:00") + chrono::TimeDelta::seconds(n + 1);
+            diary.came(&format!("nadie{n}"), None, now);
+            diary.went(Some(&format!("nadie{n}")), now);
+        }
+        assert_eq!((diary.0.len(), diary.0.contains_key("eva"), diary.0.contains_key("ana")), (REMEMBERED, true, false));
     }
 }

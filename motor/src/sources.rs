@@ -1,7 +1,7 @@
 //! De dónde salen los servidores: PaperMC, Mojang, los cargadores de mods y Java.
 
 pub use crate::http::Download;
-use crate::http::{Hash, Http};
+use crate::http::{Hash, Http, Missing};
 use crate::profile::Source;
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
@@ -212,8 +212,13 @@ impl Sources {
                     channel: String,
                 }
                 let url = format!("{}/v3/projects/paper/versions/{}/builds/latest", self.at.paper, release.version);
-                // Una versión recién anunciada puede no tener nada todavía.
-                release.testing = !matches!(self.http.json::<Latest>(&url).await, Ok(l) if l.channel == "STABLE");
+                release.testing = match self.http.json::<Latest>(&url).await {
+                    Ok(latest) => latest.channel != "STABLE",
+                    // Una versión recién anunciada puede no tener nada todavía.
+                    Err(e) if e.is::<Missing>() => true,
+                    // Que no conteste no dice nada de la versión.
+                    Err(e) => return Err(e),
+                };
                 if !release.testing {
                     break;
                 }
@@ -227,8 +232,15 @@ impl Sources {
     /// como en los modpacks.
     pub async fn build(&self, source: Source, version: &str, loader: Option<&str>) -> Result<Build> {
         // La versión acaba en una dirección y en una ruta del disco.
-        let tame = |t: &str| t.len() < 40 && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-+_".contains(c));
+        let tame =
+            |t: &str| t.len() < 40 && !t.contains("..") && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-+_".contains(c));
         ensure!(tame(version) && loader.is_none_or(tame), "Esa versión no es válida.");
+        let build = self.look_up(source, version, loader).await?;
+        ensure!(tame(&build.label), "El nombre de esa versión no es válido.");
+        Ok(build)
+    }
+
+    async fn look_up(&self, source: Source, version: &str, loader: Option<&str>) -> Result<Build> {
         match source {
             Source::Paper => self.paper_build(version).await,
             Source::Mojang => {

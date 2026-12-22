@@ -7,6 +7,7 @@
 id = "minecraft"
 name = "Minecraft"
 ports = ["tcp:25565"]
+people = ["ops.json", "whitelist.json", "banned-players.json", "banned-ips.json"]
 import = "minecraft"
 icon = "server-icon.png"
 # Casi todos los mapas de aventura funcionan con ellos.
@@ -33,18 +34,21 @@ say = "[MOTD]{name}[/MOTD][AD]{port}[/AD]"
 [[side_ports]]
 name = "Chat de voz"
 proto = "udp"
+mods = ["voicechat"]
 files = ["config/voicechat/voicechat-server.properties", "plugins/voicechat/voicechat-server.properties"]
 line = '^\s*port\s*=\s*(?<port>-?\d+)'
 
 [[side_ports]]
 name = "Chat de voz"
 proto = "udp"
+mods = ["plasmovoice"]
 files = ["config/plasmovoice/config.toml", "plugins/PlasmoVoice/config.toml"]
 line = '^\s*port\s*=\s*(?<port>-?\d+)'
 
 [[side_ports]]
 name = "Mapa"
 proto = "tcp"
+mods = ["bluemap"]
 files = ["config/bluemap/webserver.conf", "plugins/BlueMap/webserver.conf"]
 line = '^\s*port\s*:\s*(?<port>\d+)'
 page = true
@@ -52,6 +56,7 @@ page = true
 [[side_ports]]
 name = "Mapa"
 proto = "tcp"
+mods = ["dynmap"]
 files = ["dynmap/configuration.txt", "plugins/dynmap/configuration.txt"]
 line = '^\s*webserver-port\s*:\s*(?<port>\d+)'
 page = true
@@ -72,11 +77,19 @@ stop = "stop"
 stop_seconds = 90
 say = "say {}"
 strip = "/"
+# Se quitan de lo que se importa: Paper tiene nombres para todos, y el original
+# para algunos.
+[launch.ours]
+port = ["--port", "--server-port", "-p"]
+address = ["--host", "--server-ip", "-h"]
+world = ["--world", "--level-name", "-w"]
+worlds = ["--universe", "--world-dir", "--world-container", "-W"]
 
 [log]
 line = '^\[[^\]]*\d\d:\d\d:\d\d[^\]]*?(?:\] \[[^\]]*/| )(?<level>[A-Z]+)\](?: \[[^\]]*\])?(?::| \([^)]*\)) (?<trace>\[java\.lang\.[\w.$:-]+\]: )?(?<text>.*)$'
 ready = '^Done \([\d.,]+s\)! For help'
-joined = '^(?<player>[^\s\[\]<>/]+)\[/(?<ip>[\d.]+|\[[\da-fA-F:.%]+\]):\d+\] logged in with entity id '
+# Sin direcciones en el registro, ahí pone «IP hidden» o algo parecido.
+joined = '^(?<player>[^\s\[\]<>/]+)\[(?:/(?<ip>[\d.]+|\[[\w:.%]+\]|[\da-fA-F:]+):(?<port>\d+)|[^\]/]*)\] logged in with entity id \d+ at \((?:\[[^\]]*\])?-?\d'
 left = '^(?<player>[^\s\[\]<>/]+) lost connection: '
 broken = '^(?:Encountered an unexpected exception|Failed to start the minecraft server|Minecraft has crashed!)'
 cause = '^(?:Caused by: )?(?<cause>[\w.$]+(?:Exception|Error)\b.*)'
@@ -103,6 +116,7 @@ steps = [
 
 [properties]
 file = "server.properties"
+accounts = "online-mode"
 [properties.fixed]
 server-port = "{port}"
 server-ip = "{address}"
@@ -172,6 +186,7 @@ default = false
 [[properties.known]]
 key = "log-ips"
 label = "Escribir las direcciones IP en el registro"
+help = "Si lo apagas, aquí no se sabrá con qué invitación entra cada amigo."
 type = "toggle"
 default = true
 from = "1.20.2"
@@ -392,12 +407,17 @@ secret = true
 from = "1.21.9"
 
 # Lo que no se copia se vuelve a descargar o a crear. Los mods tampoco van: se
-# quedan como estén, y así una copia de un modpack no pesa medio giga de más.
+# quedan como estén, y así una copia de un modpack no pesa medio giga de más. Ni
+# las copias que hacen algunos mods por su cuenta.
 [backup]
 exclude = [
   "libraries", "versions", "cache", "logs", "crash-reports", ".fabric", "bundler",
-  "*.jar", "mods/*.jar", "mods/*.apagado", "plugins/*.jar", "plugins/*.apagado", "*/session.lock",
+  "*.jar", "mods/*.jar", "mods/*.apagado", "plugins/*.jar", "plugins/*.apagado", "**/session.lock",
+  "backup", "backups", "simplebackups",
 ]
+# El terreno, los jugadores y level.dat. Lo demás es de mods y plugins, y alguno
+# no deja leer lo suyo con el servidor encendido.
+vital = ["**/*.mca", "**/*.dat"]
 before = ["save-off", "save-all flush"]
 saved = '^Saved the (?:game|world)'
 after = ["save-on"]
@@ -405,6 +425,8 @@ after = ["save-on"]
 [operator]
 grant = "op {player}"
 revoke = "deop {player}"
+taken = "kick {player} Ese nombre es de otra persona. Entra con el tuyo."
+file = "ops.json"
 
 # Hasta la 1.20.1, la consola enseña la cuenta entera en vez del nombre.
 # Lo de cada jugador cambió de carpeta en la 26.1.
@@ -428,6 +450,8 @@ stays = [
 place = [
   "Pos", "Dimension", "Rotation", "Motion", "OnGround", "FallDistance", "fall_distance", "FallFlying",
   "SleepingX", "SleepingY", "SleepingZ", "sleeping_pos", "SleepTimer",
+  # Paper apunta aparte en qué mundo está cada cual, y ese es el que mira.
+  "WorldUUIDMost", "WorldUUIDLeast", "world",
 ]
 
 [allowlist]
@@ -965,7 +989,7 @@ summary = "Las reglas normales de Minecraft, sin tocar nada."
 # ── Fallos conocidos ──────────────────────────────────────────
 
 [[problems]]
-pattern = 'Failed to run voice chat at UDP port'
+pattern = '^(?:\[voicechat\] )?Failed to run voice chat at UDP port \d+'
 title = "El chat de voz no pudo abrir su puerto"
 help = "Lo usa otro servidor o programa de este PC. Ciérralo y vuelve a encender este, o cambia el número en la configuración del mod."
 closes = true

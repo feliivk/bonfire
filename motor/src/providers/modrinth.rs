@@ -83,6 +83,8 @@ struct Hashes {
 /// Un archivo publicado, con las dos huellas que pide un paquete para launchers.
 #[derive(Debug)]
 pub(crate) struct Piece {
+    /// El nombre del mod. `name` es el de su archivo.
+    pub title: String,
     pub name: String,
     pub url: String,
     pub sha1: String,
@@ -147,9 +149,11 @@ impl Release {
         (index < self.files.len()).then(|| self.files.swap_remove(index))
     }
 
-    fn piece(mut self) -> Option<Piece> {
+    fn piece(mut self, entries: &[Entry]) -> Option<Piece> {
         let File { url, filename, size, hashes, .. } = self.main()?;
-        safe_name(&filename).then_some(Piece { name: filename, url, sha1: hashes.sha1, sha512: hashes.sha512, size })
+        let entry = entries.iter().find(|e| e.id == self.project_id);
+        let title = entry.map_or_else(|| filename.trim_end_matches(".jar").to_string(), |e| e.title.clone());
+        safe_name(&filename).then_some(Piece { title, name: filename, url, sha1: hashes.sha1, sha512: hashes.sha512, size })
     }
 }
 
@@ -288,6 +292,6 @@ impl Shop<'_> {
         let entries = self.entries(releases.iter().map(|r| r.project_id.clone()).collect()).await?;
         let useless = |id: &str| entries.iter().any(|e| e.id == id && e.client_side == "unsupported");
         releases.retain(|r| !useless(&r.project_id));
-        Ok(releases.into_iter().filter_map(Release::piece).collect())
+        Ok(releases.into_iter().filter_map(|r| r.piece(&entries)).collect())
     }
 }

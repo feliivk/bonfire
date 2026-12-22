@@ -102,8 +102,18 @@ pub struct Record {
     pub backups: BackupPlan,
     #[serde(default)]
     pub schedule: Option<Schedule>,
+    /// El último que tuvo.
+    #[serde(default)]
+    pub schedule_before: Option<Schedule>,
     #[serde(default)]
     pub schedule_done: Option<NaiveDateTime>,
+    /// Los mods con los que se abrió el mundo, si no hay una copia de después. Al
+    /// abrirlo sin alguno, lo que era suyo desaparece.
+    #[serde(default)]
+    pub(crate) opened: BTreeSet<String>,
+    /// La copia que ya lleva lo que hay ahora.
+    #[serde(default)]
+    pub(crate) same: Option<Same>,
     /// Si la ventana se cerró de golpe, así se encuentra el que quedó encendido.
     #[serde(default)]
     pub process: Option<Process>,
@@ -174,7 +184,10 @@ impl Record {
             strangers: BTreeSet::new(),
             backups: BackupPlan { hours: Some(6), keep: 5 },
             schedule: None,
+            schedule_before: None,
             schedule_done: None,
+            opened: BTreeSet::new(),
+            same: None,
             process: None,
             played: None,
             created: Local::now().naive_local(),
@@ -192,13 +205,23 @@ impl Record {
             era: 0,
             eras: vec![],
             schedule: None,
+            schedule_before: None,
             schedule_done: None,
+            opened: BTreeSet::new(),
+            same: None,
             process: None,
             played: None,
             created: Local::now().naive_local(),
             ..self.clone()
         }
     }
+}
+
+/// Una copia y la huella de los archivos que lleva.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub(crate) struct Same {
+    pub copy: String,
+    pub print: String,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -292,9 +315,13 @@ pub struct Access {
     pub operator: bool,
     #[serde(default)]
     pub can_start: bool,
-    /// Con qué nombre entró al juego la última vez.
+    /// Con qué cuenta entra al juego.
     #[serde(default)]
     pub player: Option<String>,
+    /// Otra con la que entró después. El permiso de operador es de la primera hasta
+    /// que se diga que las dos son suyas.
+    #[serde(default)]
+    pub pending: Option<String>,
     /// Si el juego ya sabe que es operador.
     #[serde(default)]
     pub granted: bool,
@@ -403,6 +430,8 @@ pub enum What {
     On,
     OnBy(String),
     Off,
+    /// No terminaba de apagarse, y hubo que cerrarlo.
+    Forced,
     Crashed(String),
     Joined {
         player: String,
@@ -416,8 +445,15 @@ pub enum What {
         friend: Option<String>,
     },
     Backup,
+    /// La copia salió, pero otro programa no dejó leer estos.
+    BackupWithout(Vec<String>),
     BackupFailed(String),
     Restored,
+    /// Quiso jugar con el nombre de quien manda.
+    Posed {
+        player: String,
+        friend: Option<String>,
+    },
     Kicked(String),
     Banned(String),
     Pardoned(String),
@@ -433,6 +469,7 @@ pub enum What {
 /// Cómo estaba todo al arrancar, para saber si hace falta reiniciar.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Launched {
+    pub port: u16,
     pub properties: BTreeMap<String, String>,
     pub memory: u32,
     pub advanced: Advanced,
@@ -472,6 +509,10 @@ pub(crate) struct State {
     pub falls: Vec<Instant>,
     pub warned: Option<(NaiveDateTime, i64)>,
     pub backup_tried: Option<NaiveDateTime>,
+    /// Por qué no salió la última copia automática.
+    pub backup_trouble: Option<String>,
+    /// Los que no se dejaron leer la última vez.
+    pub missed: Vec<String>,
 }
 
 impl State {
@@ -551,6 +592,8 @@ impl Server {
                 falls: vec![],
                 warned: None,
                 backup_tried: None,
+                backup_trouble: None,
+                missed: vec![],
             }),
             busy: Default::default(),
             host: Default::default(),
@@ -611,6 +654,16 @@ impl Server {
         state.events.truncate(EVENTS);
         // Es solo un diario: si no se puede guardar, el servidor sigue.
         let _ = files::save_json(&self.dir.join("actividad.json"), &state.events);
+    }
+
+    /// Deja dicho en la consola qué archivos no pasaron, si hubo alguno.
+    pub(crate) fn left_out(&self, odd: &[String]) {
+        if odd.is_empty() {
+            return;
+        }
+        let few = odd.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+        let more = if odd.len() > 5 { "…" } else { "" };
+        self.state().push(Level::Warn, &format!("Se quedaron fuera, porque Windows no admite su nombre: {few}{more}"));
     }
 
     /// Cambia lo que se apunta de quien juega.

@@ -1,8 +1,10 @@
 //! El motor de bonfire: crea, arranca y cuida los servidores.
 
+mod accounts;
 pub mod addons;
 mod allowlist;
 pub mod art;
+mod awake;
 pub mod backup;
 mod care;
 pub mod command;
@@ -50,7 +52,7 @@ pub mod version;
 mod why;
 pub mod worlds;
 
-pub use care::interrupt_if_asked;
+pub use care::{NotSaved, interrupt_if_asked};
 pub use detect::{Found, Shape};
 pub use downloads::{Arrival, Arrivals, Arrived};
 pub use engine::*;

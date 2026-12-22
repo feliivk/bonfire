@@ -16,9 +16,10 @@ use crate::tree::Tree;
 use crate::worlds::{self, World};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Local, NaiveDateTime, Utc};
-use serde::Deserialize;
-use serde_json::Value as Json;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, de};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -252,11 +253,13 @@ fn prism_card(text: &str) -> Option<(String, Card)> {
 /// exportar una pone el suyo dentro.
 fn picture(tree: &Tree, key: &str) -> Option<Vec<u8>> {
     files::inside(key)?;
-    let own = DRAWN.iter().find_map(|end| tree.bytes(&format!("{key}.{end}"), 8 << 20));
+    let own = DRAWN.iter().find_map(|end| tree.bytes(&format!("{key}.{end}"), PICTURE));
     own.or_else(|| shared_picture(tree.folder()?, key))
 }
 
 const DRAWN: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+/// Ningún dibujo pesa más que esto.
+const PICTURE: u64 = 8 << 20;
 
 fn shared_picture(instance: &Path, key: &str) -> Option<Vec<u8>> {
     files::inside(key)?;
@@ -266,76 +269,207 @@ fn shared_picture(instance: &Path, key: &str) -> Option<Vec<u8>> {
 
 // ── La aplicación de CurseForge ───────────────────────────────
 
-fn word(value: &Json) -> Option<String> {
-    let text = value.as_str().map(String::from).or_else(|| value.as_u64().filter(|n| *n != 0).map(|n| n.to_string()))?;
-    Some(text.trim().to_string()).filter(|t| !t.is_empty())
+/// Un texto o un número de la ficha. De cualquier otra cosa no se guarda nada: son
+/// archivos muy grandes, y uno puede estar escrito para llenar la memoria.
+#[derive(Clone, Default)]
+struct Word(Option<String>);
+
+impl<'de> Deserialize<'de> for Word {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Word, D::Error> {
+        struct Any;
+        impl<'de> Visitor<'de> for Any {
+            type Value = Word;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("un dato")
+            }
+            fn visit_str<E: de::Error>(self, text: &str) -> Result<Word, E> {
+                Ok(Word(Some(text.trim().to_string()).filter(|t| !t.is_empty())))
+            }
+            // El cero es su manera de decir que no hay.
+            fn visit_u64<E: de::Error>(self, number: u64) -> Result<Word, E> {
+                Ok(Word((number != 0).then(|| number.to_string())))
+            }
+            fn visit_i64<E: de::Error>(self, _: i64) -> Result<Word, E> {
+                Ok(Word(None))
+            }
+            fn visit_f64<E: de::Error>(self, _: f64) -> Result<Word, E> {
+                Ok(Word(None))
+            }
+            fn visit_bool<E: de::Error>(self, _: bool) -> Result<Word, E> {
+                Ok(Word(None))
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<Word, E> {
+                Ok(Word(None))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Word, A::Error> {
+                while list.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Word(None))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Word, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Word(None))
+            }
+        }
+        from.deserialize_any(Any)
+    }
+}
+
+/// `null` es como no estar.
+fn maybe<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(from: D) -> Result<T, D::Error> {
+    Ok(Option::deserialize(from)?.unwrap_or_default())
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Curse {
+    name: Word,
+    game_version: Word,
+    #[serde(rename = "projectID")]
+    project: Word,
+    #[serde(rename = "fileID")]
+    file: Word,
+    profile_image_path: Word,
+    #[serde(deserialize_with = "maybe")]
+    base_mod_loader: CurseLoader,
+    #[serde(deserialize_with = "maybe")]
+    installed_modpack: CursePack,
+    #[serde(deserialize_with = "maybe")]
+    manifest: CurseList,
+    #[serde(deserialize_with = "maybe")]
+    modpack_overrides: Vec<Word>,
+    #[serde(deserialize_with = "maybe")]
+    installed_addons: Vec<CurseAddon>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct CurseLoader {
+    name: Word,
+    minecraft_version: Word,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct CursePack {
+    #[serde(rename = "addonID")]
+    addon: Word,
+    name: Word,
+    #[serde(deserialize_with = "maybe")]
+    installed_file: CurseFile,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct CurseList {
+    name: Word,
+    version: Word,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct CurseAddon {
+    #[serde(rename = "addonID")]
+    addon: Word,
+    name: Word,
+    primary_author: Word,
+    thumbnail_url: Word,
+    #[serde(rename = "webSiteURL")]
+    site: Word,
+    file_name_on_disk: Word,
+    #[serde(deserialize_with = "maybe")]
+    installed_file: CurseFile,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct CurseFile {
+    id: Word,
+    file_name: Word,
+    file_name_on_disk: Word,
+    file_date: Word,
+    #[serde(deserialize_with = "maybe")]
+    game_version: Vec<Word>,
+    #[serde(deserialize_with = "maybe")]
+    hashes: Vec<CurseHash>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct CurseHash {
+    #[serde(rename = "type")]
+    kind: Word,
+    value: Word,
 }
 
 fn curse(tree: &Tree) -> Result<Instance> {
     let raw = tree.bytes(CURSE, 128 << 20).unwrap_or_default();
-    let told: Json = serde_json::from_slice(&raw).context("La ficha de esa instancia está dañada.")?;
-    let loader = &told["baseModLoader"];
-    let version = word(&told["gameVersion"]).or_else(|| word(&loader["minecraftVersion"]));
+    let told: Curse = serde_json::from_slice(&raw).context("La ficha de esa instancia está dañada.")?;
+    let loader = &told.base_mod_loader;
+    let version = told.game_version.0.clone().or_else(|| loader.minecraft_version.0.clone());
     let version = version.context("Esa instancia no dice qué Minecraft usa.")?;
-    let (source, loader) = match word(&loader["name"]) {
-        Some(name) => packs::loader(&name, &version)?,
+    let (source, loader) = match &loader.name.0 {
+        Some(name) => packs::loader(name, &version)?,
         None => (Source::Mojang, None),
     };
-    let brought = told["modpackOverrides"].as_array().into_iter().flatten().filter_map(|o| o.as_str());
+    let brought = told.modpack_overrides.iter().filter_map(|o| o.0.as_deref());
     Ok(Instance {
-        name: word(&told["name"]).unwrap_or_default(),
         target: (source, version, loader),
-        icon: word(&told["profileImagePath"]).filter(|_| tree.folder().is_some()).and_then(|p| std::fs::read(p).ok()),
+        icon: told.profile_image_path.0.as_ref().filter(|_| tree.folder().is_some()).and_then(|p| drawn(Path::new(p))),
         pack: curse_pack(&told),
         more: more(tree, "", folders(brought)),
         game: String::new(),
-        cards: curse_cards(&told),
+        name: told.name.0.unwrap_or_default(),
+        cards: told.installed_addons.into_iter().filter_map(curse_card).collect(),
     })
 }
 
-fn curse_pack(told: &Json) -> Option<PackInfo> {
-    let (pack, list) = (&told["installedModpack"], &told["manifest"]);
-    let project = word(&pack["addonID"]).or_else(|| word(&told["projectID"]))?;
+/// La imagen que hay en una ruta escrita en la ficha, que puede ser de cualquiera.
+fn drawn(path: &Path) -> Option<Vec<u8>> {
+    let near = !detect::elsewhere(path) && path.metadata().is_ok_and(|info| info.is_file() && info.len() <= PICTURE);
+    std::fs::read(path).ok().filter(|_| near)
+}
+
+fn curse_pack(told: &Curse) -> Option<PackInfo> {
+    let (pack, list) = (&told.installed_modpack, &told.manifest);
+    let project = pack.addon.0.clone().or_else(|| told.project.0.clone())?;
+    let first = |all: &[&Word]| all.iter().find_map(|word| word.0.clone()).unwrap_or_default();
     Some(PackInfo {
         provider: Provider::CurseForge,
         slug: project.clone(),
         project,
-        title: word(&pack["name"]).or_else(|| word(&list["name"])).or_else(|| word(&told["name"])).unwrap_or_default(),
-        upload: word(&pack["installedFile"]["id"]).or_else(|| word(&told["fileID"])).unwrap_or_default(),
-        version: word(&list["version"]).unwrap_or_default(),
+        title: first(&[&pack.name, &list.name, &told.name]),
+        upload: first(&[&pack.installed_file.id, &told.file]),
+        version: first(&[&list.version]),
         icon: None,
     })
 }
 
-fn curse_cards(told: &Json) -> HashMap<String, Card> {
-    told["installedAddons"].as_array().into_iter().flatten().filter_map(curse_card).collect()
-}
-
-fn curse_card(one: &Json) -> Option<(String, Card)> {
-    let upload = &one["installedFile"];
-    let file = word(&one["fileNameOnDisk"]).or_else(|| word(&upload["fileNameOnDisk"])).or_else(|| word(&upload["fileName"]))?;
+fn curse_card(one: CurseAddon) -> Option<(String, Card)> {
+    let upload = one.installed_file;
+    let file = one.file_name_on_disk.0.or(upload.file_name_on_disk.0).or(upload.file_name.0)?;
     let file = file.strip_suffix(".disabled").unwrap_or(&file).to_string();
-    let project = word(&one["addonID"]).filter(|_| file.ends_with(".jar"))?;
-    let says = |side: &str| upload["gameVersion"].as_array().into_iter().flatten().any(|v| v == side);
+    let project = one.addon.0.filter(|_| file.ends_with(".jar"))?;
+    let says = |side: &str| upload.game_version.iter().any(|v| v.0.as_deref() == Some(side));
     let for_players = says("Client") && !says("Server");
-    let hash =
-        |kind: u64| upload["hashes"].as_array().into_iter().flatten().find(|h| h["type"] == kind).and_then(|h| word(&h["value"]));
+    // El tipo 1 es SHA-1.
+    let sha1 = upload.hashes.into_iter().find(|hash| hash.kind.0.as_deref() == Some("1")).and_then(|hash| hash.value.0);
     let theirs = |url: &String| url.starts_with("https://www.curseforge.com/");
     let record = Installed {
         provider: Provider::CurseForge,
-        page: word(&one["webSiteURL"]).filter(theirs).unwrap_or_else(|| Provider::CurseForge.mod_page(&project)),
+        page: one.site.0.filter(theirs).unwrap_or_else(|| Provider::CurseForge.mod_page(&project)),
         project,
-        title: word(&one["name"]).unwrap_or_default(),
-        author: word(&one["primaryAuthor"]).unwrap_or_default(),
-        icon: word(&one["thumbnailUrl"]).filter(|u| u.starts_with("https://")),
-        upload: word(&upload["id"]).unwrap_or_default(),
-        date: word(&upload["fileDate"]).and_then(|d| day(&d)),
+        title: one.name.0.unwrap_or_default(),
+        author: one.primary_author.0.unwrap_or_default(),
+        icon: one.thumbnail_url.0.filter(|u| u.starts_with("https://")),
+        upload: upload.id.0.unwrap_or_default(),
+        date: upload.file_date.0.and_then(|d| day(&d)),
         file: file.clone(),
         friends: !for_players,
         for_players,
         ..Installed::default()
     };
-    Some((file, Card { record, sha1: hash(1).unwrap_or_default() }))
+    Some((file, Card { record, sha1: sha1.unwrap_or_default() }))
 }
 
 fn day(text: &str) -> Option<NaiveDateTime> {
@@ -364,7 +498,8 @@ fn more(tree: &Tree, game: &str, brought: Vec<String>) -> HashSet<String> {
             let rest =
                 if game.is_empty() { Some(name.as_str()) } else { name.strip_prefix(game).and_then(|r| r.strip_prefix('/')) };
             if let Some((top, _)) = rest.and_then(|r| r.split_once('/')) {
-                *sizes.entry(top).or_default() += size;
+                let sum = sizes.entry(top).or_default();
+                *sum = sum.saturating_add(*size);
             }
         }
         out.extend(sizes.into_iter().filter(|(_, size)| *size < HEAVY).map(|(top, _)| top.to_string()));
@@ -402,6 +537,8 @@ impl Instance {
             memory: None,
             world: usual_world(),
             has_world: false,
+            away: None,
+            lost: None,
             settings: BTreeMap::new(),
             applied: BTreeMap::new(),
             port: None,
@@ -409,7 +546,7 @@ impl Instance {
             icon: self.icon.clone(),
             mods: detect::jars(tree, &format!("{}mods", self.game)).len(),
             files: vec![],
-            size: tree.files.iter().filter(|(name, _)| self.place(name).is_some()).map(|(_, size)| size).sum(),
+            size: tree.weigh(&|name| self.place(name).is_some()),
             running: false,
             accepted: false,
             pack: self.pack.clone(),
@@ -431,12 +568,12 @@ impl Engine {
         place: Place,
     ) -> Result<Vec<Installed>> {
         let Place { root: to, mods: folder, loaders } = place;
-        let progress = self.progress(server, "Copiando los mods y su configuración");
+        let (progress, one) = (self.progress(server, "Copiando los mods y su configuración"), server.clone());
         let copy = move || -> Result<Vec<Installed>> {
             let place = |name: &str| instance.place(name);
-            let total = tree.files.iter().filter(|(name, _)| place(name).is_some()).map(|(_, size)| size).sum();
+            let total = tree.weigh(&|name| place(name).is_some());
             files::check_room(&to, total)?;
-            tree.copy(&to, &place, &adding(|done| progress(done, Some(total))))?;
+            one.left_out(&tree.copy(&to, &place, &adding(|done| progress(done, Some(total))))?);
             // El Minecraft original no lleva mods, y entonces ya está.
             let Some(folder) = folder else { return Ok(vec![]) };
             let mut records: Vec<Installed> = instance.cards.into_values().map(|c| c.record).collect();
@@ -557,12 +694,12 @@ pub(crate) fn worlds(homes: &[PathBuf]) -> Vec<World> {
 pub(crate) fn known(homes: &[PathBuf]) -> HashMap<String, Installed> {
     let mut out = HashMap::new();
     for dir in homes.iter().flat_map(|home| each(home)) {
-        let raw = std::fs::read(dir.join(CURSE)).ok();
-        let cards = raw.and_then(|raw| Some(curse_cards(&serde_json::from_slice(&raw).ok()?))).unwrap_or_default();
+        let told = std::fs::read(dir.join(CURSE)).ok().and_then(|raw| serde_json::from_slice::<Curse>(&raw).ok());
+        let cards = told.into_iter().flat_map(|told| told.installed_addons).filter_map(curse_card);
         let index = GAMES.map(|game| dir.join(game).join("mods").join(".index"));
         let files = index.iter().filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten();
         let more = files.filter_map(|e| prism_card(&std::fs::read_to_string(e.path()).ok()?));
-        let all = cards.into_iter().chain(more).map(|(_, card)| card);
+        let all = cards.chain(more).map(|(_, card)| card);
         out.extend(all.filter(|c| !c.sha1.is_empty()).map(|c| (c.sha1.to_lowercase(), c.record)));
     }
     out

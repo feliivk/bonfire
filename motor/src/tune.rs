@@ -6,11 +6,11 @@ use crate::command::{self, line, split_memory, words};
 use crate::engine::{Engine, check_name};
 use crate::files;
 use crate::java;
-use crate::profile::{Profile, Property, Template, Value};
-use crate::properties::WORLD;
+use crate::profile::{Profile, Property, Said, Template, Value};
+use crate::properties::{self, WORLD};
 use crate::schedule::Schedule;
 use crate::server::{Phase, Record, Server};
-use crate::setup::check_group;
+use crate::setup::{check_group, same_group};
 use anyhow::{Context, Result, ensure};
 use chrono::Local;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ pub(crate) fn keep_lines(server: &Server, game: &Profile) -> Result<()> {
     let record = server.record();
     let Some(rules) = game.properties.as_ref().filter(|_| record.todo.is_empty()) else { return Ok(()) };
     let raw = files::read(&server.files().join(&rules.file))?.unwrap_or_default();
-    let (mut told, mut own) = game.adopt(&record.version, &crate::properties::read(&String::from_utf8_lossy(&raw)));
+    let (mut told, mut own) = game.adopt(&record.version, &properties::read(&files::text(&raw)));
     let chosen = |key: &String| record.settings.contains_key(key);
     told.retain(|key, value| !chosen(key) && game.setting(key).is_some_and(|s| s.default != *value));
     own.retain(|key, _| game.owner_of(&record.version, key).is_some_and(|s| !chosen(&s.key)));
@@ -90,7 +90,7 @@ impl Engine {
         let game = self.game(&record.game)?;
         let Some(rules) = &game.properties else { return Ok(vec![]) };
         let raw = files::read(&server.files().join(&rules.file))?.unwrap_or_default();
-        let lines = crate::properties::read(&String::from_utf8_lossy(&raw));
+        let lines = properties::read(&files::text(&raw));
         Ok(game.listing(&record.version, &lines, &facts.properties))
     }
 
@@ -103,10 +103,9 @@ impl Engine {
         let all = self.properties(id)?;
         let known = all.iter().find(|p| p.key == key).context("Esa propiedad no existe.")?;
         ensure!(known.input.accepts(&value), "Ese valor no sirve para {key}.");
-        let text = value.to_string();
+        let mut text = value.to_string();
         if key == WORLD {
-            let plain = files::inside(&text).is_some_and(|p| p.components().count() == 1);
-            ensure!(plain, "Ese nombre no sirve para la carpeta del mundo.");
+            text = properties::folder(&text).ok().context("Ese nombre no sirve para la carpeta del mundo.")?;
         }
         self.edit(id, |r| {
             if key == WORLD {
@@ -125,14 +124,21 @@ impl Engine {
 
     /// Vacío, lo saca del grupo.
     pub fn set_group(&self, id: &str, group: &str) -> Result<()> {
-        let group = check_group(group)?;
+        let group = self.spelled(check_group(group)?);
         self.edit(id, |r| r.group = group)
+    }
+
+    /// Como ya se escribe ese grupo. En la portada, «Amigos» y «amigos» son el mismo.
+    pub(crate) fn spelled(&self, group: String) -> String {
+        let known = self.servers().iter().map(|s| s.record().group.clone()).find(|g| same_group(g, &group));
+        known.unwrap_or(group)
     }
 
     /// Le cambia el nombre a un grupo entero.
     pub fn rename_group(&self, old: &str, new: &str) -> Result<()> {
         let new = check_group(new)?;
-        for server in self.servers().iter().filter(|s| s.record().group == old) {
+        let new = if same_group(old, &new) { new } else { self.spelled(new) };
+        for server in self.servers().iter().filter(|s| same_group(&s.record().group, old)) {
             server.edit(|r| r.group = new.clone())?;
         }
         self.touch();
@@ -197,17 +203,24 @@ impl Engine {
                 version.unwrap_or_default(),
                 build.java
             );
+            ensure!(!java::narrow(java), "Ese Java es de 32 bits, y con él un servidor no puede usar la memoria que necesita.");
         }
         // La memoria tiene su propio ajuste; escrita aquí también, mandaría la
         // última y no se sabría cuál.
         let (memory, jvm) = split_memory(words(&new.jvm));
+        let (args, taken) = self.game(&record.game)?.launch.ours.part(words(&new.args));
+        ensure!(
+            taken == Said::default(),
+            "Quita «{}»: el puerto, la dirección y el mundo los pone bonfire, y se cambian en Ajustes.",
+            line(&taken.words)
+        );
         let filled = |text: String| Some(text).filter(|t| !t.is_empty());
         self.edit(id, |r| {
             r.memory = memory.unwrap_or(r.memory);
             r.advanced.java = java;
             r.advanced.jvm = filled(line(&jvm));
             r.advanced.start = filled(line(&words(&new.start)));
-            r.advanced.args = line(&words(&new.args));
+            r.advanced.args = line(&args);
         })
     }
 
@@ -215,7 +228,7 @@ impl Engine {
     pub fn command_line(&self, id: &str) -> Result<String> {
         let record = self.server(id)?.record();
         let build = record.build.as_ref().context("Todavía no está instalado.")?;
-        let own = record.advanced.java.clone().filter(|p| p.is_file());
+        let own = record.advanced.java.clone().filter(|p| java::serves(p, build.java));
         let found = || java::find(&self.0.dirs, java::choose(build.java), self.0.system_java);
         let program = own.or_else(found).unwrap_or_else(|| "java".into());
         let launch = &self.game(&record.game)?.launch;
@@ -244,6 +257,8 @@ impl Engine {
     pub fn set_schedule(&self, id: &str, schedule: Option<Schedule>) -> Result<()> {
         let now = Local::now().naive_local();
         self.edit(id, |r| {
+            // Al volver a ponerlo se propone el que había.
+            r.schedule_before = r.schedule.or(r.schedule_before);
             r.schedule = schedule;
             r.schedule_done = schedule.and_then(|s| s.last(now)).map(|e| e.at);
         })
@@ -262,7 +277,15 @@ impl Engine {
         all
     }
 
-    /// Guarda los ajustes de un servidor para usarlos en otros.
+    /// La plantilla que se perdería al guardar otra con ese nombre.
+    pub fn template_named(&self, id: &str, name: &str) -> Option<String> {
+        let folder = self.0.dirs.templates().join(&self.server(id).ok()?.record().game);
+        let old: Template = files::read_json(&folder.join(format!("{}.json", files::slug(name)))).ok()??;
+        Some(old.name)
+    }
+
+    /// Guarda los ajustes de un servidor para usarlos en otros. Si ya hay una con ese
+    /// nombre, la cambia por esta.
     pub fn save_template(&self, id: &str, name: &str) -> Result<()> {
         let record = self.server(id)?.record();
         let name = check_name(name)?;
@@ -283,12 +306,29 @@ impl Engine {
         if let Some(host) = host {
             host.shutdown().await;
         }
-        let folders = [server.dir.clone(), self.0.dirs.backups(id)];
-        tokio::task::spawn_blocking(move || trash::delete_all(folders.iter().filter(|f| f.exists())))
-            .await?
-            .context("No se pudo mover a la papelera. Cierra las ventanas que tengan abierta esa carpeta.")?;
+        self.discard(&server.dir).await?;
         self.0.servers.lock().unwrap().remove(id);
         self.touch();
-        Ok(())
+        // Van después: si el servidor no se pudo borrar, sus copias siguen.
+        let copies = self.0.dirs.backups(id);
+        let left = || format!("El servidor ya no está, pero sus copias siguen en «{}».", copies.display());
+        self.discard(&copies).await.with_context(left)
+    }
+
+    /// Lo quita del disco. Se puede recuperar desde la papelera del sistema.
+    pub(crate) async fn discard(&self, path: &Path) -> Result<()> {
+        let (path, bin) = (path.to_path_buf(), self.0.places.bin);
+        tokio::task::spawn_blocking(move || {
+            if !path.exists() {
+                return Ok(());
+            }
+            let done = match bin {
+                true => trash::delete(&path).map_err(anyhow::Error::from),
+                false if path.is_dir() => std::fs::remove_dir_all(&path).map_err(Into::into),
+                false => std::fs::remove_file(&path).map_err(Into::into),
+            };
+            done.context("No se pudo mover a la papelera. Cierra lo que lo tenga abierto y repítelo.")
+        })
+        .await?
     }
 }

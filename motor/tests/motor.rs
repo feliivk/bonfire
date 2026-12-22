@@ -3,7 +3,7 @@
 mod comun;
 
 use chrono::Datelike;
-use comun::origen::{Origin, put};
+use comun::origen::{Origin, put, side_mods};
 use comun::*;
 use motor::art::Flame;
 use motor::backup::Reason;
@@ -122,15 +122,18 @@ async fn copias_con_el_servidor_encendido_y_vuelta_atras() {
     assert_eq!((copy.reason, copy.version.as_str()), (Reason::Manual, "26.3"));
 
     // Con el servidor encendido no se restaura.
-    assert!(engine.restore(&id, &copy.file).await.is_err());
+    assert!(engine.restore(&id, &copy.file, false).await.is_err());
     engine.stop(&id).await.unwrap();
     phase(&engine, Phase::Off).await;
     std::fs::write(files.join("world/level.dat"), "roto").unwrap();
-    engine.restore(&id, &copy.file).await.unwrap();
+    engine.restore(&id, &copy.file, false).await.unwrap();
     assert_eq!(text(files.join("world/level.dat")), "mundo nuevo");
     assert!(files.join("server.jar").exists());
-    let reasons: Vec<Reason> = engine.snapshot().servers[0].backups.iter().map(|b| b.reason).collect();
-    assert_eq!(reasons, [Reason::Safety, Reason::Manual]);
+    let reasons = || engine.snapshot().servers[0].backups.iter().map(|b| b.reason).collect::<Vec<_>>();
+    assert_eq!(reasons(), [Reason::Safety, Reason::Manual]);
+    // Lo que hay ahora ya está guardado: no hace falta otra igual.
+    engine.restore(&id, &copy.file, false).await.unwrap();
+    assert_eq!(reasons(), [Reason::Safety, Reason::Manual]);
 
     // El reloj del PC estuvo adelantado, y la copia de ahora sale como la más vieja.
     for day in 1..=6 {
@@ -139,7 +142,7 @@ async fn copias_con_el_servidor_encendido_y_vuelta_atras() {
     // Desde que se hizo, el mundo cambió de carpeta: al volver, es la de entonces.
     engine.set_property(&id, "level-name", Value::Text("otro".into())).unwrap();
     assert_eq!(view(&engine, &id).record.world, "otro");
-    engine.restore(&id, &copy.file).await.unwrap();
+    engine.restore(&id, &copy.file, false).await.unwrap();
     let now = view(&engine, &id);
     assert_eq!(now.record.world, "world");
     let made = now.backups.iter().filter(|b| b.reason == Reason::Safety && b.at.year() < 2099).count();
@@ -149,6 +152,37 @@ async fn copias_con_el_servidor_encendido_y_vuelta_atras() {
     assert!(text(files.join("server.properties")).contains("level-name=world"));
     engine.shutdown().await;
     assert_eq!(engine.snapshot().servers[0].phase, Phase::Off);
+}
+
+/// Un plugin puede tener su base de datos bloqueada, y por eso no se queda sin copia
+/// todo lo demás.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn lo_que_no_se_pudo_copiar_se_dice_una_vez() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("bloqueado"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Bloqueado")).await;
+    let files = engine.server_folder(&id).unwrap();
+    put(&files, "world/level.dat", "mundo");
+    put(&files, "plugins/mapa/x.mv.db", "datos");
+    let held = std::fs::File::options().read(true).write(true).open(files.join("plugins/mapa/x.mv.db")).unwrap();
+    held.lock().unwrap();
+    let last = || view(&engine, &id).events[0].what.clone();
+    engine.backup(&id).await.unwrap();
+    assert_eq!(last(), What::BackupWithout(vec!["plugins/mapa/x.mv.db".into()]));
+    engine.backup(&id).await.unwrap();
+    assert_eq!(last(), What::Backup);
+    drop(held);
+
+    // Sin poder guardar lo de ahora no se cambia por lo de una copia, salvo que se
+    // pida. Entonces queda aparte.
+    let world = std::fs::File::options().read(true).write(true).open(files.join("world/level.dat")).unwrap();
+    world.lock().unwrap();
+    let copy = view(&engine, &id).backups[0].file.clone();
+    let error = engine.restore(&id, &copy, false).await.unwrap_err();
+    assert!(error.downcast_ref::<NotSaved>().is_some_and(|e| e.0.contains("world/level.dat")), "{error:#}");
+    assert_eq!(view(&engine, &id).backups.len(), 2);
+    engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -234,6 +268,9 @@ async fn el_chat_de_voz_y_el_mapa_tambien_llegan() {
     let voice = UdpSocket::bind(("127.0.0.1", numbers.0)).await.unwrap();
     let map = TcpListener::bind(("127.0.0.1", numbers.1)).await.unwrap();
     let files = engine.server_folder(&id).unwrap();
+    // Del que ya se quitó solo queda su archivo, y su puerto no es para nadie.
+    put(&files, "plugins/dynmap/configuration.txt", format!("webserver-port: {}\n", port()));
+    side_mods(&files);
     for (file, body) in [
         ("plugins/voicechat/voicechat-server.properties", format!("# port=1\nport={}\nbind_address=\n", numbers.0)),
         ("plugins/BlueMap/webserver.conf", format!("enabled: true\n  port: {}\n", numbers.1)),
@@ -250,7 +287,8 @@ async fn el_chat_de_voz_y_el_mapa_tambien_llegan() {
     assert!(now.sides[0].blocked && now.sides[0].page.is_none());
 
     let page = now.sides[1].page.clone().unwrap();
-    let mut visit = TcpStream::connect(page.trim_start_matches("http://")).await.unwrap();
+    let number = page.strip_prefix("http://amigo-1.localhost:").expect("cada amigo, con su nombre").parse::<u16>().unwrap();
+    let mut visit = TcpStream::connect(("127.0.0.1", number)).await.unwrap();
     visit.write_all(b"hola").await.unwrap();
     let (mut arrived, mut heard) = (map.accept().await.unwrap().0, [0; 4]);
     arrived.read_exact(&mut heard).await.unwrap();
@@ -276,6 +314,7 @@ async fn el_puerto_de_la_voz_es_para_el_servidor_propio() {
     let (voice, map) = (port(), port());
     let talks = |engine: &Engine, id: &str, opens: Option<u16>| {
         let files = engine.server_folder(id).unwrap();
+        side_mods(&files);
         for (file, body) in [
             ("plugins/voicechat/voicechat-server.properties", format!("port={}\n", opens.unwrap_or(voice))),
             ("plugins/BlueMap/webserver.conf", format!("port: {map}\n")),
@@ -304,12 +343,12 @@ async fn el_puerto_de_la_voz_es_para_el_servidor_propio() {
     talks(&me, &other, Some(voice));
     me.start(&mine).await.unwrap();
     until(&me, "el mío encendido", |_| view(&me, &mine).phase == Phase::On).await;
-    // La página de mi amigo se abre en otro sitio; su voz no puede.
-    let moved = |s: &Snapshot| s.guests[0].sides[1].page.is_some();
-    let now = until(&me, "la página en otro sitio", moved).await.guests.remove(0);
+    // La voz de mi amigo deja su puerto. Lo demás ni se entera.
+    let gave_way = |s: &Snapshot| s.guests[0].sides[0].blocked;
+    let now = until(&me, "que la voz de mi amigo deje el puerto", gave_way).await.guests.remove(0);
     assert_eq!((now.phase, now.address), (GuestPhase::Online, before.address), "sigo en la partida");
-    assert!(now.sides[0].blocked && !now.sides[1].blocked);
-    assert_ne!(now.sides[1].page, before.sides[1].page);
+    assert!(!now.sides[1].blocked && now.sides[1].page.is_some());
+    assert_eq!(now.sides[1].page, before.sides[1].page);
 
     let why = me.start(&other).await.unwrap_err().to_string();
     assert!(why.contains("«Mío»") && why.contains(&voice.to_string()), "{why}");
@@ -455,7 +494,7 @@ async fn plugins_con_sus_dependencias_y_cambio_de_version() {
     // Encendido no se quitan, porque Windows no deja borrar algo abierto.
     engine.start(&id).await.unwrap();
     phase(&engine, Phase::On).await;
-    assert!(engine.remove_addon(&id, "bluemap-1.0.jar").is_err());
+    assert!(engine.remove_addon(&id, "bluemap-1.0.jar").await.is_err());
     assert!(engine.update(&id, "26.4.1").await.is_err());
     engine.stop(&id).await.unwrap();
     phase(&engine, Phase::Off).await;
@@ -485,8 +524,27 @@ async fn plugins_con_sus_dependencias_y_cambio_de_version() {
     );
     let server = engine.snapshot().servers.remove(0);
     assert_eq!((server.record.version.as_str(), server.backups[0].reason), ("26.4.1", Reason::Safety));
-    engine.remove_addon(&id, "bluemap-2.0.jar").unwrap();
+
+    // Si el antivirus se lleva el programa, se vuelve a bajar y nada más cambia.
+    let program = engine.server_folder(&id).unwrap().join("server.jar");
+    std::fs::remove_file(&program).unwrap();
+    engine.reinstall(&id).await.unwrap();
+    let again = view(&engine, &id);
+    assert!(program.exists());
+    assert_eq!((&again.record.build, again.backups.len()), (&server.record.build, server.backups.len()));
+    engine.remove_addon(&id, "bluemap-2.0.jar").await.unwrap();
     assert_eq!(state(&engine).len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn una_lista_de_amigos_danada_se_aparta_y_se_dice() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("lista-danada"));
+    put(&home.0, "conexiones.json", "[{\"id\": 1, \"co");
+    let engine = open(&home.0, &origin).await.unwrap();
+    let now = engine.snapshot();
+    assert!(now.guests.is_empty() && now.warnings.len() == 1 && now.warnings[0].contains("otro código"), "{:?}", now.warnings);
+    assert_eq!(text(home.0.join("conexiones.dañado.json")), "[{\"id\": 1, \"co");
+    engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -530,4 +588,9 @@ async fn sigue_su_horario() {
     phase(&engine, Phase::On).await;
     engine.edit(&id, |r| (r.schedule, r.schedule_done) = (window(-60, -1), None)).unwrap();
     phase(&engine, Phase::Off).await;
+    // Al quitarlo no se olvida: se propone si se vuelve a poner.
+    engine.set_schedule(&id, None).unwrap();
+    engine.set_schedule(&id, None).unwrap();
+    let record = engine.snapshot().servers[0].record.clone();
+    assert_eq!((record.schedule, record.schedule_before), (None, window(-60, -1)));
 }

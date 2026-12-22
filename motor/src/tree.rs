@@ -1,9 +1,9 @@
 //! Una carpeta o un zip vistos igual: archivos con su ruta, que se pueden leer
 //! y copiar.
 
-use crate::files::inside;
+use crate::files::{self, inside, odd};
 use anyhow::{Context, Result, ensure};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read};
 use std::path::{Path, PathBuf};
@@ -13,19 +13,19 @@ use zip::ZipArchive;
 pub struct Tree {
     /// Rutas con `/` y lo que ocupa cada archivo.
     pub files: BTreeMap<String, u64>,
-    /// La carpeta de más que traen muchos zip, con su barra al final.
-    base: String,
     from: From,
 }
 
 enum From {
     Folder(PathBuf),
-    Zip(Mutex<ZipArchive<BufReader<File>>>),
+    /// Con el sitio de cada archivo. Dentro puede llamarse de otra manera: algunos
+    /// programas escriben las rutas con `\`, y muchos las meten todas en una carpeta.
+    Zip(Mutex<ZipArchive<BufReader<File>>>, HashMap<String, usize>),
 }
 
 /// Con más que esto, seguro que se eligió la carpeta equivocada.
 const MOST: usize = 300_000;
-const DEEPEST: usize = 40;
+pub(crate) const DEEPEST: usize = 40;
 
 /// Carpetas que son parte del contenido aunque vengan solas.
 const OWN: [&str; 6] = ["mods", "plugins", "config", "world", "servidor", "overrides"];
@@ -52,28 +52,33 @@ impl Tree {
         let mut files = BTreeMap::new();
         if path.is_dir() {
             walk(path, "", 0, &mut files)?;
-            return Ok(Tree { files, base: String::new(), from: From::Folder(path.into()) });
+            return Ok(Tree { files, from: From::Folder(path.into()) });
         }
         let file = File::open(path).with_context(|| format!("No se pudo abrir {}", path.display()))?;
         let mut zip = ZipArchive::new(BufReader::new(file)).context("Ese archivo no es un zip o está dañado.")?;
+        ensure!(zip.len() < MOST, "Ese archivo trae demasiados archivos dentro.");
+        let mut places = HashMap::new();
         for i in 0..zip.len() {
             let entry = zip.by_index_raw(i)?;
             let name = entry.name()?.replace('\\', "/");
             if !entry.is_dir() && !name.ends_with('/') && !name.starts_with("__MACOSX/") {
-                files.insert(name, entry.size());
+                files.insert(name.clone(), entry.size());
+                places.insert(name, i);
             }
         }
         let first = files.keys().next().and_then(|f| f.split_once('/')).map(|(folder, _)| format!("{folder}/"));
         let base = first.filter(|b| files.keys().all(|f| f.starts_with(b)) && !OWN.contains(&b.trim_end_matches('/')));
-        let base = base.unwrap_or_default();
-        let files = files.into_iter().map(|(name, size)| (name[base.len()..].to_string(), size)).collect();
-        Ok(Tree { files, base, from: From::Zip(Mutex::new(zip)) })
+        let cut = base.map_or(0, |b| b.len());
+        Ok(Tree {
+            files: files.into_iter().map(|(name, size)| (name[cut..].to_string(), size)).collect(),
+            from: From::Zip(Mutex::new(zip), places.into_iter().map(|(name, i)| (name[cut..].to_string(), i)).collect()),
+        })
     }
 
     pub fn folder(&self) -> Option<&Path> {
         match &self.from {
             From::Folder(path) => Some(path),
-            From::Zip(_) => None,
+            From::Zip(..) => None,
         }
     }
 
@@ -88,15 +93,22 @@ impl Tree {
         from.map_while(move |name| name.strip_prefix(start.as_str()))
     }
 
+    /// Lo que pesa lo que `place` se lleve. Un archivo hecho con mala idea puede
+    /// decir que pesa lo que sea.
+    pub fn weigh(&self, place: &dyn Fn(&str) -> bool) -> u64 {
+        let sizes = self.files.iter().filter(|(name, _)| place(name)).map(|(_, size)| *size);
+        sizes.fold(0, u64::saturating_add)
+    }
+
     /// `None` si no está o pesa más que `limit`.
     pub fn bytes(&self, file: &str, limit: u64) -> Option<Vec<u8>> {
         self.files.get(file).filter(|size| **size <= limit)?;
         match &self.from {
             From::Folder(root) => std::fs::read(root.join(file)).ok(),
-            From::Zip(zip) => {
+            From::Zip(zip, places) => {
                 let mut out = vec![];
                 let mut zip = zip.lock().unwrap();
-                let entry = zip.by_name(&format!("{}{file}", self.base)).ok()?;
+                let entry = zip.by_index(*places.get(file)?).ok()?;
                 entry.take(limit).read_to_end(&mut out).ok()?;
                 Some(out)
             }
@@ -104,16 +116,19 @@ impl Tree {
     }
 
     pub fn text(&self, file: &str) -> Option<String> {
-        let raw = self.bytes(file, 4 << 20)?;
-        Some(String::from_utf8_lossy(&raw).trim_start_matches('\u{feff}').to_string())
+        self.bytes(file, 4 << 20).map(|raw| files::text(&raw))
     }
 
     /// Copia lo que `place` diga y donde diga, con ruta relativa a `to`. `on`
-    /// recibe los bytes de cada archivo.
-    pub fn copy(&self, to: &Path, place: &dyn Fn(&str) -> Option<String>, on: &dyn Fn(u64)) -> Result<()> {
-        let mut made = HashSet::new();
+    /// recibe los bytes de cada archivo. Devuelve los que Windows no deja crear.
+    pub fn copy(&self, to: &Path, place: &dyn Fn(&str) -> Option<String>, on: &dyn Fn(u64)) -> Result<Vec<String>> {
+        let (mut made, mut left) = (HashSet::new(), vec![]);
         for (name, size) in &self.files {
             let Some(target) = place(name) else { continue };
+            if odd(&target) {
+                left.push(target);
+                continue;
+            }
             let target = to.join(inside(&target).with_context(|| format!("Trae un archivo con una ruta rara: {name}"))?);
             if let Some(dir) = target.parent()
                 && made.insert(dir.to_path_buf())
@@ -122,13 +137,19 @@ impl Tree {
             }
             let copy = || -> Result<u64> {
                 match &self.from {
-                    From::Folder(root) => Ok(std::fs::copy(root.join(name), &target)?),
-                    From::Zip(zip) => {
+                    From::Folder(root) => {
+                        let done = std::fs::copy(root.join(name), &target)?;
+                        files::open_up(&target)?;
+                        Ok(done)
+                    }
+                    From::Zip(zip, places) => {
                         let mut zip = zip.lock().unwrap();
-                        let entry = zip.by_name(&format!("{}{name}", self.base))?;
+                        let entry = zip.by_index(places[name])?;
                         let mut out = BufWriter::new(File::create(&target)?);
-                        // Un zip hecho con mala idea puede dar más de lo que dice.
-                        let done = io::copy(&mut entry.take(*size), &mut out)?;
+                        // Uno hecho con mala idea puede dar más de lo que dice. Y sin llegar
+                        // al final no se comprueba que venga entero.
+                        let done = io::copy(&mut entry.take(size.saturating_add(1)), &mut out)?;
+                        ensure!(done == *size, "No mide lo que dice: ese archivo está dañado.");
                         out.into_inner().map_err(|e| e.into_error())?;
                         Ok(done)
                     }
@@ -136,7 +157,7 @@ impl Tree {
             };
             on(copy().with_context(|| format!("No se pudo copiar {name}"))?);
         }
-        Ok(())
+        Ok(left)
     }
 }
 
@@ -189,6 +210,45 @@ pub(crate) mod tests {
             assert!(!out.join("server.properties").exists());
             std::fs::remove_dir_all(&out).unwrap();
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Windows PowerShell escribe las rutas con `\`, y en Linux se puede llamar a un
+    /// archivo como aquí no se deja.
+    #[test]
+    fn un_zip_de_otro_programa_se_abre_igual() {
+        let dir = temp("otras-barras");
+        put(&dir, "pack.zip", zip(&[("Mi Pack\\mods\\uno.jar", b"1"), ("Mi Pack\\config\\aux.toml", b"22")]));
+        let tree = Tree::open(&dir.join("pack.zip")).unwrap();
+        assert_eq!(tree.files.keys().collect::<Vec<_>>(), ["config/aux.toml", "mods/uno.jar"]);
+        assert_eq!(tree.bytes("mods/uno.jar", 9).as_deref(), Some(&b"1"[..]));
+        assert_eq!(tree.copy(&dir.join("salida"), &|n| Some(n.into()), &|_| {}).unwrap(), ["config/aux.toml"]);
+        assert_eq!(std::fs::read(dir.join("salida/mods/uno.jar")).unwrap(), b"1");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn lo_de_solo_lectura_y_lo_danado_no_pasan_igual() {
+        let dir = temp("solo-lectura");
+        put(&dir.join("de"), "world/level.dat", "mundo");
+        let path = dir.join("de/world/level.dat");
+        let mut rights = path.metadata().unwrap().permissions();
+        rights.set_readonly(true);
+        std::fs::set_permissions(&path, rights).unwrap();
+        Tree::open(&dir.join("de")).unwrap().copy(&dir.join("a"), &|n| Some(n.into()), &|_| {}).unwrap();
+        if cfg!(windows) {
+            std::fs::write(dir.join("a/world/level.dat"), "se puede guardar").unwrap();
+            assert!(path.metadata().unwrap().permissions().readonly(), "el original se queda como estaba");
+            files::open_up(&path).unwrap();
+        }
+
+        // Con otra suma de comprobación, no es lo que se guardó.
+        let mut raw = zip(&[("a.txt", b"hola hola hola")]);
+        let list = raw.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        raw[list + 16] ^= 0xff;
+        put(&dir, "roto.zip", raw);
+        let error = Tree::open(&dir.join("roto.zip")).unwrap().copy(&dir.join("b"), &|n| Some(n.into()), &|_| {});
+        assert!(format!("{:#}", error.unwrap_err()).contains("No se pudo copiar a.txt"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

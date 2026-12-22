@@ -38,12 +38,20 @@ pub fn start(dir: &Path, source: Source, version: &str, loader: &str) -> Option<
     old.into_iter().find(|name| dir.join(name).is_file()).map(|name| vec!["-jar".into(), name])
 }
 
-/// Ejecuta el instalador dentro de `dir`. `hear` recibe lo que va diciendo.
-pub async fn install(java: &Path, installer: &Path, dir: &Path, hear: &(dyn Fn(&str) + Send + Sync)) -> Result<()> {
+/// Ejecuta el instalador dentro de `dir`. `hear` recibe lo que va diciendo, y si
+/// llega `stop` se cierra: solo, seguiría abierto y escribiendo ahí.
+pub async fn install(
+    java: &Path,
+    installer: &Path,
+    dir: &Path,
+    hear: &(dyn Fn(&str) + Send + Sync),
+    stop: impl Future<Output = ()>,
+) -> Result<()> {
     let mut command = Command::new(java);
     command.arg("-jar").arg(installer).arg("--installServer").current_dir(dir);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     crate::run::quiet(&mut command);
+    crate::java::alone(&mut command);
     let mut child = command.spawn().context("No se pudo abrir el instalador")?;
     let mut lines = BufReader::new(child.stdout.take().context("sin salida")?).lines();
     let mut last = String::new();
@@ -56,9 +64,17 @@ pub async fn install(java: &Path, installer: &Path, dir: &Path, hear: &(dyn Fn(&
         }
         child.wait().await
     };
-    let status = match timeout(PATIENCE, work).await {
-        Ok(status) => status?,
-        Err(_) => bail!("El instalador lleva media hora y no termina. Vuelve a intentarlo."),
+    let ended = tokio::select! {
+        ended = timeout(PATIENCE, work) => Some(ended),
+        () = stop => None,
+    };
+    let status = match ended {
+        Some(Ok(status)) => status?,
+        Some(Err(_)) => bail!("El instalador lleva media hora y no termina. Vuelve a intentarlo."),
+        None => {
+            let _ = child.kill().await;
+            bail!("Se cerró bonfire antes de terminar.");
+        }
     };
     // Deja un registro con su propio nombre que no le sirve a nadie.
     if let Some(name) = installer.file_name() {

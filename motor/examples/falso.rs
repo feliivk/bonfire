@@ -94,8 +94,18 @@ async fn voice() -> Option<UdpSocket> {
     exit(1)
 }
 
+/// La carpeta del mundo, donde diga el archivo, como el de verdad.
+static WORLD: LazyLock<String> =
+    LazyLock::new(|| Some(property("level-name")).filter(|name| !name.is_empty()).unwrap_or("world".into()));
+
+/// Un archivo de dentro del mundo.
+fn world(file: &str) -> String {
+    format!("{}/{file}", *WORLD)
+}
+
 const ALLOWED: &str = "whitelist.json";
 const BANNED: &str = "banned-players.json";
+const OPERATORS: &str = "ops.json";
 /// Las cuentas de todos los que han entrado.
 const KNOWN: &str = "usercache.json";
 
@@ -122,6 +132,9 @@ fn account(name: &str) -> String {
     let sum = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |sum, b| (sum ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
     format!("{:08x}-0000-3000-8000-{:012x}", sum >> 32, sum & 0xffff_ffff_ffff)
 }
+
+/// Lo primero que hace Minecraft al apagarse es cerrar su puerto.
+static DOOR: Notify = Notify::const_new();
 
 /// Quién está dentro, para poder echarlo.
 static INSIDE: LazyLock<Mutex<HashMap<String, Arc<Notify>>>> = LazyLock::new(Default::default);
@@ -157,8 +170,8 @@ fn things(level: i32, items: &[(&str, i32)], chest: &[(&str, i32)]) -> Vec<u8> {
 /// Al salir. Cada visita cuenta como una hora y cuarto.
 fn keep(player: &str, dead: bool) {
     let id = account(player);
-    let (file, stats) = (format!("world/playerdata/{id}.dat"), format!("world/stats/{id}.json"));
-    ["world/playerdata", "world/stats"].iter().for_each(|dir| std::fs::create_dir_all(dir).unwrap());
+    let (file, stats) = (world(&format!("playerdata/{id}.dat")), world(&format!("stats/{id}.json")));
+    ["playerdata", "stats"].iter().for_each(|dir| std::fs::create_dir_all(world(dir)).unwrap());
     if dead {
         std::fs::write(&file, things(0, &[], &[("ender_pearl", 5)])).unwrap();
     } else if !Path::new(&file).exists() {
@@ -210,16 +223,19 @@ async fn main() {
             exit(1);
         }
     };
-    info("Preparing level \"world\"");
-    std::fs::create_dir_all("world/region").unwrap();
-    let lock = std::fs::File::create("world/session.lock").unwrap();
+    info(&format!("Preparing level \"{}\"", *WORLD));
+    if !Path::new(OPERATORS).exists() {
+        list(OPERATORS, &[]);
+    }
+    std::fs::create_dir_all(world("region")).unwrap();
+    let lock = std::fs::File::create(world("session.lock")).unwrap();
     if lock.try_lock().is_err() {
         say("ERROR", "session.lock: already locked (possibly by other Minecraft instance?)");
         exit(1);
     }
-    if !Path::new("world/level.dat").exists() {
-        std::fs::write("world/level.dat", "mundo nuevo").unwrap();
-        std::fs::write("world/region/r.0.0.mca", vec![7u8; 200_000]).unwrap();
+    if !Path::new(&world("level.dat")).exists() {
+        std::fs::write(world("level.dat"), "mundo nuevo").unwrap();
+        std::fs::write(world("region/r.0.0.mca"), vec![7u8; 200_000]).unwrap();
     }
     let wait = std::env::var("FALSO_ESPERA").ok().and_then(|t| t.parse().ok()).unwrap_or(200);
     sleep(Duration::from_millis(wait)).await;
@@ -228,8 +244,11 @@ async fn main() {
 
     let lock = Arc::new(lock);
     tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            tokio::spawn(play(stream));
+        loop {
+            tokio::select! {
+                Ok((stream, _)) = listener.accept() => drop(tokio::spawn(play(stream))),
+                () = DOOR.notified() => return,
+            }
         }
     });
     tokio::spawn(async {
@@ -279,6 +298,7 @@ fn obey(line: &str) {
             info("Stopping the server");
             if Path::new("cuelga-al-salir.txt").exists() {
                 info("Stopping server");
+                DOOR.notify_one();
                 return info("ThreadedAnvilChunkStorage: All dimensions are saved");
             }
             exit(0);
@@ -299,8 +319,16 @@ fn obey(line: &str) {
             info("Saved the game");
         }
         ["gamerule", rule, value] => info(&format!("Gamerule {rule} is now set to: {value}")),
-        ["op", player] => info(&format!("Made {player} a server operator")),
-        ["deop", player] => info(&format!("Made {player} no longer a server operator")),
+        ["op", player] => {
+            enlist(OPERATORS, player, true);
+            info(&format!("Made {player} a server operator"));
+        }
+        ["deop", player] => {
+            enlist(OPERATORS, player, false);
+            info(&format!("Made {player} no longer a server operator"));
+        }
+        // Una línea cualquiera, como las que un jugador consigue que salgan.
+        ["escribe", level, ..] => say(level, &line["escribe ".len() + level.len() + 1..]),
         ["whitelist", "add", "Nadie"] => info("That player does not exist"),
         ["whitelist", "add", player] => {
             enlist(ALLOWED, player, true);

@@ -1,6 +1,11 @@
-// Copias del mundo: hacerlas jugando, volver a una y cada cuánto se hacen.
+// Copias del mundo: hacerlas jugando, volver a una, cada cuánto se hacen y qué
+// pasa cuando no se puede.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { apagar, crear, encender } from '../pasos.mjs';
+import { anchos } from '../revisa.mjs';
 
 await run({}, async (p, ok) => {
   await p.resize(1180, 740);
@@ -32,4 +37,31 @@ await run({}, async (p, ok) => {
   await p.wait(350);
   await p.click('css:.dialog .btn-danger');
   await p.until(`document.querySelectorAll('.list .item').length === ${all - 1}`, 'una menos');
+
+  // Con un archivo del mundo que no se deja leer no hay copia: se dice por qué, y
+  // aun así se puede volver a una buena.
+  const home = join(p.dir, 'bonfire', 'servidores', 'mundo-de-los-viernes', 'servidor');
+  const world = join(home, readdirSync(home).find(f => existsSync(join(home, f, 'level.dat'))));
+  writeFileSync(join(world, 'level.dat'), 'otro mundo');
+  const part = join(world, 'region', 'r.0.0.mca');
+  execFileSync('icacls', [part, '/deny', '*S-1-1-0:(RD)'], { stdio: 'ignore' });
+  await p.click('Hacer una copia');
+  await p.until(`!!document.querySelector('.toast, .notice')`, 'dice por qué no se pudo', 20000);
+  await p.wait(200);
+  await p.shot('79-no-se-pudo-copiar');
+  console.log('no se pudo copiar:', await p.js(`document.querySelector('.toast, .notice').innerText`));
+  await p.js(`document.querySelectorAll('.toast .btn').forEach(b => b.click())`);
+  await p.click('Volver a esta');
+  await p.text('¿Volver a esta copia?');
+  await p.click('css:.dialog .btn-main');
+  await p.text('¿Volver igual?', 20000);
+  await p.wait(300);
+  await p.shot('79b-volver-igual');
+  await anchos(p, ok)('volver-igual', [320]);
+  await p.click('css:.dialog .btn-main');
+  await p.gone('¿Volver igual?', 20000);
+  await p.wait(400);
+  await p.shot('79c-quedo-aparte');
+  console.log('después:', await p.js(`document.querySelector('.dialog')?.innerText`));
+  ok(readFileSync(join(world, 'level.dat'), 'utf8') !== 'otro mundo', 'vuelve el mundo de la copia');
 });

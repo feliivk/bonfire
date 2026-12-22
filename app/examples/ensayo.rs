@@ -18,6 +18,7 @@
 //! - `codigo.txt`: el código del amigo, cuando se usa la red de verdad.
 //! - `elegir.txt`: la ruta que se «elige» la próxima vez que se pida una.
 //! - `rotos`: mientras exista, las descargas llegan dañadas.
+//! - `caidos`: mientras exista, los sitios contestan con un error.
 //! - `bluemap`: ese plugin ya salió para la 26.4, y el modpack sacó otra versión.
 //! - `navegador.txt`: la última página que se abriría en el navegador.
 //! - `pc`: donde se buscan servidores e instancias que ya se tuvieran. También
@@ -82,6 +83,7 @@ fn places() -> Places {
         programs: Some(programs),
         // Un ensayo no sale en el Minecraft de quien esté jugando.
         nearby: Nearby::Nobody,
+        bin: false,
     }
 }
 
@@ -188,6 +190,7 @@ fn main() {
             loop {
                 origin.corrupt.store(dir().join("rotos").exists(), Ordering::Relaxed);
                 origin.late.store(dir().join("bluemap").exists(), Ordering::Relaxed);
+                origin.down.store(dir().join("caidos").exists(), Ordering::Relaxed);
                 if let Ok(name) = std::fs::read_to_string(dir().join("bajar.txt")) {
                     let _ = std::fs::remove_file(dir().join("bajar.txt"));
                     std::thread::spawn(move || arrive(name.trim()));
@@ -293,6 +296,7 @@ async fn friend(me: Engine) {
 
 /// Lo que dejan escrito el mod de voz y el del mapa sobre sus puertos.
 fn side_mods(files: &Path, port: u64) {
+    origen::side_mods(files);
     for (file, body) in [
         ("plugins/voicechat/voicechat-server.properties", format!("port={}\n", port + 2)),
         ("plugins/BlueMap/webserver.conf", format!("port: {}\n", port + 3)),

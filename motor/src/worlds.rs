@@ -29,7 +29,7 @@ pub struct World {
     pub lines: BTreeMap<String, String>,
 }
 
-const LEVEL: &str = "level.dat";
+pub(crate) const LEVEL: &str = "level.dat";
 /// Desde la 26.1 las reglas del juego van en su propio archivo.
 const RULES: &str = "data/minecraft/game_rules.dat";
 
@@ -119,9 +119,8 @@ pub(crate) fn in_use(folder: &Path) -> bool {
 }
 
 /// Copiado mientras se escribe, saldría con partes de dos momentos.
-pub(crate) fn check_closed(world: &World) -> Result<()> {
-    let open = in_use(&world.folder);
-    ensure!(!open, "«{}» está abierto. Sal de ese mundo, o apaga su servidor, para poder copiarlo entero.", world.name);
+pub(crate) fn check_closed(folder: &Path, name: &str) -> Result<()> {
+    ensure!(!in_use(folder), "«{name}» está abierto. Sal de ese mundo, o apaga su servidor, para poder copiarlo entero.");
     Ok(())
 }
 
@@ -200,9 +199,8 @@ pub(crate) struct Part {
     whole: bool,
 }
 
-/// Todo lo que hay que copiar para tener el mundo entero.
-pub(crate) fn parts(world: &World) -> Result<Vec<Part>> {
-    let from = &world.folder;
+/// Todo lo que hay que copiar para tener entero el mundo de una carpeta o un zip.
+pub(crate) fn parts(from: &Path) -> Result<Vec<Part>> {
     if from.is_file() {
         let tree = Arc::new(Tree::open(from)?);
         let home = home(&tree)?;
@@ -222,6 +220,11 @@ pub(crate) fn parts(world: &World) -> Result<Vec<Part>> {
     Ok(all)
 }
 
+/// Lo que ocupa entero.
+pub(crate) fn size(from: &Path) -> u64 {
+    parts(from).unwrap_or_default().iter().map(Part::size).fold(0, u64::saturating_add)
+}
+
 impl Part {
     /// Dónde va cada archivo dentro del mundo nuevo, si va.
     fn place(&self, file: &str) -> Option<String> {
@@ -233,10 +236,10 @@ impl Part {
     }
 
     pub fn size(&self) -> u64 {
-        self.tree.files.iter().filter(|(file, _)| self.place(file).is_some()).map(|(_, size)| size).sum()
+        self.tree.weigh(&|file| self.place(file).is_some())
     }
 
-    pub fn copy(&self, to: &Path, on: &dyn Fn(u64)) -> Result<()> {
+    pub fn copy(&self, to: &Path, on: &dyn Fn(u64)) -> Result<Vec<String>> {
         self.tree.copy(to, &|file| self.place(file), on)
     }
 }
@@ -335,9 +338,11 @@ mod tests {
     /// Lo que queda al copiar un mundo, con lo que dice cada archivo.
     fn copied(from: &Path, to: &Path) -> Vec<(String, String)> {
         let world = open(from).unwrap();
-        let parts = parts(&world).unwrap();
+        let parts = parts(&world.folder).unwrap();
         let done = std::cell::Cell::new(0);
-        parts.iter().try_for_each(|p| p.copy(to, &|more| done.set(done.get() + more))).unwrap();
+        for part in &parts {
+            assert!(part.copy(to, &|more| done.set(done.get() + more)).unwrap().is_empty());
+        }
         assert_eq!(done.get(), parts.iter().map(Part::size).sum::<u64>());
         let tree = Tree::open(to).unwrap();
         let all = tree.files.keys().filter(|f| *f != LEVEL).map(|f| (f.clone(), tree.text(f).unwrap())).collect();

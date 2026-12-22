@@ -3,7 +3,7 @@
 //! mal y hay que volver.
 
 use crate::addons::{self, Addon, Installed};
-use crate::backup::{self, Reason};
+use crate::backup;
 use crate::detect::Found;
 use crate::engine::Engine;
 use crate::files::{self, discard, relocate};
@@ -14,7 +14,7 @@ use crate::providers::Upload;
 use crate::server::{Before, PackInfo, Record, Server, What};
 use crate::setup::is_world;
 use crate::version::Version;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use chrono::{Local, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -148,7 +148,8 @@ pub fn pack_order(one: &str, other: &str) -> Option<Ordering> {
 }
 
 /// Lo que ya está preparado y este servidor va a usar. No pasan los mundos, ni
-/// los archivos sueltos que ya están: son sus ajustes y sus listas.
+/// los archivos sueltos que ya están: son sus ajustes. Tampoco las listas de quién
+/// entra y quién manda, aunque no haya ninguna.
 fn useful(fresh: &Path, root: &Path, left: &[String], worlds: &[String]) -> Result<Vec<String>> {
     let mut files = backup::contents(fresh, left)?;
     files.retain(|file| {
@@ -257,11 +258,32 @@ pub(crate) fn settle(server: &Server, game: &Profile) -> Result<bool> {
     Ok(recover(server).context("El modpack quedó a medio cambiar")? || restored)
 }
 
-/// En qué carpeta está el mundo, según el archivo del juego.
-fn world_in(root: &Path, game: &Profile) -> Result<Option<String>> {
+/// En qué carpeta está el mundo, según el archivo del juego. `None` si no hay
+/// archivo.
+pub(crate) fn world_in(root: &Path, game: &Profile) -> Result<Option<String>> {
     let Some(rules) = &game.properties else { return Ok(None) };
-    let raw = files::read(&root.join(&rules.file))?;
-    Ok(raw.and_then(|raw| properties::world(&properties::read(&String::from_utf8_lossy(&raw)))))
+    let Some(raw) = files::read(&root.join(&rules.file))? else { return Ok(None) };
+    let world = properties::world(&properties::read(&files::text(&raw)));
+    // Ni las copias ni los cambios de versión lo tocarían.
+    world.map(Some).map_err(|out| {
+        anyhow!(
+            "{} dice que el mundo está en «{out}», y eso no es una carpeta de este servidor. Cópialo dentro y pon en {WORLD} solo el nombre de su carpeta.",
+            rules.file
+        )
+    })
+}
+
+/// Escribe en el archivo del juego en qué carpeta está el mundo. Lo que decía puede
+/// valer solo donde estaba antes.
+pub(crate) fn name_world(server: &Server, game: &Profile) -> Result<()> {
+    let Some(rules) = &game.properties else { return Ok(()) };
+    let (path, world) = (server.files().join(&rules.file), server.record().world.clone());
+    let Some(raw) = files::read(&path)? else { return Ok(()) };
+    let before = files::text(&raw);
+    if properties::world(&properties::read(&before)).as_ref() == Ok(&world) {
+        return Ok(());
+    }
+    files::save(&path, properties::edit(&before, &[(WORLD.to_string(), world)].into()).as_bytes())
 }
 
 /// Un modpack puede traer su mundo en otra carpeta, y también la puede cambiar
@@ -445,7 +467,7 @@ impl Engine {
         plan.change.waiting = moved && !plan.keep.is_empty();
 
         // Aunque todavía no haya mundo: al volver, tampoco lo habrá.
-        let copy = self.make_backup(server, Reason::Safety, None).await?;
+        let copy = self.safeguard(server, None).await?.context("Este servidor no tiene ningún archivo.")?;
         // La de antes de la de ahora.
         forget(server)?;
         if let Err(e) = self.put_in(server, &next, &plan, &worlds).await {
@@ -477,7 +499,7 @@ impl Engine {
     async fn put_in(&self, server: &Arc<Server>, next: &Record, plan: &Plan, worlds: &[String]) -> Result<()> {
         let record = server.record();
         let (root, old, fresh) = (server.files(), server.old(), server.stage());
-        let files = useful(&fresh, &root, &self.game(&record.game)?.backup.exclude, worlds)?;
+        let files = useful(&fresh, &root, &self.game(&record.game)?.uncopied(), worlds)?;
         let added = files.iter().filter(|file| !root.join(file).exists()).cloned().collect();
 
         let label = record.build.as_ref().map(|b| b.label.clone());
@@ -518,8 +540,9 @@ impl Engine {
     }
 
     /// Vuelve a la versión del modpack que había antes, con el mundo de entonces.
-    /// Lo de ahora queda en una copia.
-    pub async fn undo_pack(&self, id: &str) -> Result<()> {
+    /// Lo de ahora queda en una copia. Con `anyway`, si no se puede copiar, queda
+    /// aparte en una carpeta, y se devuelve cuál.
+    pub async fn undo_pack(&self, id: &str, anyway: bool) -> Result<Option<PathBuf>> {
         const GONE: &str = "La versión de antes ya no se guarda.";
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
@@ -529,7 +552,7 @@ impl Engine {
         let trail: Trail = files::read_json(&server.old().join(TRAIL))?.context(GONE)?;
         let kept = self.0.dirs.backups(id).join(&before.copy).exists();
         ensure!(kept, "Falta la copia del mundo de entonces, y con el de ahora esa versión podría dañarlo.");
-        self.bring_back(&server, &before.copy).await?;
+        let aside = self.bring_back(&server, &before.copy, anyway).await?;
         // Con el mundo de entonces ya puesto, solo queda seguir: si se corta aquí,
         // se termina al volver a abrir.
         server.edit(|r| r.before = None)?;
@@ -545,7 +568,7 @@ impl Engine {
         }
         self.refresh_addons(&server);
         self.changed(&server);
-        Ok(())
+        Ok(aside)
     }
 
     /// Lo que se cortó la última vez va antes que cualquier otra cosa.
@@ -700,7 +723,8 @@ mod tests {
         assert_eq!(world(), "isla perdida");
         for bad in ["../fuera", "C:/otro", ""] {
             put(&server.files(), "server.properties", format!("level-name={bad}\n"));
-            follow_world(&server, &game()).unwrap();
+            let error = follow_world(&server, &game()).unwrap_err().to_string();
+            assert!(error.contains(&format!("«{bad}»")) && error.contains("Cópialo dentro"), "{error}");
             assert_eq!(world(), "isla perdida", "{bad}");
         }
         put(&server.files(), "server.properties", "motd=Hola\n");

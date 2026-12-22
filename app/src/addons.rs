@@ -5,7 +5,7 @@ use crate::import::EVERY;
 use crate::kit::KitButton;
 use crate::renew::{Follow, Next, Undo, Versions};
 use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, SortBy, use_finding};
-use crate::ui::{Dialog, Icon, Notice, Pic, Segments, Wait, attempt, browse, check, go, icon, say};
+use crate::ui::{Dialog, Icon, Notice, Pic, Retry, Segments, Wait, again, attempt, browse, check, go, icon, say, turn};
 use crate::{engine, pick, pics, words};
 use dioxus::prelude::*;
 use motor::addons::Addon;
@@ -363,7 +363,7 @@ fn Row(id: String, addon: Addon, locked: bool, version: String, onopen: EventHan
                     title: if addon.enabled { "Apagarlo sin quitarlo" } else { "Volver a usarlo" },
                     checked: addon.enabled,
                     disabled: locked,
-                    onchange: move |e| _ = check(engine().enable_addon(&id, &other, e.checked())),
+                    onclick: move |e| turn(&e, || _ = check(engine().enable_addon(&id, &other, !addon.enabled))),
                 }
             }
         }
@@ -406,6 +406,7 @@ fn Sheet(
     });
     let current = addon.as_ref().and_then(|a| a.record.as_ref()).map(|r| r.upload.clone()).unwrap_or_default();
     let list = uploads().flatten().unwrap_or_default();
+    let failed = matches!(uploads(), Some(None));
     let now = {
         let wanted = picked().unwrap_or_else(|| current.clone());
         list.iter().find(|u| u.id == wanted).or(best(&list)).cloned()
@@ -447,20 +448,22 @@ fn Sheet(
     let remove = {
         let file = file.clone().unwrap_or_default();
         move |_| {
-            if check(engine().remove_addon(&server(), &file)).is_some() {
-                onclose.call(());
-            }
+            let (id, file) = (server(), file.clone());
+            go(busy, async move { engine().remove_addon(&id, &file).await }, move |()| onclose.call(()));
         }
     };
     let needed = addon.as_ref().and_then(|a| a.record.as_ref()).is_some_and(|r| r.dependency);
-    let friends = project.as_ref().is_some_and(|p| p.friends);
+    // Sin su página, lo único que se sabe es lo que dice su archivo.
+    let alone = addon.as_ref().filter(|a| a.record.is_none() && project.is_none());
+    let friends = alone.map_or_else(|| project.as_ref().is_some_and(|p| p.friends), |a| a.info.for_players());
+    let friends = match (friends, alone) {
+        (true, Some(_)) => "No se encontró su página. Por si acaso, cuenta con que tus amigos también lo tienen que instalar.",
+        (true, None) => "Tus amigos también tienen que instalarlo.",
+        (false, _) => "Basta con tenerlo en el servidor.",
+    };
     rsx! {
         Dialog { title, wide: true, onclose: move |_| if !busy() { onclose.call(()) },
-            Picked { src, title: about, about: match (needed, friends) {
-                (true, _) => format!("Lo necesita otro {}.", rules.one),
-                (_, true) => "Tus amigos también tienen que instalarlo.".into(),
-                _ => "Basta con tenerlo en el servidor.".to_string(),
-            } }
+            Picked { src, title: about, about: if needed { format!("Lo necesita otro {}.", rules.one) } else { friends.to_string() } }
             div { class: "sheet-page", tabindex: "0", role: "region", aria_label: "Descripción",
                 if let Some(project) = page() {
                     About { project }
@@ -484,7 +487,15 @@ fn Sheet(
                         disabled: list.is_empty() || busy(),
                         onchange: move |e| picked.set(Some(e.value())),
                         if list.is_empty() {
-                            option { if uploads().is_none() { "Buscando versiones" } else { "No hay ninguna para este servidor" } }
+                            option {
+                                if failed {
+                                    "No se pudieron consultar"
+                                } else if uploads().is_none() {
+                                    "Buscando versiones"
+                                } else {
+                                    "No hay ninguna para este servidor"
+                                }
+                            }
                         }
                         for one in &list {
                             option { key: "{one.id}", value: "{one.id}", selected: Some(&one.id) == now.as_ref().map(|u| &u.id),
@@ -498,6 +509,9 @@ fn Sheet(
                         } else if locked && file.is_some() {
                             "Para cambiarla, apaga antes el servidor."
                         }
+                    }
+                    if failed {
+                        Retry { text: "Revisa tu conexión a internet.", onretry: move |()| again(uploads) }
                     }
                 }
             }
@@ -553,7 +567,7 @@ fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
                 match engine().search_addons(&id(), &sites, Query { text: &text, sort, page }).await {
                     Ok(results) => results,
                     Err(e) => Results {
-                        failed: vec![(sites.first().copied().unwrap_or_default(), format!("{e:#}"))],
+                        failed: vec![(sites.first().copied().unwrap_or_default(), motor::explain(&e))],
                         ..Results::default()
                     },
                 }

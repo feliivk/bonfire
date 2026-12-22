@@ -26,7 +26,9 @@ await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok
   const me = await jugar(await puerto(p), 'Steve');
   await p.text('Steve está jugando');
   await p.text('Chat de voz');
-  ok(await p.js(`!!document.querySelector('.facts a[href="http://127.0.0.1:27384"]')`), 'el mapa del servidor se puede abrir');
+  // En un puerto cualquiera: cuál se abre en este PC no lo elige Marta.
+  const map = await p.js(`document.querySelector('.facts a')?.href`);
+  ok(/^http:\/\/amigo-1\.localhost:\d+\/$/.test(map) && !map.includes('27384'), 'el mapa del servidor se puede abrir: ' + map);
   ok(!(await p.js(`document.body.innerText.includes('No vas a oír')`)), 'la voz llega sin problemas');
   await p.wait(1000);
   await p.shot('22-invitado-jugando');
@@ -44,9 +46,9 @@ await run({ env: { ENSAYO_AMIGO: '27381', FALSO_ESPERA: '1200' } }, async (p, ok
   const names = `document.querySelector('.notice .missing').getBoundingClientRect()`;
   ok(!(await p.js(`document.querySelector('.notice .missing li').checkVisibility()`)), 'la lista larga sale plegada');
   await p.shot('26-invitado-mods');
-  await p.click('Ver los 105 que te hacen falta');
+  await p.click('Ver los 106 que te hacen falta');
   await p.wait(200);
-  ok(await p.js(`${names}.height > 100 && ${names}.height <= 256 && document.querySelectorAll('.notice .missing li').length === 105`), 'al desplegarla caben y se recorren');
+  ok(await p.js(`${names}.height > 100 && ${names}.height <= 256 && document.querySelectorAll('.notice .missing li').length === 106`), 'al desplegarla caben y se recorren');
   await p.shot('27-invitado-mods-lista');
   await p.resize(414, 740);
   await p.wait(200);

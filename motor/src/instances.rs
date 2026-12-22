@@ -9,13 +9,17 @@ use crate::properties;
 use crate::server::{Record, Task, What};
 use crate::setup::is_world;
 use anyhow::{Context, Result, ensure};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// Lo que se vuelve a crear solo, o es un rastro de este PC.
-const LEFT: [&str; 7] = ["logs", "crash-reports", "cache", "*/session.lock", "usercache.json", "*.log", "hs_err_*"];
-/// Lo que instala bonfire: no hace falta llevarlo.
-const INSTALLED: [&str; 6] = ["libraries", "versions", "bundler", ".fabric", "server.jar", "*.jar"];
+/// Lo que se vuelve a crear solo, o es un rastro de este PC y de quien jugó.
+pub(crate) const LEFT: [&str; 8] =
+    ["logs", "crash-reports", "cache", "**/session.lock", "usercache.json", "usernamecache.json", "*.log", "hs_err_*"];
+/// Lo que instala bonfire: no hace falta llevarlo. Los que abrían el servidor
+/// antes tampoco, y pueden decir cosas de este PC.
+const INSTALLED: [&str; 10] =
+    ["libraries", "versions", "bundler", ".fabric", "server.jar", "*.jar", "*.bat", "*.cmd", "*.sh", "*.ps1"];
 
 impl Engine {
     /// Otro servidor igual, con su mundo o sin él. Los amigos no pasan, porque
@@ -39,7 +43,7 @@ impl Engine {
     }
 
     /// Lo guarda en un archivo que se puede importar en otro bonfire. No lleva
-    /// amigos, invitaciones ni contraseñas.
+    /// amigos, invitaciones, contraseñas, ni quién manda o está vetado.
     pub async fn export(&self, id: &str, to: &Path, world: bool) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
@@ -54,17 +58,18 @@ impl Engine {
         let secrets: Vec<String> = rules.iter().flat_map(|p| &p.known).filter(|k| k.secret).map(|k| k.key.clone()).collect();
 
         let mut shared = record.detached();
-        // Las rutas son de este PC.
-        shared.advanced.java = None;
+        // Las rutas y la cuenta son de este PC.
+        (shared.advanced.java, shared.owner.player) = (None, None);
         shared.advanced.properties.retain(|key, _| !secrets.contains(key));
         let blank: BTreeMap<String, String> = secrets.into_iter().map(|key| (key, String::new())).collect();
         let picture = matches!(record.icon, Icon::Picture(_)).then(|| server.picture());
 
         let mut exclude: Vec<String> = LEFT.map(Into::into).into();
+        exclude.extend(game.people.clone());
         if !own {
             exclude.extend(INSTALLED.map(String::from));
         }
-        let progress = self.progress(&server, "Exportando");
+        let (engine, progress) = (self.clone(), self.progress(&server, "Exportando"));
         let (root, to, folder) = (server.files(), to.to_path_buf(), record.world.clone());
         let write = move || {
             let mut names = contents(&root, &exclude)?;
@@ -76,20 +81,24 @@ impl Engine {
                 if let Some(raw) = picture.and_then(|p| files::read(&p).ok().flatten()) {
                     zip.bytes("icono.png", &raw)?;
                 }
-                let mut done = 0;
+                let done = Cell::new(0);
+                let on = |more: u64| {
+                    done.set(done.get() + more);
+                    progress(done.get(), Some(total));
+                    engine.still_open()
+                };
                 for name in &names {
                     let inside = format!("servidor/{name}");
                     if rules.as_ref().is_some_and(|r| r.file == *name) {
                         let raw = files::read(&root.join(name))?.unwrap_or_default();
-                        let text = String::from_utf8_lossy(&raw);
+                        let text = files::text(&raw);
                         let known: Vec<String> = properties::read(&text).into_iter().map(|(key, _)| key).collect();
                         let hidden = blank.iter().filter(|(key, _)| known.contains(key)).map(|(k, v)| (k.clone(), v.clone()));
                         zip.bytes(&inside, properties::edit(&text, &hidden.collect()).as_bytes())?;
-                        done += raw.len() as u64;
+                        on(raw.len() as u64)?;
                     } else {
-                        done += zip.file(&inside, &root.join(name))?;
+                        zip.file(&inside, &root.join(name), &on)?;
                     }
-                    progress(done, Some(total));
                 }
                 Ok(())
             })

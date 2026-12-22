@@ -260,7 +260,7 @@ fn GiveBack(view: ServerView, person: Regular, onclose: EventHandler<()>) -> Ele
     });
     let (mine, inside) = (person.owner, person.since.is_some());
     let looking = found().is_none();
-    let Belongings { now, kept } = found().flatten().unwrap_or_default();
+    let Belongings { now, kept, foreign } = found().flatten().unwrap_or_default();
     let choice = kept.get(picked()).cloned();
     let today = Local::now().naive_local();
     // Un plugin no guarda nada en el archivo de cada persona; un mod, sí.
@@ -276,6 +276,8 @@ fn GiveBack(view: ServerView, person: Regular, onclose: EventHandler<()>) -> Ele
                 p { class: "muted",
                     if view.backups.is_empty() {
                         "Todavía no hay ninguna copia de este servidor. Se hacen solas mientras se juega, y también desde Copias."
+                    } else if foreign > 0 {
+                        "Las copias son de otra versión de Minecraft, y de ellas no se puede sacar lo de una sola persona. Para volver a una entera, ve a Copias."
                     } else {
                         "En las copias no hay nada distinto de lo que lleva ahora."
                     }
@@ -312,9 +314,9 @@ fn GiveBack(view: ServerView, person: Regular, onclose: EventHandler<()>) -> Ele
                 }
                 p { class: "small muted",
                     if mine {
-                        "Tu cofre de ender, tu cama y el sitio donde estás no cambian."
+                        "Tu cofre de ender y tu cama no cambian."
                     } else {
-                        "Su cofre de ender, su cama y el sitio donde está no cambian."
+                        "Su cofre de ender y su cama no cambian."
                     }
                     if modded { " Lo que los mods apuntan de cada persona también vuelve a ese momento." }
                     match (inside, mine) {

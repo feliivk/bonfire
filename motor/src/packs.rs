@@ -4,7 +4,7 @@
 use crate::addons;
 use crate::detect::{Found, Shape, pretty};
 use crate::engine::Engine;
-use crate::files::inside;
+use crate::files::{check_room, inside, slug};
 use crate::http::{Download, Hash, site};
 use crate::profile::{Kind, Profile, Source};
 use crate::server::{Advanced, PackInfo, Server, usual_world};
@@ -13,6 +13,7 @@ use crate::tree::Tree;
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -96,8 +97,9 @@ struct Manifest {
     manifest_type: String,
     #[serde(default)]
     name: String,
+    /// Solo importa si hay alguno.
     #[serde(default)]
-    files: Vec<serde_json::Value>,
+    files: Vec<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -222,6 +224,11 @@ pub(crate) fn read(tree: &Tree) -> Result<Option<Pack>> {
 }
 
 impl Pack {
+    /// Lo que hay que descargar.
+    fn outside(&self) -> u64 {
+        self.files.iter().filter_map(|(_, file)| file.size).fold(0, u64::saturating_add)
+    }
+
     /// Dónde acaba cada archivo de los que trae dentro.
     fn place(&self, name: &str) -> Option<String> {
         let rest = OVERRIDES.iter().find_map(|folder| name.strip_prefix(folder)?.strip_prefix('/'))?;
@@ -230,8 +237,7 @@ impl Pack {
 
     pub(crate) fn found(&self, path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
         let kind = kind_for(game, self.source, &self.version)?;
-        let inside: u64 = tree.files.iter().filter(|(name, _)| self.place(name).is_some()).map(|(_, size)| size).sum();
-        let outside: u64 = self.files.iter().filter_map(|(_, d)| d.size).sum();
+        let inside = tree.weigh(&|name| self.place(name).is_some());
         let name = if self.title.trim().is_empty() { pretty(path) } else { self.title.trim().chars().take(32).collect() };
         Ok(Found {
             path: path.into(),
@@ -245,6 +251,8 @@ impl Pack {
             memory: None,
             world: usual_world(),
             has_world: false,
+            away: None,
+            lost: None,
             settings: BTreeMap::new(),
             applied: BTreeMap::new(),
             port: None,
@@ -252,7 +260,7 @@ impl Pack {
             icon: tree.bytes("icon.png", 4 << 20),
             mods: self.files.len(),
             files: vec![],
-            size: inside + outside,
+            size: inside.saturating_add(self.outside()),
             running: false,
             accepted: false,
             pack: None,
@@ -280,13 +288,14 @@ impl Engine {
             let path = inside(path).with_context(|| format!("El modpack trae una ruta que no es segura: {path}"))?;
             items.push((download.clone(), root.join(path)));
         }
+        check_room(&root, pack.outside().saturating_add(tree.weigh(&|name| pack.place(name).is_some())))?;
         let progress = self.progress(server, &format!("Descargando {} mods", items.len()));
         self.0.sources.http.download_all(items, &progress).await?;
 
         let (engine, one) = (self.clone(), server.clone());
         tokio::task::spawn_blocking(move || -> Result<()> {
             let _working = engine.work(&one, "Copiando la configuración del modpack");
-            tree.copy(&root, &|name| pack.place(name), &|_| {})?;
+            one.left_out(&tree.copy(&root, &|name| pack.place(name), &|_| {})?);
             // Los que son solo para quien juega impiden que un servidor abra.
             let all = addons::list(&folder, &[], &[]);
             addons::only_for_players(&all, &loaders, &|_| false).iter().try_for_each(|file| addons::enable(&folder, file, false))
@@ -300,7 +309,7 @@ impl Engine {
         let upload = self.shop().upload(info.provider, &info.project, &info.upload).await?;
         let file = upload.file.with_context(|| format!("Esa versión de {} no trae ningún archivo.", info.title))?;
         let end = file.name.rsplit('.').next().filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("zip");
-        let target = self.0.dirs.downloads().join(format!("{}-{}.{end}", server.id, upload.id));
+        let target = self.0.dirs.downloads().join(format!("{}-{}.{end}", server.id, slug(&upload.id)));
         let progress = self.progress(server, &format!("Descargando {}", info.title));
         self.0.sources.http.download_all(vec![(file, target.clone())], &progress).await?;
         Ok(target)

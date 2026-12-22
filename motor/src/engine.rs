@@ -2,8 +2,10 @@
 //! que comparten las demás partes.
 
 use crate::addons::{self, Addon};
+use crate::awake::Awake;
 use crate::backup::Backup;
 use crate::downloads::Seen;
+use crate::explain;
 use crate::files::{self, Dirs};
 use crate::guests::{Guest, GuestView, News, SideView};
 use crate::http::Http;
@@ -22,7 +24,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fmt, mem};
 use tokio::sync::watch;
 use tunel::{Link, Network};
@@ -61,6 +63,9 @@ pub struct Places {
     pub programs: Option<fn() -> Vec<Program>>,
     /// A quién se le cuenta que hay un servidor encendido.
     pub nearby: Nearby,
+    /// Lo que se quita va a la papelera del usuario. En las pruebas se borra: le
+    /// llenarían la suya de cosas de mentira.
+    pub bin: bool,
 }
 
 impl Places {
@@ -73,6 +78,7 @@ impl Places {
             startup: shortcut::startup(),
             programs: Some(programs::programs),
             nearby: Nearby::Game,
+            bin: true,
         }
     }
 }
@@ -98,14 +104,21 @@ pub(crate) struct Inner {
     pub places: Places,
     /// Lo que ya se sabe de lo que hay en Descargas.
     pub arrived: Mutex<Seen>,
+    /// Alguien está mirando esa carpeta.
+    pub gathering: Mutex<()>,
     pub java: tokio::sync::Mutex<()>,
     pub temp: OnceLock<PathBuf>,
     pub servers: Mutex<BTreeMap<String, Arc<Server>>>,
     pub guests: Mutex<Vec<Arc<Guest>>>,
     /// Sube con cada cambio, para que la ventana se vuelva a dibujar.
     pub tick: watch::Sender<u64>,
-    pub releases: Mutex<HashMap<Source, Vec<Release>>>,
+    /// Las listas de versiones, con cuándo se pidieron.
+    pub releases: Mutex<HashMap<Source, (Instant, Vec<Release>)>>,
     pub prefs: Mutex<Prefs>,
+    /// Lo que se le pide a Windows para que no duerma el PC.
+    pub awake: Mutex<Option<Awake>>,
+    /// La ventana se está cerrando: no se empieza nada más.
+    pub closing: watch::Sender<bool>,
     warnings: Mutex<Vec<String>>,
     /// Mientras exista, no se abre otro bonfire sobre la misma carpeta.
     _lock: File,
@@ -137,6 +150,8 @@ pub struct ServerView {
     pub friends: Vec<FriendView>,
     pub usage: Option<Usage>,
     pub backups: Vec<Backup>,
+    /// Por qué no salió la última copia automática.
+    pub backup_trouble: Option<String>,
     pub addons: Arc<Vec<Addon>>,
     pub job: Option<Job>,
     pub events: Vec<Event>,
@@ -198,7 +213,7 @@ impl Engine {
                     games.retain(|g| g.id != game.id);
                     games.push(game);
                 }
-                Err(e) => warnings.push(format!("El perfil {file} tiene un error y no se usa. {e:#}")),
+                Err(e) => warnings.push(format!("El perfil {file} tiene un error y no se usa. {}", explain(&e))),
             }
         }
         let mut servers = BTreeMap::new();
@@ -213,12 +228,13 @@ impl Engine {
                     };
                     if let Err(e) = renew::settle(&s, game) {
                         warnings.push(format!(
-                            "En «{}» quedó algo a medias. {e:#}. Se intenta otra vez al encenderlo.",
-                            s.record().name
+                            "En «{}» quedó algo a medias, y se intenta otra vez al encenderlo. {}",
+                            s.record().name,
+                            explain(&e)
                         ));
                     }
                     if let Err(e) = tune::keep_lines(&s, game) {
-                        warnings.push(format!("No se pudieron leer los ajustes de «{}». {e:#}", s.record().name));
+                        warnings.push(format!("No se pudieron leer los ajustes de «{}». {}", s.record().name, explain(&e)));
                     }
                     servers.insert(id, Arc::new(s));
                 }
@@ -240,6 +256,7 @@ impl Engine {
             system_java: config.system_java,
             places: config.places,
             arrived: Default::default(),
+            gathering: Default::default(),
             java: Default::default(),
             temp: OnceLock::new(),
             servers: Mutex::new(servers),
@@ -247,24 +264,30 @@ impl Engine {
             tick: watch::Sender::new(0),
             releases: Default::default(),
             prefs: Mutex::new(prefs),
+            awake: Mutex::default(),
+            closing: watch::Sender::new(false),
             warnings: Mutex::new(warnings),
             _lock: lock,
         }));
         crate::care::listen_to_interrupts();
         engine.find_orphans();
-        engine.load_guests()?;
+        engine.load_guests();
         for server in engine.servers() {
-            // Con doscientos mods tarda un momento, y la ventana ya puede salir.
-            let (one, same) = (engine.clone(), server.clone());
-            tokio::task::spawn_blocking(move || {
-                one.refresh_addons(&same);
-                one.follow_pack(&same);
-                one.changed(&same);
+            let engine = engine.clone();
+            tokio::spawn(async move {
+                // Con doscientos mods tarda un momento, y la ventana ya puede salir.
+                let (one, same) = (engine.clone(), server.clone());
+                let look = move || {
+                    one.refresh_addons(&same);
+                    one.follow_pack(&same);
+                    one.changed(&same);
+                };
+                let _ = tokio::task::spawn_blocking(look).await;
+                // Después: los puertos que se abren dependen de sus mods.
+                if !server.record().friends.is_empty() {
+                    engine.host_or_warn(&server).await;
+                }
             });
-            if !server.record().friends.is_empty() {
-                let (engine, server) = (engine.clone(), server.clone());
-                tokio::spawn(async move { engine.host_or_warn(&server).await });
-            }
         }
         tokio::spawn(engine.clone().tend());
         Ok(engine)
@@ -297,6 +320,11 @@ impl Engine {
         servers.sort_by_key(|s| s.record.created);
         let guests = self.0.guests.lock().unwrap().iter().map(|g| g.view()).collect();
         Snapshot { servers, guests, warnings: self.0.warnings.lock().unwrap().clone() }
+    }
+
+    pub(crate) fn warn(&self, text: String) {
+        self.0.warnings.lock().unwrap().push(text);
+        self.touch();
     }
 
     pub fn dismiss_warnings(&self) {
@@ -339,12 +367,13 @@ impl Engine {
             friends,
             usage: state.usage,
             backups: state.backups.clone(),
+            backup_trouble: state.backup_trouble.clone(),
             addons: state.addons.clone(),
             job: state.job.clone(),
             events: state.events.iter().cloned().collect(),
             restart_needed: state.launched.as_ref().is_some_and(|l| *l != self.launch_facts(&state)),
             address: address(state.record.port),
-            sides: state.sides.iter().map(|(side, port)| SideView::new(side, *port, *port)).collect(),
+            sides: state.sides.iter().map(|(side, port)| SideView::new(side, *port, *port, "127.0.0.1")).collect(),
             record: state.record.clone(),
         }
     }
@@ -358,6 +387,7 @@ impl Engine {
             .map(|g| g.properties(&record.version, &record.settings, &record.advanced.properties, &facts))
             .unwrap_or_default();
         Launched {
+            port: record.port,
             properties,
             memory: record.memory,
             advanced: record.advanced.clone(),
@@ -379,11 +409,18 @@ impl Engine {
         self.0.tick.send_modify(|n| *n += 1);
     }
 
+    /// Un trabajo largo lo mira cada poco, para no dejar la ventana sin cerrar.
+    pub(crate) fn still_open(&self) -> Result<()> {
+        ensure!(!*self.0.closing.borrow(), "Se está cerrando bonfire.");
+        Ok(())
+    }
+
     /// Avisa a la ventana y a los amigos de que algo cambió.
     pub(crate) fn changed(&self, server: &Server) {
         if let Some(host) = &*server.host.lock().unwrap() {
             let state = server.state();
             let kind = self.kind(&state.record).ok();
+            host.set_open(state.phase.alive());
             host.announce(|friend| serde_json::to_string(&News::of(kind, &state, friend)).unwrap_or_default());
         }
         self.touch();
@@ -465,7 +502,8 @@ impl Engine {
             host.revoke(friend)?;
         }
         server.edit(|r| {
-            if let Some(Access { granted: true, player: Some(player), .. }) = r.friends.remove(friend) {
+            // Aunque el permiso se lo dieran desde el juego, se va con su acceso.
+            if let Some(Access { player: Some(player), .. }) = r.friends.remove(friend) {
                 r.demote.push(player);
             }
         })?;

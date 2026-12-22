@@ -32,7 +32,10 @@ pub fn KitButton(whose: Whose) -> Element {
 
 #[component]
 fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
-    let what = if file.mods == 1 { "un mod".to_string() } else { format!("{} mods", file.mods) };
+    let what = match &file.mods[..] {
+        [one] => format!("un mod, {one},"),
+        all => format!("{} mods", all.len()),
+    };
     // Puede que alguno solo haga falta en el servidor: aquí no se sabe.
     let lacking = match (file.missing, own) {
         (1, true) => "Uno no está en Modrinth. Si hace falta para jugar, cópialo de la carpeta de mods del servidor.".to_string(),
@@ -42,20 +45,29 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
         (1, false) => "Uno no está en Modrinth. Pregunta a quien lleva el servidor si te hace falta.".to_string(),
         (n, false) => format!("{n} no están en Modrinth. Pregunta a quien lleva el servidor cuáles te hacen falta."),
     };
-    let names = rsx! {
-        ul { class: "missing",
-            for (i, name) in file.others.iter().enumerate() {
-                li { key: "{i}", "{name}" }
+    let list = |names: &[String], more: usize| {
+        rsx! {
+            ul { class: "missing",
+                for (i, name) in names.iter().enumerate() {
+                    li { key: "{i}", "{name}" }
+                }
+                if more > 0 { li { "y {more} más" } }
             }
-            if file.missing > file.others.len() { li { "y {file.missing - file.others.len()} más" } }
         }
     };
+    let names = list(&file.others, file.missing.saturating_sub(file.others.len()));
     let busy = use_signal(|| false);
     let path = file.path.clone();
     let known = file.launchers.first().cloned();
     rsx! {
         Dialog { title: "Listo para tu launcher", onclose,
             p { class: "muted", "«{words::file(&file.path)}» lleva {what} y el servidor ya puesto en Multijugador." }
+            if file.mods.len() > 1 {
+                details {
+                    summary { class: "link", "Ver los que lleva" }
+                    {list(&file.mods, 0)}
+                }
+            }
             ol { class: "steps",
                 if let Some(known) = &known {
                     li { "Ábrelo en {known} y acepta la instancia nueva." }

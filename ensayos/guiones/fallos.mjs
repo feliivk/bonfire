@@ -2,7 +2,8 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
-import { apagado, apagar, encender, state } from '../pasos.mjs';
+import { apagado, apagar, crear, encender, state } from '../pasos.mjs';
+import { anchos } from '../revisa.mjs';
 
 await run({}, async (p, ok) => {
   await p.resize(1180, 740);
@@ -49,5 +50,42 @@ await run({}, async (p, ok) => {
   await p.until(`${state} !== 'Encendido, sin nadie jugando'`, 'caído');
   await p.until(`${state} === 'Encendido, sin nadie jugando'`, 'encendido de nuevo', 20000);
   await p.wait(550);
+
+  // Las flechas traen lo ya escrito, y al bajar vuelve lo que estaba a medias.
+  const order = `document.querySelector('.console .order .input').value`;
+  const arrow = way => p.key('Arrow' + way, 'Arrow' + way, way === 'Up' ? 38 : 40);
+  await p.type('css:.console .order .input', 'say ho');
+  await arrow('Down');
+  ok(await p.js(order) === 'say ho', 'bajar sin haber subido no borra nada');
+  await arrow('Up');
+  ok(await p.js(order) === 'crash', 'subir trae lo último');
+  await arrow('Up');
+  await arrow('Down');
+  ok(await p.js(order) === 'say ho', 'y al bajar vuelve lo que se escribía: ' + await p.js(order));
   await apagar(p);
+
+  // Un sitio que no contesta no se confunde con uno que no tiene nada.
+  await crear(p, 'Sin respuesta', { kind: 'Fabric', version: '26.3' });
+  const down = join(p.dir, 'caidos');
+  const back = async () => { rmSync(down); await p.wait(120); };
+  const fall = async () => { writeFileSync(down, ''); await p.wait(120); };
+  await fall();
+  await p.click('Mods');
+  await p.text('Reintentar');
+  await p.wait(200);
+  await p.shot('94-buscar-sin-respuesta');
+  await anchos(p, ok)('sin-respuesta', [320]);
+  await back();
+  await p.click('Reintentar');
+  await p.until(`document.querySelectorAll('button.hit').length > 0`, 'resultados al reintentar');
+  await fall();
+  await p.click('css:button.hit');
+  await p.text('No se pudieron consultar');
+  await p.wait(350);
+  await p.shot('95-ficha-sin-respuesta');
+  await back();
+  await p.click('css:.dialog .link');
+  await p.until(`document.querySelector('#version-mod')?.value`, 'versiones al reintentar');
+  await p.key('Escape', 'Escape', 27);
+  await p.until(`!document.querySelector('.dialog')`, 'cerrado');
 });

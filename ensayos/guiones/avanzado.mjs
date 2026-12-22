@@ -24,13 +24,18 @@ await run({}, async (p, ok) => {
   await p.js(`document.querySelector('.toast .btn')?.click()`);
 
   await write('arranque-jvm', '-XX:+UseZGC -Dmi.opcion="con espacio"');
+  // El mundo lo pone bonfire: dicho dos veces, no se sabría cuál es.
   await write('arranque-args', '--world-dir otro');
+  await p.text('Quita «--world-dir otro»');
+  ok(await p.js(`document.querySelector('#arranque-args').value`) === '', 'el mundo no se cambia por ahí');
+  await p.js(`document.querySelector('.toast .btn')?.click()`);
+  await write('arranque-args', '--safeMode --bonusChest');
   ok((await command()).includes('-XX:+UseZGC'), 'la orden cambia: ' + await command());
   await p.shot('82-arranque-propio', { full: true });
   await encender(p);
   const args = readFileSync(join(files, 'argumentos.txt'), 'utf8').split('\n');
   ok(args.includes('-XX:+UseZGC') && args.includes('-Dmi.opcion=con espacio'), 'así se enciende');
-  ok(args.slice(-2).join(' ') === '--world-dir otro', 'los argumentos van al final: ' + args.slice(-3).join(' '));
+  ok(args.slice(-2).join(' ') === '--safeMode --bonusChest', 'los argumentos van al final: ' + args.slice(-3).join(' '));
   await apagar(p);
   await p.click('Volver a lo recomendado');
   await p.until(`document.querySelector('#arranque-jvm').value === '' && document.querySelector('#arranque-args').value === ''`, 'todo de fábrica');

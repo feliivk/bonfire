@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { apagado, apagar, crear, encender } from '../pasos.mjs';
+import { anchos } from '../revisa.mjs';
 
 await run({}, async (p, ok) => {
   await p.resize(1180, 740);
@@ -23,10 +24,15 @@ await run({}, async (p, ok) => {
   const version = `document.querySelector('.settings select[aria-label="Versión nueva"]')`;
   const go = async name => { await p.click('Ajustes'); await p.js(`[...document.querySelectorAll('.sections button')].find(b => b.innerText === '${name}').click()`); await p.wait(150); };
   await go('General');
-  await p.text('Antes de cambiar se guarda una copia');
+  await p.text('Hay otra más nueva.');
   ok(await p.js(version + '.value') === '26.3', 'propone la estable más nueva');
   await p.shot('100-actualizar', { full: true });
   await p.click('Actualizar');
+  await p.text('¿Pasar a la 26.3?');
+  await p.wait(300);
+  await p.shot('100b-pasar-a-otra');
+  await anchos(p, ok)('pasar-a-otra', [320]);
+  await p.click('css:.dialog .btn-main');
   await p.text('Usa Paper 26.3');
   await apagado(p, 'actualizado');
   ok(await p.js(`document.querySelectorAll('.toast').length`) === 0, 'sin avisos si todo tiene versión');
@@ -34,6 +40,8 @@ await run({}, async (p, ok) => {
   ok(await p.js(version + '.value') === '', 'las de prueba hay que elegirlas');
   await p.choose('.settings select[aria-label="Versión nueva"]', '26.4.1');
   await p.click('Actualizar');
+  await p.text('Es de prueba y puede fallar.');
+  await p.click('css:.dialog .btn-main');
   await p.text('BlueMap está apagado');
   await p.shot('101-sin-version');
   console.log('aviso:', await p.js(`document.querySelector('.toast').innerText`));
@@ -55,6 +63,7 @@ await run({}, async (p, ok) => {
   await p.until(`${all} === 'Usar BlueMap: true, Usar Chunky: true'`, 'vuelve encendido');
   await p.click('Copias');
   await p.wait(200);
+  // Entre un cambio y otro nadie abrió el mundo: la primera copia ya lo tiene.
   const copies = await p.js(`document.querySelectorAll('.list > li').length`);
-  ok(copies === 2, 'una copia antes de cada cambio: ' + copies);
+  ok(copies === 1, 'una copia del mundo antes de cambiar: ' + copies);
 });

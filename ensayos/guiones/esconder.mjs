@@ -125,6 +125,8 @@ await run({ fresh: false, env: { ENSAYO_LENTO: '80' } }, async (p, ok) => {
   await p.text('Usa Paper 26.3');
   await p.choose('.settings select[aria-label="Versión nueva"]', '26.4.1');
   await p.click('Actualizar');
+  await p.text('¿Pasar a la 26.4.1?');
+  await p.click('css:.dialog .btn-main');
   await p.until(`document.querySelector('.track')`, 'que empiece');
   await close(p);
   ok(await p.js(`document.querySelector('dialog').innerText.includes('Antes se termina lo que se está haciendo en Mundo de los viernes.')`), 'avisa de lo que está a medias');

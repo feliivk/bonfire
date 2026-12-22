@@ -5,7 +5,7 @@ use crate::advanced::{Launch, Properties};
 use crate::allowlist::Allowed;
 use crate::instance::{Ask, ask};
 use crate::ui::{
-    Confirm, Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, attempt, check, go, icon, reveal, tell,
+    Confirm, Flames, Icon, Memory, Segments, Setting, Stepper, Switch, Wait, again, attempt, check, go, icon, reveal, say, tell,
 };
 use crate::{engine, words};
 use chrono::{Local, Timelike};
@@ -52,7 +52,7 @@ pub fn Settings(view: ServerView) -> Element {
             }
             match section().as_str() {
                 GENERAL => rsx! { General { view: view.clone() } },
-                SCHEDULE => rsx! { Timetable { id, schedule: record.schedule } },
+                SCHEDULE => rsx! { Timetable { id, schedule: record.schedule, before: record.schedule_before } },
                 MORE => rsx! { More { view: view.clone() } },
                 LAUNCH => rsx! { Launch { view: view.clone() } },
                 PROPERTIES => rsx! { Properties { view: view.clone() } },
@@ -300,6 +300,7 @@ fn Pack(id: String, pack: PackInfo, about: String, locked: bool) -> Element {
 fn Releases(view: ServerView) -> Element {
     let id = use_hook(|| view.id.clone());
     let busy = use_signal(|| false);
+    let mut asking = use_signal(|| false);
     let mut wanted = use_signal(|| None::<String>);
     let releases = use_resource({
         let (game, kind) = (view.record.game.clone(), view.record.kind.clone());
@@ -327,13 +328,41 @@ fn Releases(view: ServerView) -> Element {
         (Some(None), _) => "No se pudo mirar si hay otra más nueva.",
         (_, None) if newer.is_empty() => "Es la más nueva que hay.",
         (_, None) => "Las más nuevas todavía son de prueba y pueden fallar.",
-        (_, Some(_)) => {
-            "Antes de cambiar se guarda una copia, porque el mundo ya no podrá volver a la de ahora. Tus amigos también tendrán que usar la nueva."
+        (_, Some(_)) => "Hay otra más nueva.",
+    };
+    let testing = newer.iter().any(|r| chosen.as_ref() == Some(&r.version) && r.testing);
+    let ready = view.phase.idle() && view.job.is_none();
+    let update = {
+        let version = chosen.clone();
+        move |()| {
+            let Some(version) = version.clone() else { return };
+            let (id, place) = (id.clone(), place.clone());
+            // Lo que falta se ve arriba, con el progreso.
+            asking.set(false);
+            go(
+                busy,
+                async move {
+                    let left_out = engine().update(&id, &version).await?;
+                    if !left_out.is_empty() {
+                        let (off, again) = if left_out.len() == 1 {
+                            ("está apagado porque no se encontró", "buscarlo")
+                        } else {
+                            ("están apagados porque no se encontraron", "buscarlos")
+                        };
+                        let names = words::names(&left_out, 5);
+                        tell(format!("{names} {off} para la {version}. Vuelve a {again} en {place} dentro de unos días."));
+                    }
+                    Ok(())
+                },
+                |()| (),
+            );
         }
     };
-    let ready = view.phase.idle() && view.job.is_none();
     rsx! {
         Setting { label: "Versión", help: "Usa {kind} {record.version}. {help}",
+            if matches!(releases(), Some(None)) {
+                button { r#type: "button", class: "btn", onclick: move |_| again(releases), "Reintentar" }
+            }
             if !newer.is_empty() {
                 div { class: "stack-s",
                     select {
@@ -353,26 +382,23 @@ fn Releases(view: ServerView) -> Element {
                         aria_busy: busy(),
                         disabled: !busy() && (!ready || chosen.is_none()),
                         title: if !ready { "Apaga antes el servidor" },
-                        onclick: move |_| {
-                            let Some(version) = chosen.clone() else { return };
-                            let (id, place) = (id.clone(), place.clone());
-                            go(busy, async move {
-                                let left_out = engine().update(&id, &version).await?;
-                                if !left_out.is_empty() {
-                                    let (off, again) = if left_out.len() == 1 {
-                                        ("está apagado porque no se encontró", "buscarlo")
-                                    } else {
-                                        ("están apagados porque no se encontraron", "buscarlos")
-                                    };
-                                    let names = words::names(&left_out, 5);
-                                    tell(format!("{names} {off} para la {version}. Vuelve a {again} en {place} dentro de unos días."));
-                                }
-                                Ok(())
-                            }, |()| ());
-                        },
+                        onclick: move |_| if !busy() { asking.set(true) },
                         if busy() { "Actualizando" Wait {} } else { "Actualizar" }
                     }
                 }
+            }
+        }
+        if let Some(version) = chosen.filter(|_| asking()) {
+            Confirm {
+                title: "¿Pasar a la {version}?",
+                text: format!(
+                    "{}Antes se guarda una copia, porque el mundo ya no podrá volver a la {}. Tus amigos también tendrán que usar la {version}.",
+                    if testing { "Es de prueba y puede fallar. " } else { "" },
+                    record.version,
+                ),
+                action: "Actualizar",
+                onaccept: update,
+                onclose: move |()| asking.set(false),
             }
         }
     }
@@ -391,8 +417,11 @@ fn minutes(text: &str) -> Option<u16> {
 }
 
 #[component]
-fn Timetable(id: String, schedule: Option<Schedule>) -> Element {
+fn Timetable(id: String, schedule: Option<Schedule>, before: Option<Schedule>) -> Element {
     let id = use_hook(|| id);
+    // Al borrar una hora sigue la que había: dibujarla otra vez la vuelve a escribir.
+    let mut round = use_signal(|| 0);
+    let _ = round();
     let set = use_callback(move |schedule| _ = check(engine().set_schedule(&id, schedule)));
     let Some(plan) = schedule else {
         return rsx! {
@@ -401,7 +430,7 @@ fn Timetable(id: String, schedule: Option<Schedule>) -> Element {
                     label: "Encender y apagar solo",
                     help: "A las horas que elijas, si bonfire está abierto.",
                     on: false,
-                    onchange: move |_| set(Some(Schedule { days: [true; 7], on: 18 * 60, off: 0 })),
+                    onchange: move |_| set(Some(before.unwrap_or(Schedule { days: [true; 7], on: 18 * 60, off: 0 }))),
                 }
             }
         };
@@ -444,7 +473,10 @@ fn Timetable(id: String, schedule: Option<Schedule>) -> Element {
                     class: "input",
                     r#type: "time",
                     value: clock(plan.on),
-                    onchange: move |e| if let Some(on) = minutes(&e.value()) { set(Some(Schedule { on, ..plan })) },
+                    onchange: move |e| match minutes(&e.value()) {
+                        Some(on) => set(Some(Schedule { on, ..plan })),
+                        None => round += 1,
+                    },
                 }
             }
             Setting { label: "Se apaga", help: "{late}Quien esté jugando recibe un aviso 5 minutos antes y otro 1 minuto antes.", r#for: "horario-off",
@@ -453,7 +485,10 @@ fn Timetable(id: String, schedule: Option<Schedule>) -> Element {
                     class: "input",
                     r#type: "time",
                     value: clock(plan.off),
-                    onchange: move |e| if let Some(off) = minutes(&e.value()) { set(Some(Schedule { off, ..plan })) },
+                    onchange: move |e| match minutes(&e.value()) {
+                        Some(off) => set(Some(Schedule { off, ..plan })),
+                        None => round += 1,
+                    },
                 }
             }
         }
@@ -465,7 +500,20 @@ fn More(view: ServerView) -> Element {
     let id = use_hook(|| view.id.clone());
     let mut name = use_signal(String::new);
     let mut saved = use_signal(|| false);
+    // La plantilla que se perdería al guardar esta.
+    let mut twin = use_signal(|| None::<String>);
+    let busy = use_signal(|| false);
     let (for_template, for_folder, for_copy, for_export) = (id.clone(), id.clone(), id.clone(), id.clone());
+    let for_program = id.clone();
+    let own = engine().game(&view.record.game).and_then(|g| g.kind(&view.record.kind)).is_ok_and(|k| k.hidden);
+    let save = use_callback(move |()| {
+        twin.set(None);
+        if check(engine().save_template(&for_template, &name())).is_some() {
+            name.set(String::new());
+            saved.set(true);
+        }
+    });
+    let for_twin = id.clone();
     let ready = view.record.build.is_some() && view.phase != Phase::Installing;
     rsx! {
         div {
@@ -483,9 +531,9 @@ fn More(view: ServerView) -> Element {
                     class: "order",
                     onsubmit: move |e| {
                         e.prevent_default();
-                        if check(engine().save_template(&for_template, &name())).is_some() {
-                            name.set(String::new());
-                            saved.set(true);
+                        match engine().template_named(&for_twin, &name()) {
+                            Some(old) => twin.set(Some(old)),
+                            None => save(()),
                         }
                     },
                     input {
@@ -511,6 +559,24 @@ fn More(view: ServerView) -> Element {
                     "Abrir la carpeta"
                 }
             }
+            if ready && !own {
+                Setting {
+                    label: "Descargar otra vez el programa",
+                    help: "Por si no enciende porque le falta un archivo o se dañó. El mundo, los mods y los ajustes no cambian.",
+                    button {
+                        class: "btn",
+                        aria_busy: busy(),
+                        disabled: !busy() && (!view.phase.idle() || view.job.is_some()),
+                        title: if view.phase.alive() { "Apaga antes el servidor" },
+                        onclick: move |_| {
+                            let id = for_program.clone();
+                            // En la ventana no cambia nada: si no se dice, no se sabe.
+                            go(busy, async move { engine().reinstall(&id).await }, |()| say("El programa del servidor ya está otra vez en su sitio.".into()));
+                        },
+                        if busy() { "Descargando" Wait {} } else { Icon { svg: icon::DOWNLOAD } "Descargar" }
+                    }
+                }
+            }
             Setting {
                 label: "Borrar el servidor",
                 help: if view.phase.alive() { "Apágalo antes." } else { "Va a la papelera de tu PC, con el mundo y las copias." },
@@ -520,6 +586,15 @@ fn More(view: ServerView) -> Element {
                     onclick: move |_| ask(Ask::Delete(id.clone())),
                     "Borrar"
                 }
+            }
+        }
+        if let Some(old) = twin() {
+            Confirm {
+                title: "¿Cambiar «{old}» por esta?",
+                text: "Ya tienes una plantilla con ese nombre. Los servidores que hiciste con ella no cambian.",
+                action: "Cambiarla",
+                onaccept: move |()| save(()),
+                onclose: move |()| twin.set(None),
             }
         }
     }

@@ -1,5 +1,5 @@
 // Las reglas del juego, el nombre, el horario, las plantillas, reiniciar y borrar.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { apagar, crear, encender } from '../pasos.mjs';
@@ -43,12 +43,38 @@ await run({}, async (p, ok) => {
   await p.wait(200);
   await p.shot('71-horario');
   ok(record().schedule?.days?.[0] === false && record().schedule.days[1] === true, 'los días quedan guardados');
+  // Una hora borrada no vale: vuelve la que había.
+  const hour = `document.querySelector('#horario-on')`;
+  await p.js(`(e => { e.value = ''; e.dispatchEvent(new Event('change', { bubbles: true })); })(${hour})`);
+  await p.until(`${hour}.value === '18:00'`, 'vuelve la hora que había');
+  // Al quitarlo y volver a ponerlo, sigue el que era.
+  await p.click('css:.settings .switch');
+  await p.until(`!document.querySelector('.days')`, 'sin horario');
+  await p.click('css:.settings .switch');
+  await p.until(`document.querySelector('.days label:nth-child(1) input')?.checked === false`, 'con los mismos días');
 
   await go('Carpeta y más');
   await p.type('css:#plantilla', 'La nuestra');
   await p.click('Guardar');
   await p.wait(250);
   ok(await p.js(`document.querySelector('#plantilla').placeholder`) === 'Guardada', 'la plantilla se guardó');
+  // Con el mismo nombre se perdería la primera, así que se pregunta.
+  await p.type('css:#plantilla', 'la nuestra');
+  await p.click('Guardar');
+  await p.text('¿Cambiar «La nuestra» por esta?');
+  await p.wait(300);
+  await p.shot('71b-otra-plantilla');
+  await p.click('Cambiarla');
+  await p.gone('¿Cambiar «La nuestra» por esta?');
+  await p.until(`document.querySelector('#plantilla').value === ''`, 'queda la nueva');
+
+  // Un programa dañado se baja otra vez, y lo demás no se toca.
+  const program = join(files, 'servidor', 'server.jar');
+  const whole = readFileSync(program);
+  writeFileSync(program, 'a medias');
+  await p.click('Descargar');
+  await p.until(`!document.querySelector('.settings [aria-busy=true]')`, 'descargado');
+  ok(readFileSync(program).equals(whole), 'el programa vuelve a estar entero');
 
   // Encendido, una regla se aplica en el acto y lo demás pide reiniciar.
   await encender(p);
@@ -59,6 +85,13 @@ await run({}, async (p, ok) => {
   await go('Servidor');
   await p.click('css:.settings .stepper .btn:last-of-type');
   await p.text('Hay cambios que se aplican al reiniciar');
+  // Escribir un número no saca a nadie del campo.
+  const number = `document.querySelector('.settings .stepper input')`;
+  const more = 1 + +await p.js(`${number}.value`);
+  await p.type('css:.settings .stepper input', String(more));
+  await p.key('Enter', 'Enter', 13);
+  await p.wait(250);
+  ok(await p.js(`document.activeElement === ${number} && ${number}.value === '${more}'`), 'el campo sigue elegido');
   await p.shot('72-pide-reiniciar');
   await p.click('Reiniciar');
   await p.gone('Hay cambios que se aplican al reiniciar');
@@ -68,7 +101,7 @@ await run({}, async (p, ok) => {
 
   // La plantilla nueva sale al crear otro.
   await p.click('Crear servidor');
-  await p.text('La nuestra');
+  await p.text('la nuestra');
   await p.click('Isla nueva');
   await p.click('Ajustes');
   await go('Carpeta y más');

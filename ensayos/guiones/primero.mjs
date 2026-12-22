@@ -11,6 +11,13 @@ await run({ env: { ENSAYO_LENTO: '40' } }, async (p, ok) => {
   await p.text('Cómo quieren jugar');
   await p.text('Descarga de Minecraft');
   await p.shot('02-crear', { full: true });
+  // Al cambiar de tipo no se pregunta por una versión que solo tiene el otro.
+  await p.js(`[...document.querySelectorAll('.create label')].find(l => l.innerText.startsWith('Forge')).click()`);
+  await p.text('Descarga de Forge');
+  await p.click('Original');
+  await p.text('Descarga de Minecraft');
+  const trouble = await p.js(`document.querySelector('.toast')?.innerText ?? document.querySelector('main').innerText.match(/.*Reintentar/)?.[0]`);
+  ok(!trouble, 'cambiar de tipo no da errores: ' + trouble);
   await p.type('css:#nombre', 'Mundo de los viernes');
   await p.click('css:.create [data-flame=alma] input');
   await p.shot('03-crear-nombre');

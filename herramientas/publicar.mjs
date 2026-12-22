@@ -19,6 +19,7 @@ if (!notes.length) {
   process.exit(1);
 }
 
+execFileSync(process.execPath, [join(import.meta.dirname, 'licencias.mjs')], { stdio: 'inherit' });
 execFileSync('cargo', ['build', '--release', '-p', 'bonfire'], { cwd: root, stdio: 'inherit' });
 const built = join(resolve(process.env.CARGO_TARGET_DIR ?? join(root, 'target')), 'release', 'bonfire.exe');
 const dist = join(root, 'dist'), file = `bonfire-${version}.exe`, body = readFileSync(built);

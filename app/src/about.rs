@@ -25,6 +25,9 @@ static OPEN: GlobalSignal<bool> = Signal::global(|| false);
 
 const EVERY: Duration = Duration::from_secs(60 * 60);
 
+const LICENCES: &str =
+    concat!(include_str!("../assets/licencias.txt"), "\n\n\n", include_str!("../assets/licencias-librerias.txt"));
+
 async fn look() {
     if *LOOK.peek() == Look::Installing {
         return;
@@ -81,6 +84,7 @@ pub fn UpdateButton() -> Element {
 
 #[component]
 pub fn About() -> Element {
+    let mut reading = use_signal(|| false);
     if !OPEN() {
         return rsx! {};
     }
@@ -133,9 +137,12 @@ pub fn About() -> Element {
                         "Abrir la carpeta"
                     }
                 }
-                details {
-                    summary { class: "link", "Licencias de letras e iconos" }
-                    pre { {include_str!("../assets/licencias.txt")} }
+                details { ontoggle: move |_| reading.set(true),
+                    summary { class: "link", "Licencias de letras, iconos y librerías" }
+                    // Son miles de líneas: solo están si alguien las abre.
+                    if reading() {
+                        pre { {LICENCES} }
+                    }
                 }
             }
         }

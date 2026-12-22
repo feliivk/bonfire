@@ -28,6 +28,14 @@ try {
     await p.text('No hay una versión más nueva');
     await p.wait(350);
     await p.shot('140-al-dia');
+    ok(await p.js(`!document.querySelector('.dialog pre')`), 'las licencias no se cargan hasta pedirlas');
+    const clock = Date.now();
+    await p.click('Licencias de letras, iconos y librerías');
+    await p.until(`document.querySelector('.dialog pre')?.innerText.includes('Librerías de Rust')`, 'las licencias');
+    console.log('las licencias tardan', Date.now() - clock, 'ms');
+    await p.wait(200);
+    await p.shot('140-licencias');
+    await p.click('Licencias de letras, iconos y librerías');
 
     // Una novedad dañada no toca nada.
     writeFileSync(join(home, 'bonfire-9.9.9.exe'), fresh);

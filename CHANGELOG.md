@@ -2,6 +2,13 @@
 
 Cada línea sale tal cual en la ventana de actualizar.
 
+## 0.3.4 · 22 de diciembre de 2026
+
+- Cada servidor acampa en su propio paisaje: bosque, nieve, desierto, costa, cerezos o cueva. Se elige al crearlo o en «Nombre, aspecto y grupo».
+- Tus amigos ven el mismo sitio que tú.
+- En la nieve nieva y entre los cerezos caen pétalos. Se paran con el mismo interruptor que el fuego.
+- Corregido un fallo de la portada cuando jugaban a la vez dos personas con el mismo nombre.
+
 ## 0.3.3 · 22 de diciembre de 2026
 
 - En Jugadores ves quién ha entrado en tu servidor, cuándo fue y cuánto lleva jugando.

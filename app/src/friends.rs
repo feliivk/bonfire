@@ -149,7 +149,10 @@ fn message(server: &ServerView, code: &str) -> String {
         Some(pack) => format!("{} {}, para {game} {}", pack.title, pack.version, record.version),
         None => format!("{game} {}", record.version),
     };
-    format!("Te invito a jugar en «{}» ({what}).\n\nAbre bonfire, elige «Entrar con un código» y pega esto:\n\n{code}", record.name)
+    format!(
+        "Te invito a jugar en «{}» ({what}).\n\nAbre bonfire, elige «Entrar con un código» y pega esto:\n\n{code}",
+        record.name
+    )
 }
 
 #[component]

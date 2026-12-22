@@ -94,13 +94,7 @@ pub fn find(dirs: &Dirs, wanted: u32, system: bool) -> Option<PathBuf> {
     })
 }
 
-pub async fn install(
-    http: &Http,
-    dirs: &Dirs,
-    wanted: u32,
-    package: &Download,
-    progress: Progress<'_>,
-) -> Result<PathBuf> {
+pub async fn install(http: &Http, dirs: &Dirs, wanted: u32, package: &Download, progress: Progress<'_>) -> Result<PathBuf> {
     let zip = package.url.ends_with(".zip");
     let archive = dirs.downloads().join(if zip { format!("java-{wanted}.zip") } else { format!("java-{wanted}.tar.gz") });
     http.download(package, &archive, progress).await?;

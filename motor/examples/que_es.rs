@@ -13,7 +13,13 @@ use std::time::Instant;
 fn show(found: &Found) {
     println!("{} · {:?} · {}", found.name, found.shape, found.path.display());
     println!("  {} {} {}", found.kind, found.version, found.loader.as_deref().unwrap_or("sin cargador"));
-    println!("  mundo «{}» ({}), {} mods, {} MB", found.world, if found.has_world { "está" } else { "no está" }, found.mods, found.size >> 20);
+    println!(
+        "  mundo «{}» ({}), {} mods, {} MB",
+        found.world,
+        if found.has_world { "está" } else { "no está" },
+        found.mods,
+        found.size >> 20
+    );
     println!("  puerto {:?}, memoria {:?} MB, red de casa {}", found.port, found.memory, found.lan);
     println!("  encendido {}, condiciones aceptadas {}", found.running, found.accepted);
     match &found.build {

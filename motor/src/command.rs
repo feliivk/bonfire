@@ -114,21 +114,21 @@ mod tests {
     fn la_memoria_se_aparta() {
         let (memory, rest) = split_memory(words("-Xms8G -Xmx8G -XX:+UseG1GC"));
         assert_eq!((memory, rest), (Some(8192), vec!["-XX:+UseG1GC".to_string()]));
-        assert_eq!(["6144m", "6144M", "1073741824", "2048k", "x", "", "0"].map(megas), [
-            Some(6144),
-            Some(6144),
-            Some(1024),
-            Some(2),
-            None,
-            None,
-            None
-        ]);
+        assert_eq!(
+            ["6144m", "6144M", "1073741824", "2048k", "x", "", "0"].map(megas),
+            [Some(6144), Some(6144), Some(1024), Some(2), None, None, None]
+        );
     }
 
     #[test]
     fn lo_del_usuario_sustituye_a_lo_recomendado() {
         let game = builtin().unwrap().remove(0);
-        let info = BuildInfo { label: "1".into(), java: 21, jvm: vec!["-XX:+UseG1GC".into()], start: vec!["-jar".into(), "server.jar".into()] };
+        let info = BuildInfo {
+            label: "1".into(),
+            java: 21,
+            jvm: vec!["-XX:+UseG1GC".into()],
+            start: vec!["-jar".into(), "server.jar".into()],
+        };
         let mut record = Record::new("Isla".into(), "minecraft", "paper", "1.21.11");
         record.memory = 2048;
         let made = |r: &Record| line(&build(&game.launch, r, &info, Path::new("java"), Path::new("C:/t")).unwrap());
@@ -139,7 +139,10 @@ mod tests {
         record.advanced.start = Some("@libraries/a/win_args.txt".into());
         record.advanced.args = "--world \"mi mundo\"".into();
         let own = made(&record);
-        assert!(own.contains(" -Xmx2048M ") && own.contains("=C:/t -XX:+UseZGC ") && !own.contains("G1GC") && !own.contains("9G"), "{own}");
+        assert!(
+            own.contains(" -Xmx2048M ") && own.contains("=C:/t -XX:+UseZGC ") && !own.contains("G1GC") && !own.contains("9G"),
+            "{own}"
+        );
         assert!(own.ends_with(" @libraries/a/win_args.txt nogui --world \"mi mundo\""), "{own}");
     }
 }

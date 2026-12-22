@@ -6,12 +6,12 @@ use crate::detect::{Found, Shape, pretty};
 use crate::engine::Engine;
 use crate::files::inside;
 use crate::http::{Download, Hash, site};
+use crate::jar;
 use crate::profile::{Profile, Source};
 use crate::providers::{Provider, Shop};
 use crate::server::{Advanced, Server, usual_world};
 use crate::tree::Tree;
 use crate::version::Version;
-use crate::jar;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -118,12 +118,8 @@ struct ManifestFile {
     file: u64,
 }
 
-const LOADERS: [(&str, Source); 4] = [
-    ("neoforge", Source::NeoForge),
-    ("forge", Source::Forge),
-    ("fabric-loader", Source::Fabric),
-    ("fabric", Source::Fabric),
-];
+const LOADERS: [(&str, Source); 4] =
+    [("neoforge", Source::NeoForge), ("forge", Source::Forge), ("fabric-loader", Source::Fabric), ("fabric", Source::Fabric)];
 
 fn no_quilt<'a>(mut names: impl Iterator<Item = &'a str>) -> Result<()> {
     ensure!(!names.any(|n| n.starts_with("quilt")), "Ese modpack usa Quilt, y bonfire todavía no sabe montarlo.");
@@ -413,7 +409,8 @@ mod tests {
         put(&dir, "pack.zip", zip(files));
         let tree = Tree::open(&dir.join("pack.zip"))?;
         let pack = read(&tree);
-        let found = pack.and_then(|p| p.map(|p| Ok((p.clone(), p.found(&dir.join("pack.zip"), &tree, &builtin()?[0])?))).transpose());
+        let found =
+            pack.and_then(|p| p.map(|p| Ok((p.clone(), p.found(&dir.join("pack.zip"), &tree, &builtin()?[0])?))).transpose());
         std::fs::remove_dir_all(&dir)?;
         found
     }
@@ -431,7 +428,10 @@ mod tests {
             look(&[(INDEX, index.as_bytes()), ("overrides/config/a.toml", b"123"), ("client-overrides/options.txt", b"4")])
                 .unwrap()
                 .unwrap();
-        assert_eq!((found.name.as_str(), found.kind.as_str(), found.version.as_str()), ("Fabulously Optimized", "fabric", "1.21.1"));
+        assert_eq!(
+            (found.name.as_str(), found.kind.as_str(), found.version.as_str()),
+            ("Fabulously Optimized", "fabric", "1.21.1")
+        );
         assert_eq!((found.loader.as_deref(), found.mods, found.size), (Some("0.16.10"), 1, 13));
         assert_eq!(pack.place("overrides/config/a.toml").as_deref(), Some("config/a.toml"));
         assert_eq!(pack.place("server-overrides/server.properties").as_deref(), Some("server.properties"));

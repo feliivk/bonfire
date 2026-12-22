@@ -69,7 +69,8 @@ async fn trae_un_servidor_hecho_a_mano_y_lo_enciende_igual() {
         assert!(found.advanced.java.is_some());
     }
     let found = engine.look("minecraft", &files).await.unwrap();
-    let import = NewServer { terms: false, memory: found.memory.unwrap(), ..new(&found.name, NewWay::Import(Box::new(found.clone()))) };
+    let import =
+        NewServer { terms: false, memory: found.memory.unwrap(), ..new(&found.name, NewWay::Import(Box::new(found.clone()))) };
     let id = engine.create(import).unwrap();
     let ready = ready(&engine, &id).await;
     assert_eq!(ready.record.settings.get("jugadores"), Some(&Value::Int(6)));
@@ -122,7 +123,10 @@ async fn copia_agrupa_exporta_y_vuelve_a_traer() {
     assert!(engine.rename(&id, " ").is_err() && engine.set_icon(&id, Icon::Picture(1)).is_err());
     engine.invite(&id, "Ana").await.unwrap();
     let server = view(&engine, &id);
-    assert_eq!((server.record.name.as_str(), server.record.group.as_str(), server.id.as_str()), ("Zombis de noche", "Con amigos", "zombis"));
+    assert_eq!(
+        (server.record.name.as_str(), server.record.group.as_str(), server.id.as_str()),
+        ("Zombis de noche", "Con amigos", "zombis")
+    );
 
     // La copia no lleva amigos y, sin mundo, empieza uno nuevo.
     for (name, world) in [("Copia", true), ("Sin mundo", false)] {
@@ -148,7 +152,10 @@ async fn copia_agrupa_exporta_y_vuelve_a_traer() {
     for wanted in ["bonfire.json", "icono.png", "servidor/mundo/level.dat", "servidor/mods/jei-1.0.jar"] {
         assert!(inside.iter().any(|n| n == wanted), "falta {wanted} en {inside:?}");
     }
-    assert!(!inside.iter().any(|n| n.contains("libraries") || n.contains("session.lock") || n.ends_with("server.jar")), "{inside:?}");
+    assert!(
+        !inside.iter().any(|n| n.contains("libraries") || n.contains("session.lock") || n.ends_with("server.jar")),
+        "{inside:?}"
+    );
     let mut read = |name: &str| std::io::read_to_string(zip.by_name(name).unwrap()).unwrap();
     let (record, properties) = (read("bonfire.json"), read("servidor/server.properties"));
     assert!(!record.contains("Ana") && !record.contains("java17") && !record.contains("secreta"), "{record}");
@@ -182,7 +189,10 @@ async fn monta_modpacks_de_los_dos_sitios() {
     let (project, uploads) = pick(Provider::Modrinth, "aventura").await;
     let id = installed(&engine, new("Paseo", NewWay::Pack { project, upload: uploads[0].clone() })).await;
     let now = view(&engine, &id);
-    assert_eq!((now.record.kind.as_str(), now.record.version.as_str(), now.record.loader.as_deref()), ("fabric", "26.3", Some("0.20.1")));
+    assert_eq!(
+        (now.record.kind.as_str(), now.record.version.as_str(), now.record.loader.as_deref()),
+        ("fabric", "26.3", Some("0.20.1"))
+    );
     assert_eq!(names(&now), named(&[("Create", true), ("Lithium", true)]));
     let files = engine.server_folder(&id).unwrap();
     assert_eq!((text(files.join("config/create.toml")).as_str(), files.join("options.txt").exists()), ("trenes = true\n", false));
@@ -203,7 +213,10 @@ async fn monta_modpacks_de_los_dos_sitios() {
     assert_eq!(uploads.len(), 1, "el paquete para servidores no se ofrece suelto");
     let id = installed(&engine, new("Zombis", NewWay::Pack { project, upload: uploads[0].clone() })).await;
     let now = view(&engine, &id);
-    assert_eq!((now.record.kind.as_str(), now.record.version.as_str(), now.record.loader.as_deref()), ("forge", "1.20.1", Some("47.4.0")));
+    assert_eq!(
+        (now.record.kind.as_str(), now.record.version.as_str(), now.record.loader.as_deref()),
+        ("forge", "1.20.1", Some("47.4.0"))
+    );
     assert_eq!(names(&now), named(&[("Create", true), ("Just Enough Items (JEI)", true)]));
     let files = engine.server_folder(&id).unwrap();
     assert!(files.join("config/zombis.toml").exists() && files.join(FORGE).exists());
@@ -225,7 +238,8 @@ async fn monta_modpacks_de_los_dos_sitios() {
     engine.add_addon_file(&id, &by_hand).await.unwrap();
     assert!(engine.missing(&id).is_empty());
     assert_eq!(view(&engine, &id).addons.last().unwrap().title(), "Mod reservado");
-    let left: Vec<_> = std::fs::read_dir(home.0.join("descargas")).into_iter().flatten().flatten().map(|e| e.file_name()).collect();
+    let left: Vec<_> =
+        std::fs::read_dir(home.0.join("descargas")).into_iter().flatten().flatten().map(|e| e.file_name()).collect();
     assert!(left.is_empty(), "no quedan descargas: {left:?}");
 }
 
@@ -299,7 +313,10 @@ async fn cambia_el_arranque_y_las_propiedades() {
     phase(&engine, Phase::On).await;
     let args = text(files.join("argumentos.txt"));
     let args: Vec<&str> = args.lines().collect();
-    assert!(args.contains(&"-Xmx2048M") && args.contains(&"-Dmi.opcion=con espacio") && !args.contains(&"-XX:+UseG1GC"), "{args:?}");
+    assert!(
+        args.contains(&"-Xmx2048M") && args.contains(&"-Dmi.opcion=con espacio") && !args.contains(&"-XX:+UseG1GC"),
+        "{args:?}"
+    );
     assert_eq!(args.last(), Some(&"--extra"));
 
     // Cada propiedad trae el control que le toca.

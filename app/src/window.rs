@@ -1,11 +1,11 @@
 //! La ventana del sistema: su aspecto, lo que carga y lo que pasa al cerrarla.
 
 use crate::{engine, pics};
-use motor::shortcut::Order;
 use dioxus::desktop::tao::dpi::{LogicalSize, PhysicalPosition};
 use dioxus::desktop::tao::window::Window;
 use dioxus::desktop::{Config, WindowBuilder, WindowCloseBehaviour, icon_from_memory, window};
 use dioxus::prelude::*;
+use motor::shortcut::Order;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};

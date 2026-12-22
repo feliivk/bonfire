@@ -287,7 +287,8 @@ fn Sheet(
         list.iter().find(|u| u.id == wanted).or(best(&list)).cloned()
     };
     let title = addon.as_ref().map(|a| a.title().to_string()).or(project.as_ref().map(|p| p.title.clone())).unwrap_or_default();
-    let author = addon.as_ref().map(|a| a.author().to_string()).or(project.as_ref().map(|p| p.author.clone())).unwrap_or_default();
+    let author =
+        addon.as_ref().map(|a| a.author().to_string()).or(project.as_ref().map(|p| p.author.clone())).unwrap_or_default();
     let from = project.as_ref().map_or("Sin reconocer", |p| p.provider.name());
     let about = if author.is_empty() { from.to_string() } else { format!("De {author}, en {from}") };
     let src = match (&addon, &project) {
@@ -304,7 +305,9 @@ fn Sheet(
             let (Some(upload), Some(project)) = (now.clone(), page()) else { return };
             let (title, id) = (project.title.clone(), server());
             match file.clone() {
-                Some(file) => go(busy, async move { engine().switch_addon(&id, &file, &upload).await }, move |()| onclose.call(())),
+                Some(file) => {
+                    go(busy, async move { engine().switch_addon(&id, &file, &upload).await }, move |()| onclose.call(()))
+                }
                 None => go(busy, async move { engine().add_addon(&id, &project, Some(&upload)).await }, move |more| {
                     onclose.call(());
                     // Que ya está se ve en la lista. Que trajo compañía, no.
@@ -426,7 +429,10 @@ fn Search(view: ServerView, rules: Rules) -> Element {
                 };
                 match engine().search_addons(&id(), &sites, &text, page).await {
                     Ok(results) => results,
-                    Err(e) => Results { failed: vec![(sites.first().copied().unwrap_or_default(), format!("{e:#}"))], ..Results::default() },
+                    Err(e) => Results {
+                        failed: vec![(sites.first().copied().unwrap_or_default(), format!("{e:#}"))],
+                        ..Results::default()
+                    },
                 }
             })
         },

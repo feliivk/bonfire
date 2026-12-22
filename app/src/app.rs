@@ -125,7 +125,15 @@ pub fn App() -> Element {
 
 /// Una línea de la lista: el fuego o el icono, el nombre y cómo está.
 #[component]
-fn Place(target: Page, flame: Flame, #[props(default)] picture: String, out: bool, name: String, state: String, here: bool) -> Element {
+fn Place(
+    target: Page,
+    flame: Flame,
+    #[props(default)] picture: String,
+    out: bool,
+    name: String,
+    state: String,
+    here: bool,
+) -> Element {
     let menu = match &target {
         Page::Server(id) => Some(Target::Server(id.clone())),
         Page::Guest(id) => Some(Target::Guest(*id)),

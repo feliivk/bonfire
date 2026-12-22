@@ -380,7 +380,10 @@ mod tests {
         write(&root, "mundo/session.lock", "x");
         write(&root, "mundo/data/session.lock", "bueno");
         create(&root, &dest, &exclude, now(), Reason::Manual, "1.20.1", &|_, _| {}).unwrap();
-        assert_eq!(contents(&root, &exclude).unwrap(), ["config/mod/dentro.jar", "mods/notas/leeme.txt", "mundo/data/session.lock"]);
+        assert_eq!(
+            contents(&root, &exclude).unwrap(),
+            ["config/mod/dentro.jar", "mods/notas/leeme.txt", "mundo/data/session.lock"]
+        );
 
         write(&root, "mods/notas/leeme.txt", "roto");
         write(&root, "mods/nuevo.jar", "otro mod");

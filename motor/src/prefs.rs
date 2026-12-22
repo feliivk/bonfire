@@ -27,7 +27,8 @@ impl Prefs {
 
     pub fn curseforge(&self) -> Option<String> {
         let raw = self.curseforge.as_deref()?;
-        let bytes = (0..raw.len() / 2).map(|i| u8::from_str_radix(raw.get(2 * i..2 * i + 2)?, 16).ok()).collect::<Option<Vec<u8>>>()?;
+        let bytes =
+            (0..raw.len() / 2).map(|i| u8::from_str_radix(raw.get(2 * i..2 * i + 2)?, 16).ok()).collect::<Option<Vec<u8>>>()?;
         String::from_utf8(lock::open(&bytes)?).ok()
     }
 
@@ -67,8 +68,7 @@ mod lock {
         let (from, mut out) = (blob(bytes), CRYPT_INTEGER_BLOB::default());
         // SAFETY: `from` apunta a `bytes`, que vive durante la llamada y no se
         // modifica; los punteros vacíos son parámetros opcionales.
-        let done =
-            unsafe { CryptProtectData(&from, null(), null(), null_mut(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
+        let done = unsafe { CryptProtectData(&from, null(), null(), null_mut(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out) };
         (done != 0).then(|| take(out))
     }
 

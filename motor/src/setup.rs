@@ -41,8 +41,16 @@ pub struct NewServer {
 }
 
 pub enum NewWay {
-    Scratch { kind: String, version: String, settings: BTreeMap<String, Value>, world: Option<PathBuf> },
-    Pack { project: Project, upload: Upload },
+    Scratch {
+        kind: String,
+        version: String,
+        settings: BTreeMap<String, Value>,
+        world: Option<PathBuf>,
+    },
+    Pack {
+        project: Project,
+        upload: Upload,
+    },
     /// Lo que averiguó [`Engine::look`], quizá corregido por el usuario.
     Import(Box<Found>),
 }

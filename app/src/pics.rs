@@ -45,10 +45,9 @@ fn serve(name: &'static str, draw: fn(&[&str]) -> Result<Vec<u8>>) {
             let parts: Vec<&str> = path.split('/').skip(2).collect();
             let answer = Response::builder();
             let answer = match draw(&parts) {
-                Ok(png) => answer
-                    .header("Content-Type", "image/png")
-                    .header("Cache-Control", "max-age=31536000, immutable")
-                    .body(png),
+                Ok(png) => {
+                    answer.header("Content-Type", "image/png").header("Cache-Control", "max-age=31536000, immutable").body(png)
+                }
                 Err(_) => answer.status(404).body(vec![]),
             };
             responder.respond(answer.expect("la respuesta está bien escrita"));

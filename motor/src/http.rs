@@ -7,11 +7,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use std::fmt;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -160,10 +160,8 @@ impl Http {
             value.set_sensitive(true);
             request = request.header("x-api-key", value);
         }
-        let answer = request
-            .send()
-            .await
-            .with_context(|| format!("No se pudo llegar a {host}. Comprueba tu conexión a internet."))?;
+        let answer =
+            request.send().await.with_context(|| format!("No se pudo llegar a {host}. Comprueba tu conexión a internet."))?;
         match answer.status() {
             s if s.is_success() => Ok(answer),
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN if key.is_some() => Err(BadKey.into()),
@@ -212,9 +210,7 @@ impl Http {
         let mut hasher = what.hash.hasher();
         let mut done = 0;
         progress(0, total);
-        while let Some(chunk) =
-            answer.chunk().await.with_context(|| format!("Se cortó la descarga de {}.", site(&what.url)))?
-        {
+        while let Some(chunk) = answer.chunk().await.with_context(|| format!("Se cortó la descarga de {}.", site(&what.url)))? {
             hasher.update(&chunk);
             file.write_all(&chunk).await.context("No se pudo guardar la descarga. ¿Queda espacio en el disco?")?;
             done += chunk.len() as u64;

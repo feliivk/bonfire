@@ -185,8 +185,12 @@ impl Shop<'_> {
 
     pub(super) async fn modrinth_detail(&self, id: &str) -> Result<Detail> {
         let entry: Entry = self.http.json(&format!("{}/v2/project/{id}", self.at.modrinth)).await?;
-        let links =
-            [("Código", entry.source_url), ("Ayuda", entry.wiki_url), ("Fallos", entry.issues_url), ("Discord", entry.discord_url)];
+        let links = [
+            ("Código", entry.source_url),
+            ("Ayuda", entry.wiki_url),
+            ("Fallos", entry.issues_url),
+            ("Discord", entry.discord_url),
+        ];
         Ok(Detail { body: text::blocks(&entry.body), links: text::safe_links(links) })
     }
 

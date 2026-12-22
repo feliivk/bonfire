@@ -89,12 +89,8 @@ pub fn inspect(path: &Path, game: &Profile) -> Result<Found> {
         return Ok(found);
     }
     // Quizá se eligió la carpeta de encima.
-    let mut inside: Vec<&str> = tree
-        .files
-        .keys()
-        .filter_map(|f| f.strip_suffix("/server.properties"))
-        .filter(|f| f.matches('/').count() < 2)
-        .collect();
+    let mut inside: Vec<&str> =
+        tree.files.keys().filter_map(|f| f.strip_suffix("/server.properties")).filter(|f| f.matches('/').count() < 2).collect();
     inside.truncate(6);
     match (tree.folder(), &inside[..]) {
         (Some(root), [one]) => inspect(&root.join(one), game),
@@ -105,7 +101,8 @@ pub fn inspect(path: &Path, game: &Profile) -> Result<Found> {
 
 fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
     let raw = tree.bytes("bonfire.json", 8 << 20).context("Falta bonfire.json")?;
-    let record: Record = serde_json::from_slice(&raw).context("Ese archivo lo hizo una versión de bonfire más nueva o está dañado.")?;
+    let record: Record =
+        serde_json::from_slice(&raw).context("Ese archivo lo hizo una versión de bonfire más nueva o está dañado.")?;
     ensure!(record.game == game.id, "Es de un juego que bonfire todavía no conoce.");
     let kind = game.kind(&record.kind)?;
     let folder = kind.addons.as_ref().map(|a| format!("servidor/{}", a.folder)).unwrap_or_default();
@@ -256,7 +253,8 @@ pub(crate) fn pretty(path: &Path) -> String {
     let name = if path.is_dir() { path.file_name() } else { path.file_stem() };
     let name = name.unwrap_or_default().to_string_lossy().replace(['_', '-', '+'], " ");
     let words: Vec<&str> = name.split_whitespace().collect();
-    let extra = |w: &&&str| ["server", "serverpack", "serverfiles", "pack", "files", "servidor"].contains(&w.to_lowercase().as_str());
+    let extra =
+        |w: &&&str| ["server", "serverpack", "serverfiles", "pack", "files", "servidor"].contains(&w.to_lowercase().as_str());
     let kept = words.len() - words.iter().rev().take_while(extra).count();
     let name = words[..if kept == 0 { words.len() } else { kept }].join(" ");
     let mut letters = name.chars();
@@ -319,7 +317,12 @@ fn jar_programs(tree: &Tree, used: &[String]) -> Option<Program> {
 fn jar_program(tree: &Tree, name: &str, inside: &HashMap<String, String>) -> Option<Program> {
     let start = Some(vec!["-jar".to_string(), name.to_string()]);
     let made = |source, version: Option<&str>, loader: Option<&str>| {
-        Some(Program { source: Some(source), version: version.map(Into::into), loader: loader.map(Into::into), start: start.clone() })
+        Some(Program {
+            source: Some(source),
+            version: version.map(Into::into),
+            loader: loader.map(Into::into),
+            start: start.clone(),
+        })
     };
     if let Some(rest) = name.strip_prefix("forge-") {
         let rest = rest.trim_end_matches(".jar").trim_end_matches("-universal");
@@ -367,7 +370,8 @@ fn mentioned(tree: &Tree, facts: &HashMap<String, String>) -> Program {
         }
     }
     let get = |names: &[&str]| names.iter().find_map(|n| facts.get(*n)).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
-    let mut out = Program { version: get(&["minecraftversion", "minecraft_version", "mcversion", "mc_version"]), ..Program::default() };
+    let mut out =
+        Program { version: get(&["minecraftversion", "minecraft_version", "mcversion", "mc_version"]), ..Program::default() };
     let kinds = [("neoforge", Source::NeoForge), ("forge", Source::Forge), ("fabric", Source::Fabric)];
     let kind = get(&["loadertype", "modloader", "mod_loader", "modloader_type"]).map(|k| k.to_lowercase());
     for (word, source) in kinds {
@@ -538,8 +542,20 @@ fn java_line(tree: &Tree, text: &str) -> Option<Script> {
 
 /// Donde no hay servidores y sí muchísimos archivos.
 const NOT_THERE: [&str; 14] = [
-    "windows", "program files", "program files (x86)", "programdata", "appdata", "node_modules", "recovery", "perflogs", "library",
-    "proc", "sys", "dev", "usr", "bonfire",
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "appdata",
+    "node_modules",
+    "recovery",
+    "perflogs",
+    "library",
+    "proc",
+    "sys",
+    "dev",
+    "usr",
+    "bonfire",
 ];
 
 /// Busca carpetas de servidores cerca de donde la gente suele ponerlos. Se
@@ -602,12 +618,18 @@ mod tests {
         put(
             &dir,
             "iniciar.bat",
-            format!("@echo off\r\ncd /d \"%~dp0\"\r\nset \"JAVA={}\"\r\n\"%JAVA%\" @user_jvm_args.txt @{home}/win_args.txt nogui %*\r\n",
-                root.join("java17/bin/java.exe").display()),
+            format!(
+                "@echo off\r\ncd /d \"%~dp0\"\r\nset \"JAVA={}\"\r\n\"%JAVA%\" @user_jvm_args.txt @{home}/win_args.txt nogui %*\r\n",
+                root.join("java17/bin/java.exe").display()
+            ),
         );
         put(&dir, "user_jvm_args.txt", "# Memoria\n-Xms8G\n-Xmx8G\n-XX:+UseG1GC -Dx=y\n");
         put(&dir, "server.jar", "un arrancador que no es el servidor");
-        put(&dir, "server.properties", "server-port=25570\nserver-ip=\nlevel-name=world\nwhite-list=true\nmax-players=6\ndifficulty=raro\n");
+        put(
+            &dir,
+            "server.properties",
+            "server-port=25570\nserver-ip=\nlevel-name=world\nwhite-list=true\nmax-players=6\ndifficulty=raro\n",
+        );
         put(&dir, "eula.txt", "#comentario\neula = true\n");
         for file in ["mods/a.jar", "mods/b.jar", "mods/dentro/c.jar", "logs/latest.log", "world/session.lock"] {
             put(&dir, file, "12345");
@@ -671,11 +693,19 @@ mod tests {
         put(&root, "fabric/arranque.jar", jar("install.properties", "fabric-loader-version=0.16.10\ngame-version=1.21.1\n"));
         put(&root, "viejo/forge-1.12.2-14.23.5.2859.jar", "x");
         put(&root, "viejo/mods/a.jar", "x");
-        put(&root, "nuevo/startserver.sh", "NEOFORGE_VERSION=21.1.77\njava -jar neoforge-$NEOFORGE_VERSION-installer.jar --installServer\n");
+        put(
+            &root,
+            "nuevo/startserver.sh",
+            "NEOFORGE_VERSION=21.1.77\njava -jar neoforge-$NEOFORGE_VERSION-installer.jar --installServer\n",
+        );
         put(&root, "nuevo/mods/a.jar", "x");
         put(&root, "raro/quilt-server-launch.jar", "x");
         put(&root, "raro/mods/a.jar", "x");
-        put(&root, "raro/start.sh", "#!/bin/sh\nMEM=\"4G\"\nexec java -Xmx${MEM} -Dx=1 -jar ./quilt-server-launch.jar nogui \"$@\"\n");
+        put(
+            &root,
+            "raro/start.sh",
+            "#!/bin/sh\nMEM=\"4G\"\nexec java -Xmx${MEM} -Dx=1 -jar ./quilt-server-launch.jar nogui \"$@\"\n",
+        );
         let see = |name: &str| {
             let f = look(&root.join(name));
             let start = f.build.map(|b| line(&b.start)).unwrap_or_default();

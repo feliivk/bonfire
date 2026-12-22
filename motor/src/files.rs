@@ -68,9 +68,8 @@ pub fn adopt_old(root: &Path) -> Result<()> {
         bail!("La versión anterior sigue abierta (se llamaba Fogata). Ciérrala y vuelve a abrir esta.");
     }
     let _ = std::fs::remove_file(&lock);
-    std::fs::rename(&old, root).with_context(|| {
-        format!("No se pudo cambiar el nombre de la carpeta {}. Cierra lo que la tenga abierta.", old.display())
-    })
+    std::fs::rename(&old, root)
+        .with_context(|| format!("No se pudo cambiar el nombre de la carpeta {}. Cierra lo que la tenga abierta.", old.display()))
 }
 
 /// Escribe en otro archivo y lo cambia al final: un corte de luz deja el

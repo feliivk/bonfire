@@ -71,7 +71,12 @@ fn same(a: &Project, b: &Project) -> bool {
 
 /// De qué sitio se busca. `None` es de todos.
 #[component]
-pub fn Sites(sites: Vec<Provider>, #[props(default)] all: bool, value: Option<Provider>, onchange: EventHandler<Option<Provider>>) -> Element {
+pub fn Sites(
+    sites: Vec<Provider>,
+    #[props(default)] all: bool,
+    value: Option<Provider>,
+    onchange: EventHandler<Option<Provider>>,
+) -> Element {
     let mut options: Vec<(String, String)> = sites.iter().map(|s| (s.name().into(), s.name().into())).collect();
     if all {
         options.insert(0, (String::new(), "Todos".into()));

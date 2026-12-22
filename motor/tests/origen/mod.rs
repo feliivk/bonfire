@@ -375,6 +375,10 @@ pub fn handmade(root: &Path) -> PathBuf {
     put(&files, "mods/create-1.0.jar", addon("create", "1.0"));
     put(&files, "mods/jei-1.0.jar", addon("jei", "1.0"));
     put(&files, "mods/sodium-1.0.jar.disabled", addon("sodium", "1.0"));
-    put(&files, "mods/propio.jar", packed(&[("META-INF/mods.toml", b"[[mods]]\nmodId=\"propio\"\ndisplayName=\"Hecho en casa\"\n")]));
+    put(
+        &files,
+        "mods/propio.jar",
+        packed(&[("META-INF/mods.toml", b"[[mods]]\nmodId=\"propio\"\ndisplayName=\"Hecho en casa\"\n")]),
+    );
     files
 }

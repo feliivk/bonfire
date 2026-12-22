@@ -39,12 +39,30 @@ const fn item(
 }
 
 const ITEMS: [Item; 13] = [
-    item(1, "chunky", "Chunky", "Genera el terreno por adelantado para que explorar no dé tirones.", "plugin", "mh", false, "pico"),
+    item(
+        1,
+        "chunky",
+        "Chunky",
+        "Genera el terreno por adelantado para que explorar no dé tirones.",
+        "plugin",
+        "mh",
+        false,
+        "pico",
+    ),
     Item {
         page: "# Simple Voice Chat\n\n<center>Habla con quien tengas **cerca** dentro del juego.</center>\n\n\
                ![logo](https://x.invalid/logo.png)\n\n## Qué trae\n\n- Voz por cercanía\n- Grupos privados\n- Un botón para silenciar\n\n\
                ## Antes de empezar\n\nTus amigos también lo tienen que [instalar](https://x.invalid).",
-        ..item(2, "voicechat", "Simple Voice Chat", "Habla con quien tengas cerca dentro del juego.", "plugin", "m", true, "corazon")
+        ..item(
+            2,
+            "voicechat",
+            "Simple Voice Chat",
+            "Habla con quien tengas cerca dentro del juego.",
+            "plugin",
+            "m",
+            true,
+            "corazon",
+        )
     },
     item(3, "bluemap", "BlueMap", "Un mapa 3D del mundo que se abre en el navegador.", "plugin", "m", false, "castillo"),
     item(4, "biblioteca", "Biblioteca común", "Piezas que usan otros plugins.", "plugin", "m", false, "engranaje"),
@@ -71,7 +89,10 @@ pub fn addon(slug: &str, version: &str) -> Vec<u8> {
     let mut files: Vec<(&str, Vec<u8>)> = vec![("logo.png", logo), ("datos.bin", filling)];
     let Item { title, about, .. } = item;
     if item.kind == "plugin" {
-        files.push(("plugin.yml", format!("name: {slug}\nversion: {version}\ndescription: {about}\nauthor: alguien\n").into_bytes()));
+        files.push((
+            "plugin.yml",
+            format!("name: {slug}\nversion: {version}\ndescription: {about}\nauthor: alguien\n").into_bytes(),
+        ));
     } else {
         let client = if slug == "sodium" { "client" } else { "*" };
         let fabric = json!({
@@ -325,15 +346,18 @@ impl Shelf {
             ["v1", "games", "432"] => json!({ "data": { "id": 432, "name": "Minecraft" } }),
             ["v1", "mods", "search"] => {
                 let class = asked(query, "classId");
-                let wanted = |i: &&Item| i.on('c') && [("6", "mod"), ("5", "plugin"), ("4471", "modpack")].contains(&(class, i.kind));
-                let found = ITEMS.iter().filter(|_| first("index")).filter(wanted).filter(|i| says(i, asked(query, "searchFilter")));
+                let wanted =
+                    |i: &&Item| i.on('c') && [("6", "mod"), ("5", "plugin"), ("4471", "modpack")].contains(&(class, i.kind));
+                let found =
+                    ITEMS.iter().filter(|_| first("index")).filter(wanted).filter(|i| says(i, asked(query, "searchFilter")));
                 json!({ "data": found.map(|i| self.curseforge(i)).collect::<Vec<_>>() })
             }
             ["v1", "mods", "files"] => {
                 json!({ "data": numbers(body, "fileIds").into_iter().filter_map(|id| self.curseforge_file(id)).collect::<Vec<_>>() })
             }
             ["v1", "mods"] => {
-                let found = numbers(body, "modIds").into_iter().filter_map(|id| Some(self.curseforge(numbered(&id.to_string(), 'c')?)));
+                let found =
+                    numbers(body, "modIds").into_iter().filter_map(|id| Some(self.curseforge(numbered(&id.to_string(), 'c')?)));
                 json!({ "data": found.collect::<Vec<_>>() })
             }
             ["v1", "mods", id] => json!({ "data": self.curseforge(numbered(id, 'c')?) }),

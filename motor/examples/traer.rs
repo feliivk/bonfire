@@ -94,7 +94,15 @@ async fn main() -> Result<()> {
     .await?;
     let clock = Instant::now();
     let found = engine.look("minecraft", &from).await?;
-    println!("{}: {} {} con {} mods, {} MB, en {:?}", found.name, found.kind, found.version, found.mods, found.size >> 20, clock.elapsed());
+    println!(
+        "{}: {} {} con {} mods, {} MB, en {:?}",
+        found.name,
+        found.kind,
+        found.version,
+        found.mods,
+        found.size >> 20,
+        clock.elapsed()
+    );
     println!("  ajustes reconocidos: {}, otras propiedades: {}", found.settings.len(), found.advanced.properties.len());
 
     let clock = Instant::now();
@@ -124,7 +132,12 @@ async fn main() -> Result<()> {
     let own = count(&|a| engine.addon_picture(&id, &a.file).is_ok());
     let none = count(&|a| a.record.as_ref().is_none_or(|r| r.icon.is_none()) && engine.addon_picture(&id, &a.file).is_err());
     println!("  mods: {sites:?}. Con dibujo de su página: {web}, con el suyo dentro: {own}, sin ninguno: {none}");
-    println!("  con versión: {}, con fecha: {}, con descripción: {}", count(&|a| a.version().is_some()), count(&|a| a.date().is_some()), count(&|a| !a.summary().is_empty()));
+    println!(
+        "  con versión: {}, con fecha: {}, con descripción: {}",
+        count(&|a| a.version().is_some()),
+        count(&|a| a.date().is_some()),
+        count(&|a| !a.summary().is_empty())
+    );
     println!("  sin nombre propio: {bare:?}");
 
     engine.edit(&id, |r| r.lan = false)?;

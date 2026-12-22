@@ -279,11 +279,17 @@ mod tests {
         )]);
         assert_eq!((plugin.name.as_deref(), plugin.version.as_deref()), (Some("Chunky"), Some("1.4.40")));
         assert_eq!((plugin.summary.as_str(), plugin.author.as_str()), ("Genera el mapa", "pop4959"));
-        let old = info(&[("mcmod.info", "[{\"modid\":\"jei\",\"name\":\"Just Enough Items\",\"version\":\"4.16\",\"authorList\":[\"mezz\"]}]")]);
+        let old = info(&[(
+            "mcmod.info",
+            "[{\"modid\":\"jei\",\"name\":\"Just Enough Items\",\"version\":\"4.16\",\"authorList\":[\"mezz\"]}]",
+        )]);
         assert_eq!((old.name.as_deref(), old.author.as_str()), (Some("Just Enough Items"), "mezz"));
         // Algunas bibliotecas solo lo cuentan en el manifiesto.
         let library = info(&[
-            ("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nImplementation-Title: Music Triggers\r\nImplementation-Version: 7.0.4\r\n"),
+            (
+                "META-INF/MANIFEST.MF",
+                "Manifest-Version: 1.0\r\nImplementation-Title: Music Triggers\r\nImplementation-Version: 7.0.4\r\n",
+            ),
             ("logo.png", "x"),
         ]);
         assert_eq!((library.name.as_deref(), library.version.as_deref()), (Some("Music Triggers"), Some("7.0.4")));

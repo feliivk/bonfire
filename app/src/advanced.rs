@@ -68,7 +68,13 @@ pub fn Launch(view: ServerView) -> Element {
 /// Un trozo de la orden. Se guarda al salir del campo; si no sirve, vuelve lo
 /// que había.
 #[component]
-fn Words(id: String, value: ReadSignal<String>, usual: String, #[props(default)] tall: bool, onsave: Callback<String, bool>) -> Element {
+fn Words(
+    id: String,
+    value: ReadSignal<String>,
+    usual: String,
+    #[props(default)] tall: bool,
+    onsave: Callback<String, bool>,
+) -> Element {
     let mut draft = use_signal(|| value());
     use_effect(move || draft.set(value()));
     let mut leave = move || {
@@ -122,7 +128,12 @@ pub fn Properties(view: ServerView) -> Element {
     let wanted = text().trim().to_lowercase();
     let mut list = engine().properties(&view.id).unwrap_or_default();
     let any = !list.is_empty();
-    list.retain(|p| [Some(p.key.as_str()), p.label.as_deref(), Some(p.help.as_str())].iter().flatten().any(|t| t.to_lowercase().contains(&wanted)));
+    list.retain(|p| {
+        [Some(p.key.as_str()), p.label.as_deref(), Some(p.help.as_str())]
+            .iter()
+            .flatten()
+            .any(|t| t.to_lowercase().contains(&wanted))
+    });
     list.sort_by_key(|p| rank(&p.input));
     rsx! {
         div {

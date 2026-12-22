@@ -138,12 +138,7 @@ impl File {
             testing: self.release_type != 1,
             games: self.game_versions.into_iter().filter(|v| v.starts_with(|c: char| c.is_ascii_digit())).collect(),
             file,
-            needs: self
-                .dependencies
-                .into_iter()
-                .filter(|d| d.relation_type == REQUIRED)
-                .map(|d| d.mod_id.to_string())
-                .collect(),
+            needs: self.dependencies.into_iter().filter(|d| d.relation_type == REQUIRED).map(|d| d.mod_id.to_string()).collect(),
             server_pack: self.server_pack_file_id.filter(|id| *id != 0).map(|id| id.to_string()),
         }
     }
@@ -216,7 +211,12 @@ impl Shop<'_> {
         }
         let key = self.curseforge_key()?;
         let found: Answer<Vec<File>> = self.http.json_with(&url, Some(key)).await?;
-        Ok(found.data.into_iter().filter(|f| f.is_server_pack != Some(true)).map(|f| f.upload(&self.at.curseforge, key)).collect())
+        Ok(found
+            .data
+            .into_iter()
+            .filter(|f| f.is_server_pack != Some(true))
+            .map(|f| f.upload(&self.at.curseforge, key))
+            .collect())
     }
 
     pub(crate) async fn curseforge_files(&self, ids: &[String]) -> Result<Vec<Upload>> {
@@ -265,8 +265,12 @@ impl Shop<'_> {
         let marks: Vec<u32> = files.iter().map(|(_, mark)| *mark).collect();
         let url = format!("{}/v1/fingerprints/{GAME}", self.at.curseforge);
         let answer: Answer<Matches> = self.http.post(&url, &serde_json::json!({ "fingerprints": marks }), Some(key)).await?;
-        let found: Vec<(u32, Upload)> =
-            answer.data.exact_matches.into_iter().map(|m| (m.file.file_fingerprint, m.file.file.upload(&self.at.curseforge, key))).collect();
+        let found: Vec<(u32, Upload)> = answer
+            .data
+            .exact_matches
+            .into_iter()
+            .map(|m| (m.file.file_fingerprint, m.file.file.upload(&self.at.curseforge, key)))
+            .collect();
         let projects = self.curseforge_projects(&found.iter().map(|(_, u)| u.project.clone()).collect::<Vec<_>>()).await?;
         let place = |mark: u32| files.iter().find(|(_, m)| *m == mark).map(|(i, _)| *i);
         Ok(found.into_iter().filter_map(|(m, u)| Some((place(m)?, (projects.get(&u.project)?.clone(), u)))).collect())

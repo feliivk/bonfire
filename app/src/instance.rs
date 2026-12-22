@@ -4,7 +4,9 @@
 use crate::app::{Page, SNAP, open};
 use crate::camp::Spark;
 use crate::power::{self, Do};
-use crate::ui::{Confirm, Dialog, Flames, Icon, Menu, MenuItem, Progress, Switch, Wait, attempt, check, go, icon, reveal, say, under_button};
+use crate::ui::{
+    Confirm, Dialog, Flames, Icon, Menu, MenuItem, Progress, Switch, Wait, attempt, check, go, icon, reveal, say, under_button,
+};
 use crate::{engine, pick, pics, program, words};
 use dioxus::prelude::*;
 use motor::art::{self, Icon as Look};
@@ -108,7 +110,9 @@ pub fn Instances() -> Element {
         Ask::Copy(id) => server(&id).map(|view| rsx! { Copy { view } }),
         Ask::Export(id) => server(&id).map(|view| rsx! { Export { view } }),
         Ask::Delete(id) => server(&id).map(|view| rsx! { Delete { view } }),
-        Ask::Forget(id) => guest(id).map(|view| rsx! { Forget { id, name: view.name, ended: matches!(view.phase, GuestPhase::Ended(_)) } }),
+        Ask::Forget(id) => {
+            guest(id).map(|view| rsx! { Forget { id, name: view.name, ended: matches!(view.phase, GuestPhase::Ended(_)) } })
+        }
     });
     rsx! {
         {menu}

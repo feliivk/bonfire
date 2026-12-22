@@ -111,7 +111,9 @@ impl Store<'_> {
         };
         let title = &project.title;
         let download = upload.file.clone().with_context(|| {
-            format!("El autor de {title} solo deja descargarlo desde su página. Descárgalo allí y añádelo con «Desde un archivo».")
+            format!(
+                "El autor de {title} solo deja descargarlo desde su página. Descárgalo allí y añádelo con «Desde un archivo»."
+            )
         })?;
         ensure!(safe_name(&download.name), "{title} trae un nombre de archivo que no es seguro.");
         let record = Installed { dependency, ..Installed::new(project, &upload, &download.name) };
@@ -261,7 +263,12 @@ pub fn list(dir: &Path, records: &[Installed], before: &[Addon]) -> Vec<Addon> {
         .collect();
     all.sort_by_cached_key(|a| (a.title().to_lowercase(), a.file.clone()));
     // El mismo archivo encendido y apagado a la vez cuenta una sola.
-    all.dedup_by(|a, b| a.file == b.file && { b.enabled |= a.enabled; true });
+    all.dedup_by(|a, b| {
+        a.file == b.file && {
+            b.enabled |= a.enabled;
+            true
+        }
+    });
     all
 }
 
@@ -327,10 +334,18 @@ mod tests {
         put(&dir, "tacz-1.20.1-1.1.4.jar", zip(&[("META-INF/mods.toml", toml.as_bytes())]));
         put(&dir, "raro.jar", "no es un zip");
         put(&dir, "jei-1.20.1.jar", "x");
-        let record = Installed { title: "Just Enough Items (JEI)".into(), version: "15.2".into(), file: "jei-1.20.1.jar".into(), ..Default::default() };
+        let record = Installed {
+            title: "Just Enough Items (JEI)".into(),
+            version: "15.2".into(),
+            file: "jei-1.20.1.jar".into(),
+            ..Default::default()
+        };
         let all = list(&dir, &[record], &[]);
         let seen: Vec<(&str, Option<&str>)> = all.iter().map(|a| (a.title(), a.version())).collect();
-        assert_eq!(seen, [("Just Enough Items (JEI)", Some("15.2")), ("raro", None), ("Timeless and Classics Zero", Some("1.1.4"))]);
+        assert_eq!(
+            seen,
+            [("Just Enough Items (JEI)", Some("15.2")), ("raro", None), ("Timeless and Classics Zero", Some("1.1.4"))]
+        );
         // La segunda vez no se abre lo que no cambió.
         let again = list(&dir, &[], &all);
         assert!(again.iter().all(|a| all.iter().any(|b| Arc::ptr_eq(&a.info, &b.info))));

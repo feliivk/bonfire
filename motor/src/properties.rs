@@ -105,8 +105,10 @@ mod tests {
 
     #[test]
     fn lee_lo_que_escribe() {
-        let text = "#comentario\nmotd=A\\u00F1o \\\\ nuevo \\u26FA\nlevel-type=minecraft\\:normal\nvacia=\n  pvp : true\nrota=\\uZZ";
-        let pairs = [("motd", "Año \\ nuevo ⛺"), ("level-type", "minecraft:normal"), ("vacia", ""), ("pvp", "true"), ("rota", "")];
+        let text =
+            "#comentario\nmotd=A\\u00F1o \\\\ nuevo \\u26FA\nlevel-type=minecraft\\:normal\nvacia=\n  pvp : true\nrota=\\uZZ";
+        let pairs =
+            [("motd", "Año \\ nuevo ⛺"), ("level-type", "minecraft:normal"), ("vacia", ""), ("pvp", "true"), ("rota", "")];
         assert_eq!(read(text), pairs.map(|(k, v)| (k.to_string(), v.to_string())));
         for hard in [" con espacio", "🔥 fuego", "a=b:c", "dos\nlineas", "C:\\ruta"] {
             let saved = edit("", &BTreeMap::from([("x".into(), hard.into())]));

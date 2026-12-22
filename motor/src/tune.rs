@@ -127,7 +127,11 @@ impl Engine {
 
     pub fn fold(&self, group: &str, folded: bool) -> Result<()> {
         let mut prefs = self.0.prefs.lock().unwrap();
-        if folded { prefs.folded.insert(group.into()) } else { prefs.folded.remove(group) };
+        if folded {
+            prefs.folded.insert(group.into())
+        } else {
+            prefs.folded.remove(group)
+        };
         prefs.save(&self.0.dirs.prefs())?;
         drop(prefs);
         self.touch();

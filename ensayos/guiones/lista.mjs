@@ -1,6 +1,6 @@
 // La lista blanca: quien se queda fuera entra con un clic, y se cambia en Ajustes.
 import net from 'node:net';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../mando.mjs';
 import { apagar, crear, encender, jugar, puerto } from '../pasos.mjs';
@@ -63,6 +63,24 @@ await run({}, async (p, ok) => {
   await p.click('Quitar a Marta de la lista');
   await p.until(`document.querySelectorAll('.names li').length === 1`, 'una menos');
   ok(!readFileSync(join(p.dir, 'bonfire', 'servidores', 'mundo-de-los-viernes', 'servidor', 'whitelist.json'), 'utf8').includes('Marta'), 'Minecraft la quitó de su archivo');
+  // Quien cambió de cuenta sale dos veces en el archivo, y en la ventana una. La que
+  // lleva un 3 es de cuando no se comprobaban: no le sirve a nadie, y no se cuenta.
+  const folder = join(p.dir, 'bonfire', 'servidores', 'mundo-de-los-viernes', 'servidor');
+  const file = join(folder, 'whitelist.json');
+  const [old, zoe, other] = ['3000', '4000', '4001'].map((kind, i) => `0000000${i}-0000-${kind}-8000-000000000000`);
+  const all = [...JSON.parse(readFileSync(file, 'utf8')), { uuid: other, name: 'steve_1' }, { uuid: old, name: 'Zoe' }, { uuid: zoe, name: 'Zoe' }];
+  writeFileSync(join(folder, 'usercache.json'), JSON.stringify([{ uuid: zoe, name: 'Zoe' }]));
+  writeFileSync(file, JSON.stringify(all));
+  await p.until(`document.querySelectorAll('.names li').length === 2`, 'dos y no cuatro');
+  await p.type('css:#lista', 'Marta');
+  await p.key('Enter', 'Enter', 13);
+  await p.until(`document.querySelectorAll('.names li').length === 3`, 'una más');
+  ok(await inside() === 'Marta,Steve_1,Zoe', 'cada cual una vez: ' + await inside());
+  await p.click('css:.toast button');
+  await p.until(`!document.querySelector('.toast')`, 'sin el aviso de antes');
+  await p.click('Quitar a Zoe de la lista');
+  await p.until(`document.querySelectorAll('.names li').length === 2`, 'y se quita');
+  ok(readFileSync(file, 'utf8').includes(old), 'la que no vale sigue en el archivo, sin estorbar');
   steve.destroy();
   await p.text('sin nadie jugando');
   await apagar(p);

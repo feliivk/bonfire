@@ -39,11 +39,12 @@ export async function apagar(p) {
   await p.wait(550);
 }
 
-/** Entra como Minecraft: el primer renglón es el nombre. */
-export function jugar(address, name) {
+/** Entra como Minecraft: el primer renglón es el nombre. Con `from`, desde donde el
+ *  túnel deja a cada amigo: 127.77.0.1 es el primero que se invitó. */
+export function jugar(address, name, from) {
   const [host, port] = address.split(':');
   return new Promise((r, j) => {
-    const s = net.connect(+port, host, () => s.write(name + '\n'));
+    const s = net.connect({ port: +port, host, localAddress: from }, () => s.write(name + '\n'));
     s.once('data', () => r(s));
     s.on('error', j);
   });

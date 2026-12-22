@@ -36,7 +36,30 @@ await run({}, async (p, ok) => {
     await seen(name, 'Jug');
     await p.until(`!${row(name)}.querySelector('.small').textContent.startsWith('Jugando')`, name + ' se fue');
   };
-  // Quien monta el servidor entra primero: así se sabe cuál es su cuenta.
+  // Quien lleva el servidor jugó antes desde su otro PC, con una invitación. En este
+  // podría ser quien vino de visita, así que se pregunta.
+  await p.click('Amigos');
+  await p.type('css:#invitar', 'Notebook');
+  await p.click('Invitar');
+  await p.wait(250);
+  await p.click('Jugadores');
+  const other = await jugar(address, 'Steve', '127.77.0.1');
+  await seen('Notebook', 'Jugando');
+  other.destroy();
+  await p.until(`!${row('Notebook')}.querySelector('.small').textContent.startsWith('Jugando')`, 'Notebook se fue');
+  const steve0 = await jugar(address, 'Steve');
+  await p.click('Amigos');
+  await p.text('Desde este PC entró «Steve», que también entra con la invitación de Notebook.');
+  ok(!orders().includes('op Steve'), 'hasta que se diga, no manda nadie');
+  await p.wait(200);
+  await p.shot('200c-ya-tenia-invitacion', { full: true });
+  await look('ya-tenia-invitacion', [320, 414]);
+  await p.click('«Steve» soy yo');
+  await p.gone('la invitación de Notebook');
+  await p.wait(300);
+  ok(orders().split('\n').filter(o => o === 'op Steve').length === 1, 'le da el permiso una vez');
+  steve0.destroy();
+  await p.click('Jugadores');
   await visit('Steve', 'hola');
   await visit('Marta', 'hola');
   // Otra cuenta en este mismo PC puede ser suya o de alguien que vino de visita.

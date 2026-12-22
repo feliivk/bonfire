@@ -4,7 +4,7 @@ use crate::ui::{Confirm, CopyButton, Icon, Notice, Person, Retry, Switch, Wait, 
 use crate::{engine, pics, words};
 use chrono::Local;
 use dioxus::prelude::*;
-use motor::{Access, FriendView, Phase, ServerView, SideView};
+use motor::{Access, FriendView, Phase, Record, ServerView, SideView};
 
 const EVENTS: usize = 6;
 
@@ -241,6 +241,14 @@ fn More(server: ServerView, friend: FriendView) -> Element {
     }
 }
 
+/// Quien juega desde este PC usa una cuenta que ya entró con una invitación. Puede
+/// ser quien lleva el servidor, desde su otro PC, o un amigo de visita.
+fn guest(record: &Record) -> Option<(String, String)> {
+    let new = record.owner.pending.clone().filter(|_| record.owner.player.is_none() && record.owner.operator)?;
+    let friend = record.friends.iter().find(|(_, access)| access.player.as_ref() == Some(&new))?.0.clone();
+    Some((new, friend))
+}
+
 /// Cómo entra el dueño, desde este mismo PC.
 #[component]
 fn Mine(view: ServerView) -> Element {
@@ -262,6 +270,10 @@ fn Mine(view: ServerView) -> Element {
             if let Some((old, new)) = doubt(&view.record.owner) {
                 Notice { text: "Desde este PC entró «{new}», y quien es operador es «{old}».",
                     button { r#type: "button", class: "btn btn-s", onclick: move |_| _ = check(engine().accept_account(&same, None)), "«{new}» también soy yo" }
+                }
+            } else if let Some((new, friend)) = guest(&view.record) {
+                Notice { text: "Desde este PC entró «{new}», que también entra con la invitación de {friend}.",
+                    button { r#type: "button", class: "btn btn-s", onclick: move |_| _ = check(engine().accept_account(&same, None)), "«{new}» soy yo" }
                 }
             }
             Switch {

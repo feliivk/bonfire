@@ -1,6 +1,7 @@
 # bonfire
 
-Servidores de Minecraft para jugar con amigos, sin abrir puertos en el router.
+Servidores de juegos para jugar con amigos, sin abrir puertos en el router. Por
+ahora, de Minecraft Java.
 
 Creas el servidor, lo enciendes y le mandas un código a cada amigo. Ellos lo
 pegan en su bonfire y entran. No hace falta tocar el router, crear cuentas ni
@@ -22,8 +23,10 @@ nombre para ponerla sin volver a instalar nada.
 
 ## Qué hace
 
-- **Crear:** Paper, Original, Fabric, NeoForge y Forge, con el Java que
+- **Crear:** Original, Paper, Fabric, NeoForge y Forge, con el Java que
   necesite cada versión. También a partir de un modpack.
+- **Empezar con el mundo que quieras:** uno nuevo, el que ya jugabas en este PC o
+  un mapa descargado. Se trabaja sobre una copia.
 - **Traer lo que ya tienes:** un servidor hecho a mano, una instancia de Prism o
   de otro launcher, un modpack descargado o un mundo tuyo.
 - **Como instancias:** nombre, icono, grupo, copiar, exportar y accesos directos
@@ -43,6 +46,8 @@ nombre para ponerla sin volver a instalar nada.
   cerrar, la ventana se puede esconder junto al reloj con todo en marcha.
 - **Ajustes explicados**, y un apartado avanzado con la orden de arranque y
   `server.properties` con interruptores.
+- **Ajustes de la app**, en el engranaje: qué hace al cerrarla, abrirse con el
+  PC, el tamaño de todo y cuánto ocupa.
 
 ![Un servidor encendido, con los amigos junto al fuego](docs/capturas/servidor.png)
 

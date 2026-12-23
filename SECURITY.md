@@ -30,15 +30,16 @@ Only the latest version gets fixes.
 - **Friends see your IP address** with a direct connection. Someone whose access you took
   away can still tell whether you are online.
 - **Without account checks** (`online-mode=false`), anyone who has access can use any name.
-- `amigos.json` and `conexiones.json`, in the data folder, hold private keys. Do not share
-  them.
+- `amigos.json` (who can join your servers) and `conexiones.json` (the servers you join), in the
+  data folder, hold private keys. Do not share them.
 
 ## How updates are signed
 
 On Windows, bonfire replaces itself with a newer version when you press the button. A hash
 next to the file would prove little: whoever got into the GitHub account could change both.
 So the notice of each version (`novedades.json`) carries an Ed25519 signature over its
-number, file, size, SHA-256 and list of changes.
+number, file, size, SHA-256 and list of changes. That list comes in Spanish and in English, each
+with a signature of its own.
 
 - The public key is inside the program (`KEYS`, in `engine/src/update.rs`).
 - The private key only exists on the maintainer's PC and its backup, behind a passphrase that
@@ -66,7 +67,7 @@ Every release has a `SHA256SUMS` file. To check the signature as well, put
 `novedades.json` and the `.exe` in a folder and, from a copy of this repository, run:
 
 ```bash
-node tools/sign.mjs comprobar path/to/folder
+node tools/sign.mjs check path/to/folder
 ```
 
 It compares with the key in that copy. Use one you already had, not one downloaded together

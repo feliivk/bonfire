@@ -1,8 +1,7 @@
 # Contributing
 
-Thank you for looking at the code. The window and the comments in the code are in Spanish.
-Issues, commits and pull requests are in English, but if English is hard for you, write in
-Spanish.
+Thank you for looking at the code. Everything in it is in English, and so are issues, commits
+and pull requests. If English is hard for you, write in Spanish.
 
 ## Reporting a problem
 
@@ -33,7 +32,7 @@ sudo pacman -S --needed base-devel webkit2gtk-4.1 openssl
 
 Then `cargo run -p bonfire` opens it. The first build takes a few minutes.
 
-## How the code is organised
+## How the code is organized
 
 | Folder | What it is |
 |---|---|
@@ -41,7 +40,8 @@ Then `cargo run -p bonfire` opens it. The first build takes a few minutes.
 | `engine/` | The engine: servers, mods, backups and friends. It knows nothing about windows. |
 | `engine/profiles/` | One file per game, with what is specific to it. |
 | `app/` | The window. It asks the engine and draws. |
-| `rehearsals/` | Rehearsals: scripts that drive the real window as a person would. |
+| `i18n/` | The languages the window speaks. |
+| `rehearsals/` | Scripts that drive the real window as a person would. |
 | `installer/`, `tools/` | Installers and release tools. |
 
 The first line of each module says what it is for.
@@ -56,8 +56,27 @@ The first line of each module says what it is for.
 - **Errors say what to do next**, in a full sentence. The window never assumes that anyone
   knows about servers.
 - **Comments say why**, not what the line does.
-- **Colours, sizes and fonts** come from `app/assets/tokens.css`.
+- **Colors, sizes and fonts** come from `app/assets/tokens.css`.
 - **Do not copy code from other projects**, even if their license allows it.
+
+## Translations
+
+Every text people read is written in English in the code, inside `t!`. The other languages are
+in [`i18n/locales/`](i18n/locales), one `.po` file each, which [Poedit](https://poedit.net) and
+any text editor can open. Correcting one of those files is enough to help, without touching the
+code.
+
+- What goes between `{}` stays the same, and bonfire is always written in lowercase.
+- After changing a text in the code, `UPDATE=1 cargo test -p i18n` puts the files in order: what
+  is new comes in with an empty translation, and what nobody uses any more goes away.
+- `es-ES.po` only has what Spain says in its own way. The rest comes from `es-419.po`.
+- German and French take more room than English. On Windows, this says whether something no longer
+  fits: `REHEARSAL_LANGUAGE=de node rehearsals/run.mjs widths-create widths-server`.
+- A new language needs its file and its place in [`Language`](i18n/src/lib.rs).
+
+bonfire was first written in Spanish, and what it saves on each PC still has those names, such as
+the folder `servidores` or the file `amigos.json`. They do not change, not even to translate them:
+people have servers in there, and two PCs with different versions have to understand each other.
 
 ## Before a pull request
 

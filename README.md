@@ -7,8 +7,6 @@
 **Game servers for you and your friends, without opening ports on the router.**
 
 [![License: AGPL-3.0][license-badge]](LICENSE)
-[![Windows][windows-badge]](#installation)
-[![Linux: preview][linux-badge]](#installation)
 [![Made with Rust][rust-badge]](https://www.rust-lang.org)
 
 [Installation](#installation) · [What's new](CHANGELOG.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
@@ -52,8 +50,8 @@ Get the latest version from the [releases page][releases].
 
 | System | File | How |
 |---|---|---|
-| Windows 11 | `bonfire-X.Y.Z.msi` | Double click. It installs without administrator rights and opens. |
-| Windows 11 | `bonfire-X.Y.Z.exe` | Nothing to install: put it where you like and double click. |
+| Windows 10 and 11 | `bonfire-X.Y.Z.msi` | Double click. It installs without administrator rights and opens. |
+| Windows 10 and 11 | `bonfire-X.Y.Z.exe` | Nothing to install: put it where you like and double click. |
 | Ubuntu 22.04, Debian 12 or newer | `bonfire_X.Y.Z_amd64.deb` | `sudo apt install ./bonfire_X.Y.Z_amd64.deb` |
 | Other Linux distributions | `bonfire-X.Y.Z-linux-x64.tar.gz` | Unpack it and run `bin/bonfire`. It needs WebKitGTK 4.1 (`webkit2gtk-4.1` on Arch). |
 
@@ -65,7 +63,9 @@ Get the latest version from the [releases page][releases].
 
 ### Good to know
 
-- The window only speaks Spanish today.
+- It speaks English, Spanish (Latin America and Spain), Brazilian Portuguese, French, German
+  and Italian. It starts in the language of your computer, and you can change it in the
+  app's settings. No native speaker has read the last four yet: corrections are welcome.
 - Your PC has to be on for the others to play. While a server runs, it is kept awake.
 - With a direct connection your friends can see your IP address, as in any game between
   two PCs. When two networks refuse to connect directly, the traffic goes encrypted
@@ -92,7 +92,7 @@ problem in private.
 ## Contributing
 
 Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains
-how to build it, how the code is organised and what to check first.
+how to build it, how the code is organized, how to translate it and what to check first.
 
 ```powershell
 cargo run --release -p bonfire
@@ -112,6 +112,4 @@ Modrinth.
 
 [releases]: https://github.com/feliivk/bonfire/releases/latest
 [license-badge]: https://img.shields.io/badge/license-AGPL--3.0-f2813a?style=flat-square
-[windows-badge]: https://img.shields.io/badge/Windows-11-2b4f56?style=flat-square
-[linux-badge]: https://img.shields.io/badge/Linux-preview-2b4f56?style=flat-square
 [rust-badge]: https://img.shields.io/badge/made_with-Rust-2b4f56?style=flat-square

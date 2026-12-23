@@ -1,7 +1,7 @@
 # Changelog
 
-What changed in each version, newest first. The window shows the same list in Spanish,
-from [docs/changelog.es.md](docs/changelog.es.md).
+What changed in each version, newest first. The update window shows these lines as they are, except
+in Spanish, which has [a list of its own](docs/changelog.es.md).
 
 ## 0.3.8 · 2026-12-22
 

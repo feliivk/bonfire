@@ -38,7 +38,7 @@ Version: $version
 Architecture: amd64
 Maintainer: feliivk <55937617+feliivk@users.noreply.github.com>
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
-Depends: $needs, libayatana-appindicator3-1
+Depends: $needs
 Section: games
 Priority: optional
 Homepage: https://github.com/feliivk/bonfire

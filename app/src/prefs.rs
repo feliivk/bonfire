@@ -5,7 +5,7 @@ use crate::about;
 use crate::app::{Page, open};
 use crate::home::Scene;
 use crate::ui::{Icon, Segments, Setting, Switch, Wait, check, icon, reveal};
-use crate::{engine, program, window, words};
+use crate::{engine, program, tray, window, words};
 use dioxus::prelude::*;
 use motor::prefs::{OnClose, Prefs as Values};
 use motor::update::VERSION;
@@ -20,7 +20,7 @@ pub fn change(edit: impl FnOnce(&mut Values)) -> bool {
 }
 
 const CLOSING: [(OnClose, &str, &str); 3] =
-    [(OnClose::Ask, "preguntar", "Preguntar"), (OnClose::Hide, "esconder", "Esconder"), (OnClose::Leave, "apagar", "Apagar")];
+    [(OnClose::Ask, "preguntar", "Preguntar"), (OnClose::Hide, "esconder", tray::HIDE), (OnClose::Leave, "apagar", "Apagar")];
 /// A dónde va al minimizarla. La primera es la de siempre en Windows.
 const PLACES: [(&str, &str); 2] = [("barra", "Barra de tareas"), ("reloj", "Junto al reloj")];
 const SIZES: [u16; 4] = [90, 100, 125, 150];
@@ -54,7 +54,7 @@ pub fn Prefs() -> Element {
                     h2 { "La ventana" }
                     Setting {
                         label: "Al cerrarla",
-                        help: "Con un servidor encendido. Escondida, todo sigue en marcha y vuelve con su icono, junto al reloj.",
+                        help: "Con un servidor encendido. {tray::STILL_ON}",
                         Segments {
                             label: "Al cerrar la ventana",
                             options: CLOSING.iter().map(|(_, id, name)| (id.to_string(), name.to_string())).collect::<Vec<_>>(),

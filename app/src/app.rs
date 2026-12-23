@@ -365,7 +365,7 @@ fn Closing() -> Element {
         Dialog { title: "¿Cerrar bonfire?", onclose: move |_| if !busy() { asking.set(false) },
             p { class: "muted", "{turning_off(&SNAP.read())}" }
             if !busy() {
-                p { class: "muted", "Si escondes la ventana, todo sigue en marcha. Vuelve con su icono, junto al reloj o detrás de la flecha ^." }
+                p { class: "muted", "{tray::STILL_ON}" }
                 div { class: "field",
                     label { class: "check",
                         input { r#type: "checkbox", checked: always(), onchange: move |e| always.set(e.checked()) }
@@ -393,7 +393,7 @@ fn Closing() -> Element {
                                 _ = check(tray::hide());
                             });
                         },
-                        "Esconder"
+                        "{tray::HIDE}"
                     }
                 }
             }

@@ -1,4 +1,5 @@
-//! El icono junto al reloj: lo que queda a la vista con la ventana escondida.
+//! El icono junto al reloj: lo que queda a la vista con la ventana escondida. En Linux no lo
+//! hay: algunos escritorios no lo enseñan y la ventana se perdería, así que se minimiza.
 
 use crate::{engine, window, words};
 use anyhow::{Context, Result};
@@ -20,8 +21,22 @@ thread_local! {
 
 const LEAVE: &str = "cerrar";
 
+/// Lo que hace [`hide`], para los botones, y qué pasa después.
+pub const HIDE: &str = if cfg!(windows) { "Esconder" } else { "Minimizar" };
+pub const STILL_ON: &str = if cfg!(windows) {
+    "Escondida, todo sigue en marcha y vuelve con su icono, junto al reloj o detrás de la flecha ^."
+} else {
+    "Minimizada, todo sigue en marcha."
+};
+
 /// Esconde la ventana. Sin el icono no habría cómo volver, así que va primero.
 pub fn hide() -> Result<()> {
+    if cfg!(not(windows)) {
+        // Al cerrarla ya se quitó de la vista, y así no se podría volver a ella.
+        window::show();
+        window::minimize();
+        return Ok(());
+    }
     let icon = put().context("Windows no dejó poner el icono junto al reloj, así que la ventana se queda.")?;
     let window = dioxus::desktop::window();
     // Si no, el fuego seguiría dibujándose sin que nadie lo vea.

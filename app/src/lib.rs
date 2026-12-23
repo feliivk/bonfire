@@ -143,8 +143,9 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
         // When the PC starts there is nothing to show if it was already open.
         Err(e) if e.is::<AlreadyOpen>() && hidden => exit(0),
         Err(e) if e.is::<AlreadyOpen>() => {
-            // It may still be opening, with no window to ask anything of.
-            let until = Instant::now() + Duration::from_secs(15);
+            // It may still be opening, with no window to ask anything of. Outside Windows there is no
+            // way to ask, and waiting would only look as if nothing had been opened.
+            let until = Instant::now() + Duration::from_secs(if cfg!(windows) { 15 } else { 0 });
             while !window::bring_to_front(&folder, order.as_ref()) {
                 if Instant::now() > until {
                     window::complain(&e.to_string());

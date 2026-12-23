@@ -135,8 +135,10 @@ impl Joined {
         }
     }
 
-    pub async fn leave(self) {
+    /// Its ports are free by the time it returns: joining again right away gets the same ones.
+    pub async fn leave(mut self) {
         self.endpoint.close().await;
+        self.tasks.shutdown().await;
     }
 
     async fn open(&mut self, index: usize, shared: Port, wanted: u16, avoid: &[u16]) -> io::Result<(Door, u16)> {

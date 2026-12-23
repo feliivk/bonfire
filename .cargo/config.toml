@@ -1,4 +1,4 @@
-# Mete la biblioteca de C dentro del .exe: así arranca en cualquier Windows,
-# aunque no tenga instalado el paquete de Visual C++.
+# Puts the C library inside the .exe: that way it starts on any Windows, even without the Visual C++
+# package installed.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

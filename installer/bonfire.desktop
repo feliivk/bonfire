@@ -1,10 +1,18 @@
 [Desktop Entry]
 Type=Application
 Name=bonfire
-GenericName=Servidores de juegos
-GenericName[en]=Game servers
-Comment=Servidores de juegos para jugar con amigos, sin abrir puertos
-Comment[en]=Game servers for you and your friends, without opening ports
+GenericName=Game servers
+GenericName[es]=Servidores de juegos
+GenericName[pt_BR]=Servidores de jogos
+GenericName[fr]=Serveurs de jeux
+GenericName[de]=Spieleserver
+GenericName[it]=Server di gioco
+Comment=Game servers for you and your friends, without opening ports
+Comment[es]=Servidores de juegos para jugar con amigos, sin abrir puertos
+Comment[pt_BR]=Servidores de jogos para jogar com amigos, sem abrir portas
+Comment[fr]=Des serveurs de jeux pour jouer entre amis, sans ouvrir de ports
+Comment[de]=Spieleserver für dich und deine Freunde, ohne Ports zu öffnen
+Comment[it]=Server di gioco per giocare con gli amici, senza aprire porte
 Exec=bonfire
 Icon=bonfire
 Terminal=false

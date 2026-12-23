@@ -1,23 +1,25 @@
-<!-- El instalador de Windows. Lo monta .github/workflows/release.yml:
+<!-- The Windows installer. .github/workflows/release.yml builds it:
 
        wix build installer/bonfire.wxs -d Version=0.3.7 -d Program=dist\bonfire-0.3.7.exe -o bonfire-0.3.7.msi
 
-     Se instala solo para quien lo abre y en su carpeta, sin pedir permisos de
-     administrador: así bonfire se puede actualizar él mismo. No toca la carpeta de los
-     servidores, tampoco al desinstalar. -->
+     It installs only for whoever opens it and in their own folder, without asking for
+     administrator permissions: that way bonfire can update itself. It never touches the
+     folder of the servers, not even when it is uninstalled. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="bonfire" Manufacturer="feliivk" Version="$(Version)" Language="3082" Codepage="1252"
+  <Package Name="bonfire" Manufacturer="feliivk" Version="$(Version)" Language="1033" Codepage="1252"
            UpgradeCode="6f0d6a52-3b0c-4a5e-9f43-0d2c7c1b8e11" Scope="perUser" InstallerVersion="500">
-    <SummaryInformation Description="Servidores de juegos para jugar con amigos" />
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Ya tienes una versión más nueva de bonfire." />
+    <SummaryInformation Description="Game servers for you and your friends" />
+    <!-- Until 0.3.8 it said it was in Spanish. Without `IgnoreLanguage` that would be another
+         program, and both would stay in the list. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" IgnoreLanguage="yes" DowngradeErrorMessage="You already have a newer version of bonfire." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="bonfire.ico" SourceFile="app/assets/bonfire.ico" />
     <Property Id="ARPPRODUCTICON" Value="bonfire.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/feliivk/bonfire" />
     <Property Id="ARPNOMODIFY" Value="1" />
-    <!-- bonfire se actualiza solo. Si el programa que hay es más nuevo que el que apuntó el
-         instalador anterior, Windows no lo cambiaría pero sí lo borraría. Así pone siempre el suyo. -->
+    <!-- bonfire updates itself. If the program there is newer than the one the previous installer
+         noted, Windows would not replace it but would delete it. This way it always puts its own. -->
     <Property Id="REINSTALLMODE" Value="amus" />
 
     <StandardDirectory Id="LocalAppDataFolder">
@@ -27,20 +29,21 @@
     </StandardDirectory>
 
     <Feature Id="Everything">
-      <!-- Windows quiere que lo que es de una sola persona se reconozca por su registro. -->
+      <!-- Windows wants what belongs to a single person to be recognized by their registry. -->
       <Component Directory="Home" Guid="b2a1f0c4-7d56-4f0e-8a7b-5b7f0b7c2d21">
         <File Id="Program" Source="$(Program)" Name="bonfire.exe" />
         <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="bonfire" WorkingDirectory="Home" Target="[#Program]" Icon="bonfire.ico" />
         <RegistryValue Root="HKCU" Key="Software\bonfire" Name="instalado" Type="integer" Value="1" KeyPath="yes" />
-        <!-- Lo que deja una actualización si se corta: bonfire.exe.viejo y bonfire.exe.nuevo. -->
+        <!-- What an update leaves behind if it is cut off: bonfire.exe.viejo and
+             bonfire.exe.nuevo. -->
         <RemoveFile Id="Leftovers" Name="bonfire.exe.*" On="uninstall" />
         <RemoveFolder Id="RemoveHome" Directory="Home" On="uninstall" />
         <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall" />
       </Component>
     </Feature>
 
-    <!-- Con doble clic no hay preguntas: se instala y se abre, también la segunda vez. En
-         silencio, solo se instala. -->
+    <!-- On a double click there are no questions: it installs and opens, the second time too. In
+         silent mode, it only installs. -->
     <CustomAction Id="Open" FileRef="Program" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
     <InstallExecuteSequence>
       <Custom Action="Open" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt; 2" />

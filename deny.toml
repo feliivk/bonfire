@@ -1,16 +1,17 @@
-# What `cargo deny check` looks at: known vulnerabilities, licenses and where the code
-# comes from. `checks.yml` runs it.
+# What `cargo deny check` looks at: known vulnerabilities, licenses and where the code comes from.
+# `checks.yml` runs it.
 
 [graph]
 targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [advisories]
-# The GTK 3 bindings the window needs on Linux have no maintainer, and there is no other
+# The GTK 3 bindings the window needs on Linux have no maintainer, and there is no other way yet.
+# Only what this project asks for directly counts.# The GTK 3 bindings the window needs on Linux have no maintainer, and there is no other
 # way yet. Only what this project asks for directly counts.
 unmaintained = "workspace"
 ignore = [
-  # No known hole, and iroh carries it too: dropping it here would not take it out of the
-  # program. To be looked at again when iroh moves on.
+  # No known hole, and iroh carries it too: dropping it here would not take it out of the program.
+  # To be looked at again when iroh moves on.
   { id = "RUSTSEC-2026-0543", reason = "chrono has no maintainer; iroh also brings it" },
 ]
 

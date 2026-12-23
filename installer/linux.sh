@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Envuelve el programa de Linux en un paquete .deb y en un .tar.gz para lo demás.
+# Wraps the Linux program in a .deb package and in a .tar.gz for everything else.
 #
-#   installer/linux.sh target/release/bonfire 0.3.7 salida
+# installer/linux.sh target/release/bonfire 0.3.7 out
 set -euo pipefail
 program=$(realpath "$1") version=$2 out=$(realpath -m "$3")
 here=$(cd "$(dirname "$0")" && pwd) work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 
-# El número de estas cambia entre distribuciones, y donde no esté el suyo no llegaría a abrir.
+# The number of these changes between distributions, and where theirs is not present it would not
+# get to open.
 if readelf -d "$program" | grep -E 'NEEDED.*lib(ssl|crypto|xdo)\.'; then
-  echo 'El programa pide bibliotecas que no hay en todas partes.' >&2
+  echo 'The program asks for libraries that are not everywhere.' >&2
   exit 1
 fi
 
@@ -28,7 +29,7 @@ tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" "$na
 root=$work/deb
 files "$root/usr"
 install -Dm644 "$here/../LICENSE" "$root/usr/share/doc/bonfire/copyright"
-# Las bibliotecas que usa las dice el propio programa.
+# The libraries it uses are stated by the program itself.
 mkdir -p "$work/debian" "$root/DEBIAN"
 printf 'Source: bonfire\n\nPackage: bonfire\nArchitecture: amd64\n' > "$work/debian/control"
 needs=$(cd "$work" && dpkg-shlibdeps -O "$root/usr/bin/bonfire" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')

@@ -34,8 +34,8 @@ networks. It runs Minecraft Java for now, with more games to come.
 - **Bring what you have.** A server made by hand, an instance from Prism or another
   launcher, a modpack or a world. It always works on a copy.
 - **Mods with their real name**, icon, version and source. Search Modrinth and Hangar from
-  the window. CurseForge files come through your browser, with no API key. Friends get the
-  same mods in a file their launcher opens.
+  the window. CurseForge files come through your browser. Friends get the same mods in a
+  file their launcher opens.
 - **Change a modpack's version** without losing the world, and go back within 7 days.
 - **Know who plays.** When they joined and for how long. Kick or ban with a click, or give
   someone back what they lost from a backup, without touching anyone else's things.
@@ -84,7 +84,7 @@ Get the latest version from the [releases page][releases].
 - **Your world comes first.** Anything that could lose it makes a backup before starting.
 - **On Windows, updates are signed** with a key that is not on GitHub, and bonfire takes no
   others.
-- **No telemetry**, no accounts and no API keys.
+- **No telemetry** and no accounts.
 
 [SECURITY.md](SECURITY.md) explains what is protected, what is not, and how to report a
 problem in private.

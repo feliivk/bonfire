@@ -58,8 +58,8 @@ Get the latest version from the [releases page][releases].
 - Windows does not know the program yet and may warn you: **More info**, then **Run anyway**.
 - On Windows, a button at the bottom left installs new versions from then on.
 - Windows 10 should work the same, but nobody has tried it yet.
-- **Linux is an early preview.** It is built and opened on every release, but no real game
-  has been hosted there yet.
+- **Linux is an early preview.** A real game has been played there, but nobody has joined from
+  another PC yet. On some desktops, such as Hyprland, it does not keep the PC awake.
 
 ### Good to know
 

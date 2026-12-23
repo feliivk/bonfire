@@ -2,8 +2,8 @@
 
 ## Reporting a problem
 
-Please do not open a public issue. On GitHub, go to **Security → Report a vulnerability**:
-only the maintainer can read it. Say which version you use and how to reproduce it.
+Please do not open a public issue. [Report it in private][report]: only the maintainer can
+read it. Say which version you use and how to reproduce it.
 
 Only the latest version gets fixes.
 
@@ -41,12 +41,14 @@ So the notice of each version (`novedades.json`) carries an Ed25519 signature ov
 number, file, size, SHA-256 and list of changes.
 
 - The public key is inside the program (`KEYS`, in `motor/src/update.rs`).
-- The private key only exists on the maintainer's PC and its backup. It has never been in
-  this repository or in GitHub's secrets.
+- The private key only exists on the maintainer's PC and its backup, behind a passphrase that
+  is asked for once the program is built. It has never been in this repository or in GitHub's
+  secrets.
 - That is why the Windows program is built on that PC. The workflow checks its signature,
   wraps it in the installer and builds the Linux packages from the tagged code.
 - The `.msi` installs that same signed program, but the `.msi`, the `.deb` and the `.tar.gz`
-  are not signed themselves: GitHub makes them from the tagged code.
+  do not carry that signature: GitHub makes them from the tagged code, and says so in an
+  attestation that anyone can check.
 - Windows itself still warns about an unknown publisher: that needs a certificate this
   project does not have.
 
@@ -69,3 +71,12 @@ node herramientas/firma.mjs comprobar path/to/folder
 
 It compares with the key in that copy. Use one you already had, not one downloaded together
 with the file.
+
+For the `.msi`, the `.deb` and the `.tar.gz`, [GitHub's tool](https://cli.github.com) checks that
+they were built here:
+
+```bash
+gh attestation verify path/to/file --repo feliivk/bonfire
+```
+
+[report]: https://github.com/feliivk/bonfire/security/advisories/new

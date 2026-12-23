@@ -3,6 +3,13 @@
 Cada línea sale tal cual en la ventana de actualizar. Lo mismo, en inglés y para GitHub, está
 en [CHANGELOG.md](../CHANGELOG.md).
 
+## 0.3.9 · 23 de diciembre de 2026
+
+- bonfire habla siete idiomas: español de Latinoamérica y de España, inglés, portugués de Brasil, francés, alemán e italiano. Se cambia en los ajustes, arriba a la derecha.
+- El código de bonfire ya es público. Para verlo, pulsa el nombre, arriba a la izquierda.
+- Las versiones nuevas les llegan también a tus amigos con el botón de actualizar: ya no hace falta que les pases el archivo.
+- Salir del servidor de un amigo y volver a entrar enseguida mantiene la misma dirección.
+
 ## 0.3.8 · 22 de diciembre de 2026
 
 - Esta versión es para Linux. En Windows todo sigue igual.

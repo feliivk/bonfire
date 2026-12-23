@@ -3,6 +3,27 @@
 What changed in each version, newest first. The update window shows these lines as they are, except
 in Spanish, which has [a list of its own](docs/changelog.es.md).
 
+## 0.3.9 · 2026-12-23
+
+### Added
+
+- bonfire speaks seven languages: English, Spanish from Latin America and from Spain, Brazilian
+  Portuguese, French, German and Italian. It starts in the one of your PC. If you already had
+  bonfire, it stays in Spanish until you change it in the settings, at the top right.
+- The source code is public. Click on the name at the top left to find the link.
+- The update button works for everyone: until now, only a file placed next to the program could
+  bring a new version.
+
+### Fixed
+
+- Leaving a friend's server and joining again right away keeps the same address.
+
+### Security
+
+- The installer and the Linux packages carry an attestation that says where they were built.
+  SECURITY.md explains how to check it.
+- The key that signs the updates is kept behind a passphrase.
+
 ## 0.3.8 · 2026-12-22
 
 Everything here is about the Linux preview. On Windows nothing changes.

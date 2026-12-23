@@ -14,7 +14,10 @@ const LIMIT: Duration = Duration::from_secs(20);
 
 /// First answers with the client's IP and then repeats whatever arrives.
 async fn tcp_server() -> Port {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    tcp_server_on(TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap())
+}
+
+fn tcp_server_on(listener: TcpListener) -> Port {
     let number = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut stream, from)) = listener.accept().await {
@@ -228,7 +231,11 @@ async fn removing_access_cuts_off_at_once() {
 /// A mod opens another port with the server already on.
 #[tokio::test]
 async fn ports_change_without_asking_for_another_code() {
-    let (tcp, udp) = (tcp_server().await, udp_server().await);
+    // Its number is not one of those the system hands out: another test could take the next one,
+    // which is Ana's, between leaving and joining again.
+    let game = (20_000..30_000).find_map(|port| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()).unwrap();
+    game.set_nonblocking(true).unwrap();
+    let (tcp, udp) = (tcp_server_on(TcpListener::from_std(game).unwrap()), udp_server().await);
     let host = Host::start("Test", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
     let (code, key) = (host.invite("Ana").unwrap(), SecretKey::generate());
     let mut ana = join(&code, key.clone(), Network::Local, Some(host.addr()), &[], &[]).await.unwrap();

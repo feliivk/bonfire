@@ -3,6 +3,28 @@
 What changed in each version, newest first. The window shows the same list in Spanish,
 from [docs/novedades.md](docs/novedades.md).
 
+## 0.3.7 · 2026-12-22
+
+### Added
+
+- A Windows installer (`.msi`). It needs no administrator rights, adds bonfire to the Start
+  menu and leaves your servers alone when you remove it.
+- An early Linux preview, as a `.deb` package and as a plain `.tar.gz`.
+
+### Changed
+
+- A server that is shutting down shows its own fire burning out, so it no longer looks like
+  the three dots next to it.
+- bonfire is now free software, under the AGPL-3.0 license.
+
+### Security
+
+- Updates are signed, and only versions made with the maintainer's key are accepted. The
+  key is not on GitHub.
+- A file dropped next to the program, for example in Downloads, can no longer make it load
+  someone else's code when it opens.
+- The update window no longer shows any text that did not pass the signature check.
+
 ## 0.3.6 · 2026-12-22
 
 ### Changed

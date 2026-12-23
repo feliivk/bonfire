@@ -3,6 +3,15 @@
 Cada línea sale tal cual en la ventana de actualizar. Lo mismo, en inglés y para GitHub, está
 en [CHANGELOG.md](../CHANGELOG.md).
 
+## 0.3.7 · 22 de diciembre de 2026
+
+- Al apagar un servidor se ve cómo se consume su fuego, y ya no se confunde con los tres puntos de al lado.
+- Las versiones nuevas llegan firmadas, y solo se aceptan las de quien hace bonfire.
+- Un archivo dejado en Descargas por una página ya no puede colar código en bonfire.
+- Hay un instalador para Windows que no pide permisos de administrador. Quien ya lo tiene no lo necesita.
+- Primera versión de prueba para Linux.
+- Ahora bonfire es software libre, con licencia AGPL-3.0.
+
 ## 0.3.6 · 22 de diciembre de 2026
 
 - El botón derecho ya no trae el menú de una página web, con «Actualizar» o «Imprimir». Solo copiar y pegar, donde sirve.

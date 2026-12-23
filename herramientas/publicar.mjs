@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { mine, seal } from './firma.mjs';
+import { mine, ready, seal } from './firma.mjs';
 
 /** En qué parte del archivo está una tabla del programa: la 2 son sus recursos y la 10, cómo se carga. */
 function table(exe, which) {
@@ -44,7 +44,7 @@ const told = file => {
 const notes = told('docs/novedades.md');
 told('CHANGELOG.md');
 // Antes de compilar, por si falta.
-const key = mine();
+ready();
 
 execFileSync(process.execPath, [join(import.meta.dirname, 'licencias.mjs')], { stdio: 'inherit' });
 // Lo que se va a compilar, tal como quedaría en un commit. `entregar.mjs` mira después
@@ -75,7 +75,8 @@ copyFileSync(built, join(dist, file));
 // El que se abre. Si ya está, no se toca: se actualiza él solo con su botón.
 if (!existsSync(join(dist, 'bonfire.exe'))) copyFileSync(built, join(dist, 'bonfire.exe'));
 const sha256 = createHash('sha256').update(body).digest('hex');
-const notice = seal({ version, notes, file, size: body.length, sha256 }, key);
+// La contraseña se pide aquí y no antes: compilar también ejecuta código de las librerías.
+const notice = seal({ version, notes, file, size: body.length, sha256 }, await mine());
 writeFileSync(join(dist, 'novedades.json'), JSON.stringify(notice, null, 2) + '\n');
 writeFileSync(join(dist, 'entrega.json'), JSON.stringify({ version, tree }) + '\n');
 console.log(`dist/${file} · ${(body.length / 1e6).toFixed(1)} MB · ${notes.length} novedades · firmado`);

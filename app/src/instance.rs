@@ -162,7 +162,7 @@ fn ServerMenu(view: ServerView, at: (f64, f64)) -> Element {
     let (shortcut, folder, played) = (id.clone(), id.clone(), id);
     let name = view.record.name.clone();
     rsx! {
-        Menu { label: t!("Options for {name}", name = view.record.name), at, rows: 8usize, onclose: close_menu,
+        Menu { label: t!("Options for {name}", name = view.record.name), at, rows: if cfg!(windows) { 8usize } else { 7 }, onclose: close_menu,
             MenuItem {
                 svg,
                 label,
@@ -182,16 +182,19 @@ fn ServerMenu(view: ServerView, at: (f64, f64)) -> Element {
             MenuItem { svg: icon::EDIT, label: t!("Name, look and group…"), onpick: move |_| pick(Ask::Style(style.clone())) }
             MenuItem { svg: icon::COPY, label: t!("Duplicate…"), locked: !ready, onpick: move |_| pick(Ask::Copy(copy.clone())) }
             MenuItem { svg: icon::UPLOAD, label: t!("Export…"), locked: !ready, onpick: move |_| pick(Ask::Export(export.clone())) }
-            MenuItem {
-                svg: icon::MONITOR,
-                label: t!("Create a desktop shortcut"),
-                locked: !ready,
-                onpick: move |_| {
-                    close_menu(());
-                    if check(engine().shortcut(&shortcut, program())).is_some() {
-                        say(t!("There is a shortcut on your desktop that turns on “{name}”."));
-                    }
-                },
+            // On Linux there are none yet.
+            if cfg!(windows) {
+                MenuItem {
+                    svg: icon::MONITOR,
+                    label: t!("Create a desktop shortcut"),
+                    locked: !ready,
+                    onpick: move |_| {
+                        close_menu(());
+                        if check(engine().shortcut(&shortcut, program())).is_some() {
+                            say(t!("There is a shortcut on your desktop that turns on “{name}”."));
+                        }
+                    },
+                }
             }
             MenuItem {
                 svg: icon::FOLDER,

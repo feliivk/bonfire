@@ -1584,6 +1584,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "flate2",
+ "gio",
  "i18n",
  "image",
  "regex-lite",

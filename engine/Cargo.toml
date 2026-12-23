@@ -30,6 +30,10 @@ trash = { version = "5", default-features = false, features = ["coinit_apartment
 tunnel = { path = "../tunnel" }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
+# The same one the window already brings: it is how the desktop is asked not to sleep.
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "0.18"
+
 [target.'cfg(windows)'.dependencies]
 socket2 = "0.6"
 windows = { version = "0.61.3", features = [

@@ -1,11 +1,14 @@
-//! Keeps the PC from going to sleep on its own with a server on. Windows does not count someone
-//! playing from their home as someone using this PC.
+//! Keeps the PC from going to sleep on its own with a server on. For the system, someone playing
+//! from their home is not someone using this PC.
 
 use crate::engine::Engine;
 
-/// While it exists, Windows does not put the PC to sleep. The screen still turns off, and anyone
+/// While it exists, the system does not put the PC to sleep. The screen still turns off, and anyone
 /// who wants to put it to sleep can.
-pub(crate) struct Awake(#[cfg_attr(windows, expect(dead_code, reason = "se suelta al soltarlo"))] native::Request);
+pub(crate) struct Awake(
+    #[cfg_attr(any(windows, target_os = "linux"), expect(dead_code, reason = "dropping it withdraws the request"))]
+    native::Request,
+);
 
 impl Engine {
     pub(crate) fn stay_awake(&self) {
@@ -52,7 +55,57 @@ mod native {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod native {
+    use gio::glib::{Error, ToVariant, Variant};
+    use gio::{BusType, Cancellable, DBusCallFlags, DBusConnection, DBusConnectionFlags};
+    use std::collections::HashMap;
+    use std::sync::mpsc::{Sender, channel};
+
+    /// What the desktop shows to whoever asks why the PC is not going to sleep.
+    const WHY: &str = "bonfire has a server running";
+    /// Only going to sleep: the screen turns off all the same.
+    const SUSPEND: u32 = 4;
+    /// In milliseconds. The first time, the desktop may have to start whoever answers.
+    const PATIENCE: i32 = 20_000;
+    const PORTAL: &str = "org.freedesktop.portal.Desktop";
+
+    /// Dropping it wakes up the thread that made the request, which then withdraws it.
+    pub struct Request(#[expect(dead_code, reason = "dropping it withdraws the request")] Sender<()>);
+
+    impl Request {
+        pub fn new() -> Option<Request> {
+            let (open, dropped) = channel();
+            // The answer may take a while, and whoever asks also looks after the servers.
+            let wait = move || {
+                // Some desktops have nobody who answers. The server works all the same.
+                let Ok((line, request)) = ask() else { return };
+                let _: Result<(), _> = dropped.recv();
+                let _ = call(&line, &request, "org.freedesktop.portal.Request", "Close", None);
+                let _ = line.close_sync(Cancellable::NONE);
+            };
+            std::thread::Builder::new().name("awake".into()).spawn(wait).ok()?;
+            Some(Request(open))
+        }
+    }
+
+    /// Asks through the same door on every desktop, and says how to withdraw it.
+    /// <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Inhibit.html>
+    fn ask() -> Result<(DBusConnection, String), Error> {
+        let address = gio::dbus_address_get_for_bus_sync(BusType::Session, Cancellable::NONE)?;
+        let flags = DBusConnectionFlags::AUTHENTICATION_CLIENT | DBusConnectionFlags::MESSAGE_BUS_CONNECTION;
+        let line = DBusConnection::for_address_sync(&address, flags, None, Cancellable::NONE)?;
+        let what = ("", SUSPEND, HashMap::from([("reason", WHY.to_variant())])).to_variant();
+        let answer = call(&line, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Inhibit", "Inhibit", Some(&what))?;
+        Ok((line, answer.child_value(0).str().unwrap_or_default().into()))
+    }
+
+    fn call(line: &DBusConnection, at: &str, door: &str, order: &str, what: Option<&Variant>) -> Result<Variant, Error> {
+        line.call_sync(Some(PORTAL), at, door, order, what, None, DBusCallFlags::NONE, PATIENCE, Cancellable::NONE)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod native {
     pub struct Request;
 

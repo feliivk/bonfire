@@ -139,7 +139,7 @@ pub fn Prefs() -> Element {
                 }
                 section {
                     h2 { {t!("On this PC")} }
-                    if cfg!(windows) {
+                    if cfg!(any(windows, target_os = "linux")) {
                         Switch {
                             label: t!("Keep it awake"),
                             help: t!("While a server is on. The screen still turns off, and you can put it to sleep whenever you want."),

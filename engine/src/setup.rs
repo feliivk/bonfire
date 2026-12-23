@@ -265,13 +265,19 @@ impl Engine {
     }
 
     async fn build_or_explain(&self, server: &Arc<Server>) {
-        let _busy = server.busy.lock().await;
+        let busy = server.busy.lock().await;
         let result = self.build(server).await;
         self.refresh_addons(server);
-        server.state().phase = match result {
+        let phase = match result {
             Ok(()) => Phase::Off,
             Err(e) => Phase::NotInstalled(Trouble::new(t!("Couldn't install it"), explain(&e))),
         };
+        {
+            let mut state = server.state();
+            // Whoever sees it has finished has to be able to turn it on right away.
+            drop(busy);
+            state.phase = phase;
+        }
         self.changed(server);
     }
 

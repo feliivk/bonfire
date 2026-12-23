@@ -9,7 +9,7 @@ use i18n::t;
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
-const PROGRAM: &str = if cfg!(windows) { "java.exe" } else { "java" };
+pub(crate) const PROGRAM: &str = if cfg!(windows) { "java.exe" } else { "java" };
 
 /// The long-term support versions, which are the ones that can be downloaded.
 const LONG_TERM: [u32; 5] = [8, 11, 17, 21, 25];

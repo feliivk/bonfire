@@ -2568,6 +2568,10 @@ msgid "The icon is also the one seen in {name}."
 msgstr "O ícone também é o que aparece no {name}."
 
 #: app/src/settings.rs
+msgid "Anyone on your network joins at {address} without a code."
+msgstr "Quem estiver na sua rede entra em {address} sem código."
+
+#: app/src/settings.rs
 msgid "Anyone on your network joins at {address} without a code. Windows may ask for your permission the first time."
 msgstr "Quem estiver na sua rede entra em {address} sem código. O Windows pode pedir sua permissão na primeira vez."
 
@@ -4860,8 +4864,8 @@ msgid "The image is missing."
 msgstr "Falta a imagem."
 
 #: engine/src/tune.rs
-msgid "There is no Java there. Choose the java.exe file in its bin folder."
-msgstr "Não há nenhum Java aí. Escolha o arquivo java.exe na pasta bin dele."
+msgid "There is no Java there. Choose the {program} file in its bin folder."
+msgstr "Não há nenhum Java aí. Escolha o arquivo {program} na pasta bin dele."
 
 #: engine/src/tune.rs
 msgid "That is Java {version}, and this server needs {java} or a newer one."

@@ -215,6 +215,7 @@ fn General(view: ServerView) -> Element {
     let shown = shown.map(|g| t!("The icon is also the one seen in {name}.", name = g.name)).unwrap_or_default();
     let (name_id, flame_id, memory_id, lan_id, restart_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let lan = match home_address(record.port).filter(|_| record.lan) {
+        Some(address) if !cfg!(windows) => t!("Anyone on your network joins at {address} without a code."),
         Some(address) => {
             t!("Anyone on your network joins at {address} without a code. Windows may ask for your permission the first time.")
         }

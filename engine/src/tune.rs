@@ -196,7 +196,10 @@ impl Engine {
         let record = self.server(id)?.record();
         let java = Some(new.java.trim().trim_matches('"')).filter(|j| !j.is_empty()).map(PathBuf::from);
         if let (Some(java), Some(build)) = (&java, &record.build) {
-            ensure!(java.is_file(), t!("There is no Java there. Choose the java.exe file in its bin folder."));
+            ensure!(
+                java.is_file(),
+                t!("There is no Java there. Choose the {program} file in its bin folder.", program = java::PROGRAM)
+            );
             let version = java::version_of(java);
             ensure!(
                 version.is_none_or(|v| v >= build.java),

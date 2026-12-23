@@ -21,6 +21,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 # With `hardened` it only opens web pages, never files or programs.
 webbrowser = { version = "1", features = ["hardened"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The window is already drawn with it.
+gtk = "0.18"
+
 [target.'cfg(windows)'.dependencies]
 # The same ones wry already brings: the right-button menu is not chosen from Dioxus.
 webview2-com = "0.38"

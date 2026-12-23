@@ -9,7 +9,6 @@ use dioxus::prelude::*;
 use engine::shortcut::Order;
 use engine::update;
 use i18n::{Language, t};
-use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -344,24 +343,59 @@ pub async fn leave(next: Option<&Path>) {
     window.close();
 }
 
-/// A Windows notice, for when there is no window to report it in. In a rehearsal it shows on
-/// nobody's screen: it is written down.
-fn box_of(text: &str) -> Option<MessageDialog> {
-    if aside() {
-        eprintln!("warning: {text}");
-        return None;
-    }
-    Some(MessageDialog::new().set_title(TITLE).set_description(text))
-}
-
+/// A notice from the system, for when there is no window to report it in.
 pub fn complain(text: &str) {
-    if let Some(told) = box_of(text) {
-        told.show();
-    }
+    notice(text, false);
 }
 
 fn agrees(question: &str) -> bool {
-    box_of(question).is_none_or(|asked| asked.set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes)
+    notice(question, true)
+}
+
+/// Waits for an answer, and says whether it was a yes. In a rehearsal it shows on nobody's screen:
+/// it is written down.
+fn notice(text: &str, asks: bool) -> bool {
+    if aside() {
+        eprintln!("warning: {text}");
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    return gtk_notice(text, asks);
+    #[cfg(not(target_os = "linux"))]
+    {
+        use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
+        let buttons = if asks { MessageButtons::YesNo } else { MessageButtons::Ok };
+        let told = MessageDialog::new().set_title(TITLE).set_description(text).set_buttons(buttons);
+        told.show() == MessageDialogResult::Yes
+    }
+}
+
+/// On Linux `rfd` leaves notices to `zenity`, which many desktops do not bring, and without it
+/// nobody would see them. The window is drawn with GTK, so that one is always there.
+#[cfg(target_os = "linux")]
+fn gtk_notice(text: &str, asks: bool) -> bool {
+    use gtk::prelude::*;
+    use gtk::{ButtonsType, DialogFlags, MessageDialog, MessageType, ResponseType};
+    let words = text.to_string();
+    let show = move || {
+        let buttons = if asks { ButtonsType::YesNo } else { ButtonsType::Ok };
+        let told = MessageDialog::new(None::<&gtk::Window>, DialogFlags::MODAL, MessageType::Warning, buttons, &words);
+        told.set_title(TITLE);
+        let answer = told.run();
+        told.hide();
+        answer == ResponseType::Yes
+    };
+    // It can only be used from the thread that got it ready, which is the window's.
+    if gtk::is_initialized() && !gtk::is_initialized_main_thread() {
+        let (answer, heard) = std::sync::mpsc::channel();
+        gtk::glib::MainContext::default().invoke(move || _ = answer.send(show()));
+        return heard.recv().unwrap_or(false);
+    }
+    if gtk::init().is_err() {
+        eprintln!("{text}");
+        return false;
+    }
+    show()
 }
 
 /// The Microsoft page where it is downloaded.

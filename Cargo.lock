@@ -366,6 +366,7 @@ dependencies = [
  "ed25519-dalek",
  "engine",
  "flate2",
+ "gtk",
  "i18n",
  "image",
  "rfd",

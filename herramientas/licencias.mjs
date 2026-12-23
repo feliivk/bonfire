@@ -7,7 +7,8 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const asked = ['metadata', '--format-version', '1', '--locked', '--filter-platform', 'x86_64-pc-windows-msvc'];
+const systems = ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu'].flatMap(s => ['--filter-platform', s]);
+const asked = ['metadata', '--format-version', '1', '--locked', ...systems];
 const all = JSON.parse(execFileSync('cargo', asked, { cwd: root, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }));
 const packages = new Map(all.packages.map(p => [p.id, p]));
 const nodes = new Map(all.resolve.nodes.map(n => [n.id, n]));
@@ -31,7 +32,8 @@ const files = p => {
 };
 const texts = new Map(), bare = [];
 const byName = (a, b) => a.name.localeCompare(b.name, 'en') || a.version.localeCompare(b.version, 'en');
-for (const p of [...inside].map(id => packages.get(id)).filter(p => p.source).sort(byName)) {
+const others = [...inside].map(id => packages.get(id)).filter(p => p.source).sort(byName);
+for (const p of others) {
   const own = files(p), name = `${p.name} ${p.version}`;
   if (!own.length) bare.push(`${name} (${p.license}), de ${p.authors.map(a => a.replace(/\s*<.*>/, '')).join(', ') || 'sus autores'}: ${p.repository ?? 'crates.io'}`);
   for (const text of own) {
@@ -43,6 +45,8 @@ for (const p of [...inside].map(id => packages.get(id)).filter(p => p.source).so
 const parts = [...texts.values()].map(({ text, names }) => `──── ${names.join(', ')} ────\n\n${text}`);
 const head = '════ Librerías de Rust ════\n\nCuando una se ofrece con varias licencias a elegir, bonfire usa la MIT.';
 const tail = `──── Su paquete no trae el texto. Las que son MIT usan el mismo de la primera lista ────\n\n${bare.join('\n')}`;
-const body = [head, ...parts, tail].join('\n\n\n') + '\n';
+// Es de C y solo viaja en el de Linux. El texto de su licencia ya está arriba, con el de otras.
+const openssl = '──── OpenSSL, en el programa de Linux ────\n\nCopyright (c) The OpenSSL Project Authors. Licencia Apache 2.0: https://www.openssl.org';
+const body = [head, ...parts, tail, openssl].join('\n\n\n') + '\n';
 writeFileSync(join(root, 'app/assets/licencias-librerias.txt'), body);
-console.log(`${inside.size - 3} librerías, ${texts.size} textos, ${Math.round(body.length / 1024)} KB`);
+console.log(`${others.length} librerías, ${texts.size} textos, ${Math.round(body.length / 1024)} KB`);

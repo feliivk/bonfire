@@ -1,0 +1,12 @@
+# Lleva el nombre y el número de la librería a la que sustituye: ver `[patch.crates-io]`
+# en el Cargo.toml de la raíz.
+[package]
+name = "libxdo"
+version = "0.6.0"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+edition = "2024"
+
+[lints]
+workspace = true

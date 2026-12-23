@@ -22,13 +22,13 @@ You need stable [Rust](https://rustup.rs) and, to run the rehearsals, Node 22 or
 **Debian and Ubuntu:**
 
 ```bash
-sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev libssl-dev
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev
 ```
 
 **Arch:**
 
 ```bash
-sudo pacman -S --needed base-devel webkit2gtk-4.1 xdotool libayatana-appindicator openssl
+sudo pacman -S --needed base-devel webkit2gtk-4.1 openssl
 ```
 
 Then `cargo run -p bonfire` opens it. The first build takes a few minutes.

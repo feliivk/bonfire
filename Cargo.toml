@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["tunel", "motor", "app"]
+members = ["tunel", "motor", "app", "app/xdo"]
+
+# La ventana la pide en Linux, y ahí no abría en todas partes: lo cuenta `app/xdo/src/lib.rs`.
+[patch.crates-io]
+libxdo = { path = "app/xdo" }
 
 # La versión de bonfire se cambia solo aquí.
 [workspace.package]

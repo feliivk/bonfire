@@ -8,6 +8,12 @@ here=$(cd "$(dirname "$0")" && pwd) work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 
+# El número de estas cambia entre distribuciones, y donde no esté el suyo no llegaría a abrir.
+if readelf -d "$program" | grep -E 'NEEDED.*lib(ssl|crypto|xdo)\.'; then
+  echo 'El programa pide bibliotecas que no hay en todas partes.' >&2
+  exit 1
+fi
+
 files() {
   install -Dm755 "$program" "$1/bin/bonfire"
   install -Dm644 "$here/bonfire.desktop" "$1/share/applications/bonfire.desktop"
@@ -22,7 +28,7 @@ tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" "$na
 root=$work/deb
 files "$root/usr"
 install -Dm644 "$here/../LICENSE" "$root/usr/share/doc/bonfire/copyright"
-# Las bibliotecas que usa las dice el propio programa; la de la bandeja la busca al abrirse.
+# Las bibliotecas que usa las dice el propio programa.
 mkdir -p "$work/debian" "$root/DEBIAN"
 printf 'Source: bonfire\n\nPackage: bonfire\nArchitecture: amd64\n' > "$work/debian/control"
 needs=$(cd "$work" && dpkg-shlibdeps -O "$root/usr/bin/bonfire" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')

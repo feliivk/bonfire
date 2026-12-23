@@ -55,7 +55,7 @@ Get the latest version from the [releases page][releases].
 | Windows 11 | `bonfire-X.Y.Z.msi` | Double click. It installs without administrator rights and opens. |
 | Windows 11 | `bonfire-X.Y.Z.exe` | Nothing to install: put it where you like and double click. |
 | Ubuntu 22.04, Debian 12 or newer | `bonfire_X.Y.Z_amd64.deb` | `sudo apt install ./bonfire_X.Y.Z_amd64.deb` |
-| Other Linux distributions | `bonfire-X.Y.Z-linux-x64.tar.gz` | Unpack it and run `bin/bonfire`. It needs WebKitGTK 4.1. |
+| Other Linux distributions | `bonfire-X.Y.Z-linux-x64.tar.gz` | Unpack it and run `bin/bonfire`. It needs WebKitGTK 4.1 (`webkit2gtk-4.1` on Arch). |
 
 - Windows does not know the program yet and may warn you: **More info**, then **Run anyway**.
 - On Windows, a button at the bottom left installs new versions from then on.

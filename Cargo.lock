@@ -1589,6 +1589,7 @@ dependencies = [
  "image",
  "regex-lite",
  "reqwest",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",

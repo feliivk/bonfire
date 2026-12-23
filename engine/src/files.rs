@@ -280,7 +280,14 @@ pub(crate) fn free_space(dir: &Path) -> Option<u64> {
     (done != 0).then_some(free)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub(crate) fn free_space(dir: &Path) -> Option<u64> {
+    let disk = rustix::fs::statvfs(dir).ok()?;
+    // There is a little more, but only the administrator can use it.
+    disk.f_bavail.checked_mul(disk.f_frsize)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn free_space(_: &Path) -> Option<u64> {
     None
 }

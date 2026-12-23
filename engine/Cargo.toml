@@ -30,9 +30,11 @@ trash = { version = "5", default-features = false, features = ["coinit_apartment
 tunnel = { path = "../tunnel" }
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
-# The same one the window already brings: it is how the desktop is asked not to sleep.
+# The window already brings both. With the first the desktop is asked not to sleep, and the second
+# says what is left free on the disk.
 [target.'cfg(target_os = "linux")'.dependencies]
 gio = "0.18"
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 
 [target.'cfg(windows)'.dependencies]
 socket2 = "0.6"

@@ -53,7 +53,7 @@ mod tests {
         put(&dirs.root, "ajustes.json", "{}");
         let space = measure(&dirs);
         assert_eq!((space.servers, space.backups, space.rest), (7, 5, 5));
-        assert_eq!(space.free.is_some(), cfg!(windows));
+        assert_eq!(space.free.is_some(), cfg!(any(windows, target_os = "linux")));
         std::fs::remove_dir_all(&dirs.root).unwrap();
     }
 }

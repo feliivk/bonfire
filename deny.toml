@@ -5,8 +5,7 @@
 targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [advisories]
-# The GTK 3 bindings the window needs on Linux have no maintainer, and there is no other way yet.
-# Only what this project asks for directly counts.# The GTK 3 bindings the window needs on Linux have no maintainer, and there is no other
+# The GTK 3 bindings the window needs on Linux have no maintainer, and there is no other
 # way yet. Only what this project asks for directly counts.
 unmaintained = "workspace"
 ignore = [

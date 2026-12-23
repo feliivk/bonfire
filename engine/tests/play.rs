@@ -13,6 +13,8 @@ use tokio::net::UdpSocket;
 use tokio::time::timeout;
 
 static LAUNCHER: OnceLock<PathBuf> = OnceLock::new();
+/// Its instances, once it has been opened for the first time.
+static INSTANCES: OnceLock<PathBuf> = OnceLock::new();
 
 /// A PC that only has Prism Launcher.
 fn programs() -> Vec<Program> {
@@ -65,7 +67,12 @@ async fn the_server_shows_up_and_the_game_opens_inside_it() {
 
     let ear = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let nearby = Nearby::At(ear.local_addr().unwrap().port());
-    let places = Places { nearby, launchers: vec![prism.join("instances")], programs: Some(programs), ..Places::default() };
+    let places = Places {
+        nearby,
+        installed: Some(|| INSTANCES.get().cloned().into_iter().collect()),
+        programs: Some(programs),
+        ..Places::default()
+    };
     let engine = open_at(&home.0, &origin, places.clone()).await.unwrap();
     let id = installed(&engine, basic("Night [of] Ñandú")).await;
     let mine = Whose::Own(id.clone());
@@ -76,6 +83,9 @@ async fn the_server_shows_up_and_the_game_opens_inside_it() {
     let address = phase(&engine, Phase::On).await.address;
     let port = |address: &str| address.rsplit(':').next().unwrap().to_string();
     hear(&ear, &format!("[MOTD]Night of Ñandú[/MOTD][AD]{}[/AD]", port(&address))).await;
+    // Just installed, the launcher has no instances yet: they appear with bonfire already open.
+    assert!(engine.ways(&mine).await.unwrap().iter().all(|w| !w.direct));
+    INSTANCES.set(prism.join("instances")).unwrap();
     let way = engine.play(&mine).await.unwrap().expect("there is only one, and it works");
     assert_eq!((way.name.as_str(), way.launcher.as_str(), way.direct), ("With friends", "Prism Launcher", true));
     assert_eq!(opened(&prism).await, format!("--launch|The usual one|--server|{address}."));

@@ -113,7 +113,7 @@ impl Engine {
     /// Each file is opened once and it is known what it is, whoever asks.
     async fn unzipped(&self, game: &str, wanted: fn(&Arrived) -> bool) -> Arrivals {
         let Ok(game) = self.game(game).cloned() else { return Arrivals::default() };
-        let homes = self.0.places.launchers.clone();
+        let homes = self.0.places.instances();
         let read = move |path: &Path| match detect::inspect(path, &game) {
             Ok(found) => Some(Arrived::Server(found.recognize(&homes).into())),
             Err(e) => match e.downcast_ref::<OnlyList>() {

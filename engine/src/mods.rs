@@ -309,7 +309,7 @@ impl Engine {
             return Ok(0);
         }
         let (dir, names) = (self.addon_folder(&server)?, files.iter().map(|a| a.file.clone()).collect::<Vec<_>>());
-        let homes = self.0.places.launchers.clone();
+        let homes = self.0.places.instances();
         let look = move || -> Result<_> {
             let print = |name: &String| {
                 let raw = std::fs::read(addons::find(&dir, name)?)?;

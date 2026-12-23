@@ -55,6 +55,9 @@ pub struct Places {
     pub servers: Vec<PathBuf>,
     /// Where other launchers keep their instances.
     pub launchers: Vec<PathBuf>,
+    /// The same for those of this PC. They are looked up every time: someone may install a launcher,
+    /// or open it for the first time, with bonfire already open.
+    pub installed: Option<fn() -> Vec<PathBuf>>,
     /// Where the usual launcher keeps the worlds.
     pub saves: Option<PathBuf>,
     pub downloads: Option<PathBuf>,
@@ -75,7 +78,8 @@ impl Places {
     pub fn usual() -> Places {
         Places {
             servers: std::env::home_dir().into_iter().chain(detect::drives()).collect(),
-            launchers: launchers::homes(),
+            launchers: vec![],
+            installed: Some(launchers::homes),
             saves: worlds::saves(),
             downloads: shortcut::downloads(),
             desktop: shortcut::desktop(),
@@ -84,6 +88,11 @@ impl Places {
             nearby: Nearby::Game,
             bin: true,
         }
+    }
+
+    /// The folders with instances there are right now.
+    pub(crate) fn instances(&self) -> Vec<PathBuf> {
+        self.launchers.iter().cloned().chain(self.installed.iter().flat_map(|look| look())).collect()
     }
 }
 

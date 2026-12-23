@@ -164,7 +164,7 @@ impl Engine {
         let places = self.0.places.clone();
         let search = move || {
             let mut all: Vec<World> = places.saves.iter().flat_map(|dir| worlds::under(dir)).collect();
-            all.extend(launchers::worlds(&places.launchers));
+            all.extend(launchers::worlds(&places.instances()));
             let of_server = |(name, folder): (String, PathBuf)| {
                 Some(World { name, place: t!("Another server").into(), ..worlds::read(&folder).ok()? })
             };
@@ -183,7 +183,7 @@ impl Engine {
 
     /// Finds out what a folder or a file is, without touching it.
     pub async fn look(&self, game: &str, path: &Path) -> Result<Found> {
-        let (game, path, homes) = (self.game(game)?.clone(), path.to_path_buf(), self.0.places.launchers.clone());
+        let (game, path, homes) = (self.game(game)?.clone(), path.to_path_buf(), self.0.places.instances());
         tokio::task::spawn_blocking(move || Ok(detect::inspect(&path, &game)?.recognize(&homes))).await?
     }
 
@@ -192,9 +192,9 @@ impl Engine {
         let Ok(game) = self.game(game).cloned() else { return vec![] };
         let (own, places) = (self.0.dirs.root.clone(), self.0.places.clone());
         let search = move || {
-            let found = detect::nearby(&places.servers);
+            let (found, homes) = (detect::nearby(&places.servers), places.instances());
             let found = found.iter().filter(|p| !p.starts_with(&own)).filter_map(|p| detect::inspect(p, &game).ok());
-            found.map(|f| f.recognize(&places.launchers)).collect()
+            found.map(|f| f.recognize(&homes)).collect()
         };
         tokio::task::spawn_blocking(search).await.unwrap_or_default()
     }
@@ -437,7 +437,7 @@ impl Engine {
 
     pub(crate) async fn open_file(&self, server: &Arc<Server>, path: &Path) -> Result<Opened> {
         let _working = self.work(server, t!("Opening the file"));
-        let (path, homes) = (path.to_path_buf(), self.0.places.launchers.clone());
+        let (path, homes) = (path.to_path_buf(), self.0.places.instances());
         let game = self.game(&server.record().game)?.clone();
         let open = move || {
             let found = detect::inspect(&path, &game)?.recognize(&homes);

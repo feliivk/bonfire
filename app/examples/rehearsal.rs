@@ -78,6 +78,7 @@ fn places() -> Places {
     Places {
         servers: vec![here.clone()],
         launchers: vec![here.join("instances")],
+        installed: None,
         saves: Some(here.join("saves")),
         downloads: Some(dir().join("Downloads")),
         desktop: Some(dir().join("Desktop")),

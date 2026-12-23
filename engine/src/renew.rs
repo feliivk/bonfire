@@ -354,7 +354,7 @@ impl Engine {
         }
         let files: Vec<String> = server.state().addons.iter().map(|a| a.file.clone()).collect();
         let same = |pack: &PackInfo| record.pack.as_ref().is_none_or(|known| known.is(pack));
-        let found = launchers::pack_of(&self.0.places.launchers, &files).filter(|(pack, _)| same(pack));
+        let found = launchers::pack_of(&self.0.places.instances(), &files).filter(|(pack, _)| same(pack));
         let (pack, own) = match (found, known) {
             (Some((_, own)), Some(known)) => (known, own),
             (Some((pack, own)), None) => (pack, own),

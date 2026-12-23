@@ -597,7 +597,7 @@ impl Engine {
     /// The modded instances already in this PC's launchers.
     pub async fn instances(&self, game: &str) -> Vec<Found> {
         let Ok(game) = self.game(game).cloned() else { return vec![] };
-        let homes = self.0.places.launchers.clone();
+        let homes = self.0.places.instances();
         let search = move || {
             let all = homes.iter().flat_map(|home| each(home)).filter_map(|dir| detect::inspect(&dir, &game).ok());
             all.filter(|f| f.shape == Shape::Instance && f.mods > 0).collect()

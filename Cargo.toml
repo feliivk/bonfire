@@ -8,7 +8,7 @@ libxdo = { path = "app/xdo" }
 
 # La versión de bonfire se cambia solo aquí.
 [workspace.package]
-version = "0.3.7"
+version = "0.3.8"
 license = "AGPL-3.0-only"
 repository = "https://github.com/feliivk/bonfire"
 # Nada de esto es una librería para otros: que no acabe en crates.io por descuido.

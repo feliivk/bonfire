@@ -3,6 +3,12 @@
 Cada línea sale tal cual en la ventana de actualizar. Lo mismo, en inglés y para GitHub, está
 en [CHANGELOG.md](../CHANGELOG.md).
 
+## 0.3.8 · 22 de diciembre de 2026
+
+- Esta versión es para Linux. En Windows todo sigue igual.
+- Abre también en Arch y en otras distribuciones con bibliotecas más nuevas.
+- Al cerrar con un servidor encendido, en Linux la ventana se minimiza: algunos escritorios no enseñan el icono junto al reloj.
+
 ## 0.3.7 · 22 de diciembre de 2026
 
 - Al apagar un servidor se ve cómo se consume su fuego, y ya no se confunde con los tres puntos de al lado.

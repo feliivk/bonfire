@@ -3,6 +3,21 @@
 What changed in each version, newest first. The window shows the same list in Spanish,
 from [docs/novedades.md](docs/novedades.md).
 
+## 0.3.8 · 2026-12-22
+
+Everything here is about the Linux preview. On Windows nothing changes.
+
+### Changed
+
+- With a server on, closing the window minimizes it instead of hiding it next to the clock:
+  some desktops never show that icon, and there was no way back.
+
+### Fixed
+
+- It opens on Arch and other distributions that carry newer libraries. All it needs is
+  WebKitGTK 4.1.
+- "Licenses" also lists the libraries that only the Linux build carries.
+
 ## 0.3.7 · 2026-12-22
 
 ### Added

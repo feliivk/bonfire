@@ -9,7 +9,8 @@ description = "Game servers for you and your friends, without opening ports"
 
 [dependencies]
 anyhow = "1"
-arboard = { version = "3.7.0", default-features = false }
+# Without `wayland-data-control`, what is copied does not reach the Wayland programs of Linux.
+arboard = { version = "3.7.0", default-features = false, features = ["wayland-data-control"] }
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 data-encoding = "2"
 dioxus = { version = "0.7.10", default-features = false, features = ["desktop", "macro", "html", "signals", "hooks", "launch", "document"] }

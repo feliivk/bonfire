@@ -91,8 +91,8 @@ problem in private.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has
-how to build it.
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains
+how to build it, how the code is organised and what to check first.
 
 ```powershell
 cargo run --release -p bonfire

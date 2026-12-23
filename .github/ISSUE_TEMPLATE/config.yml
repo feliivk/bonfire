@@ -1,0 +1,4 @@
+contact_links:
+  - name: A security problem
+    url: https://github.com/feliivk/bonfire/security/advisories/new
+    about: Report it in private. Only the maintainer can read it.

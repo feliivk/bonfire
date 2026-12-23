@@ -1,0 +1,52 @@
+name: Something does not work
+description: Tell what happened, in English or in Spanish.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version of bonfire
+      description: Click on the name at the top left to see it.
+      placeholder: 0.3.9
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - Ubuntu or Debian
+        - Another Linux (say which one below)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Step by step, so that it can be repeated.
+      placeholder: |
+        1. I created a Fabric server for 1.21.11.
+        2. I turned it on.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What did you expect, and what happened?
+      description: If the window said something, copy it as it is. A screenshot also helps.
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: The server's console
+      description: Only if the problem is with a server. Before pasting it, take out the names of the players and the IP addresses. Everything here is public.
+      render: text
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before sending it
+      options:
+        - label: There are no names, IP addresses or invite codes of anyone in what I wrote.
+          required: true

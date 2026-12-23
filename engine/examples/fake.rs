@@ -57,6 +57,12 @@ fn info(text: &str) {
     say("INFO", text);
 }
 
+/// What an order answers. Since 26.3 Minecraft puts who is talking in front; Forge is here an older
+/// one, so both ways are tried.
+fn answer(text: &str) {
+    info(&if *FORGE { text.to_string() } else { format!("System chat: {text}") });
+}
+
 /// If it is opened like a launcher, it leaves written next to it what it was asked.
 fn launched() -> bool {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -327,7 +333,7 @@ fn obey(line: &str) {
     let words: Vec<&str> = line.split(' ').collect();
     match words[..] {
         ["stop"] => {
-            info("Stopping the server");
+            answer("Stopping the server");
             if Path::new("hangs-on-exit.txt").exists() {
                 info("Stopping server");
                 DOOR.notify_one();
@@ -344,48 +350,48 @@ fn obey(line: &str) {
             breaks("java.lang.IllegalStateException: broken without saying so on exit");
             exit(0);
         }
-        ["save-off"] => info("Automatic saving is now disabled"),
-        ["save-on"] => info("Automatic saving is now enabled"),
+        ["save-off"] => answer("Automatic saving is now disabled"),
+        ["save-on"] => answer("Automatic saving is now enabled"),
         ["save-all", "flush"] => {
-            info("Saving the game (this may take a moment!)");
-            info("Saved the game");
+            answer("Saving the game (this may take a moment!)");
+            answer("Saved the game");
         }
-        ["gamerule", rule, value] => info(&format!("Gamerule {rule} is now set to: {value}")),
+        ["gamerule", rule, value] => answer(&format!("Gamerule {rule} is now set to: {value}")),
         ["op", player] => {
             enlist(OPERATORS, player, true);
-            info(&format!("Made {player} a server operator"));
+            answer(&format!("Made {player} a server operator"));
         }
         ["deop", player] => {
             enlist(OPERATORS, player, false);
-            info(&format!("Made {player} no longer a server operator"));
+            answer(&format!("Made {player} no longer a server operator"));
         }
         // Any old line, like the ones a player manages to make appear.
         ["write", level, ..] => say(level, &line["write ".len() + level.len() + 1..]),
-        ["whitelist", "add", "Nobody"] => info("That player does not exist"),
+        ["whitelist", "add", "Nobody"] => answer("That player does not exist"),
         ["whitelist", "add", player] => {
             enlist(ALLOWED, player, true);
-            info(&format!("Added {player} to the whitelist"));
+            answer(&format!("Added {player} to the whitelist"));
         }
         ["whitelist", "remove", player] => {
             enlist(ALLOWED, player, false);
-            info(&format!("Removed {player} from the whitelist"));
+            answer(&format!("Removed {player} from the whitelist"));
         }
         ["kick", player, ..] => {
-            info(&format!("Kicked {player}: {}", words[2..].join(" ")));
+            answer(&format!("Kicked {player}: {}", words[2..].join(" ")));
             kick(player);
         }
         ["ban", player, ..] => {
             enlist(BANNED, player, true);
-            info(&format!("Banned {player}: Banned by an operator."));
+            answer(&format!("Banned {player}: Banned by an operator."));
             kick(player);
         }
         ["pardon", player] => {
             enlist(BANNED, player, false);
-            info(&format!("Unbanned {player}"));
+            answer(&format!("Unbanned {player}"));
         }
-        ["difficulty", level] => info(&format!("The difficulty has been set to {level}")),
+        ["difficulty", level] => answer(&format!("The difficulty has been set to {level}")),
         ["say", ..] => info(&format!("[Not Secure] [Server] {}", &line[4..])),
-        _ => info("Unknown or incomplete command, see below for error"),
+        _ => answer("Unknown or incomplete command, see below for error"),
     }
 }
 

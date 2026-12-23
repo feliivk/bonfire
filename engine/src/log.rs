@@ -141,6 +141,25 @@ mod tests {
     }
 
     #[test]
+    fn understands_what_an_order_answers() {
+        let game = builtin().unwrap().remove(0);
+        let (saved, unknown) = (&game.backup.saved, &game.allowlist.as_ref().unwrap().unknown);
+        let says = |rule: &Pattern, raw: &str| {
+            let heard = parse(&game.log.line, raw);
+            heard.told() && rule.0.is_match(&heard.text)
+        };
+        // As it was up to 26.2, and as it is since 26.3.
+        for who in ["", "System chat: "] {
+            assert!(says(saved, &format!("[21:46:05] [Server thread/INFO]: {who}Saved the game")), "{who}");
+            assert!(says(unknown, &format!("[21:46:05 INFO]: {who}That player does not exist")), "{who}");
+        }
+        for chat in ["<Ana> ", "<Ana> System chat: ", "[Not Secure] <Ana> ", "* Ana ", "System chat: [Ana] ", "System chat: Ana "]
+        {
+            assert!(!says(saved, &format!("[21:46:05 INFO]: {chat}Saved the game")), "{chat}");
+        }
+    }
+
+    #[test]
     fn knows_whom_the_allowlist_leaves_out() {
         let game = builtin().unwrap().remove(0);
         let rules = game.allowlist.as_ref().unwrap();

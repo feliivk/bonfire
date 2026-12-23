@@ -52,6 +52,17 @@ jobs:
           # The release keeps them; here they would only use up a private repository's space.
           retention-days: 1
 
+  # The Windows program was tried on the PC it comes from. This is another PC, with nothing of its
+  # owner's, and what only fails here also stops the version.
+  windows-tests:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked --workspace
+
   linux:
     # The oldest one there is: what is built here also opens in newer systems.
     runs-on: ubuntu-22.04
@@ -86,7 +97,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [windows, linux]
+    needs: [windows, windows-tests, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

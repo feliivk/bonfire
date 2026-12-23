@@ -11,13 +11,15 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Dónde se anuncian por internet: la última que se publicó en GitHub. Mientras el
-/// repositorio sea privado no hay nada ahí, y las que estén junto al programa se
-/// encuentran igual.
+/// Dónde se anuncian por internet: la última que se publicó en GitHub. Las que estén
+/// junto al programa se encuentran igual, también sin conexión.
 pub const NEWS: &str = "https://github.com/feliivk/bonfire/releases/latest/download/novedades.json";
 
 /// Dónde se descarga a mano.
 pub const PAGE: &str = "https://github.com/feliivk/bonfire/releases/latest";
+
+/// Dónde está el código. La licencia pide decírselo a quien usa el programa.
+pub const CODE: &str = "https://github.com/feliivk/bonfire";
 
 /// Con qué claves se firma una versión. La otra mitad de cada una está en el PC de
 /// quien publica y no pasa por GitHub: quien entrara en esa cuenta podría cambiar los

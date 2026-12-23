@@ -551,6 +551,7 @@ summary::marker { color: var(--color-muted); }
   cursor: pointer;
 }
 button.link { padding: 0; border: 0; background: transparent; }
+.link-whole { white-space: nowrap; }
 
 /* Tres píxeles que se encienden por turnos. */
 .wait { display: inline-flex; gap: var(--space-2xs); }

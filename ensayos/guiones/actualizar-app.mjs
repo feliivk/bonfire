@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { out, program, run, target } from '../mando.mjs';
-import { crear, encender, state } from '../pasos.mjs';
+import { crear, encender, navegador, state } from '../pasos.mjs';
 import { seal } from '../../herramientas/firma.mjs';
 
 // 32 veces el 7. Solo la acepta el ensayo.
@@ -32,6 +32,8 @@ try {
     await p.text('No hay una versión más nueva');
     await p.wait(350);
     await p.shot('140-al-dia');
+    await p.click('Ver el código');
+    ok(navegador(p) === 'https://github.com/feliivk/bonfire', 'lleva al código: ' + navegador(p));
     ok(await p.js(`!document.querySelector('.dialog pre')`), 'las licencias no se cargan hasta pedirlas');
     const clock = Date.now();
     await p.click('Licencias de letras, iconos y librerías');

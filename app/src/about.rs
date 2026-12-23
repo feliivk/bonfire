@@ -6,7 +6,7 @@ use crate::ui::{Dialog, Icon, Link, Wait, attempt, icon, reveal};
 use crate::{engine, program, window};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use motor::update::{self, Fresh, VERSION};
+use engine::update::{self, Fresh, VERSION};
 use std::time::Duration;
 use tokio::time::sleep;
 
@@ -25,8 +25,7 @@ static OPEN: GlobalSignal<bool> = Signal::global(|| false);
 
 const EVERY: Duration = Duration::from_secs(60 * 60);
 
-const LICENCES: &str =
-    concat!(include_str!("../assets/licencias.txt"), "\n\n\n", include_str!("../assets/licencias-librerias.txt"));
+const LICENCES: &str = concat!(include_str!("../assets/licenses.txt"), "\n\n\n", include_str!("../assets/library-licenses.txt"));
 
 async fn look() {
     if *LOOK.peek() == Look::Installing {
@@ -37,7 +36,7 @@ async fn look() {
         Ok(None) => Look::Current,
         // Sin internet, la novedad que ya se conocía sigue valiendo.
         Err(_) if matches!(*LOOK.peek(), Look::Fresh(_)) => return,
-        Err(e) => Look::Failed(motor::explain(&e)),
+        Err(e) => Look::Failed(engine::explain(&e)),
     };
     if *LOOK.peek() != Look::Installing {
         *LOOK.write() = found;

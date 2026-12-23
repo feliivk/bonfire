@@ -9,10 +9,10 @@ use crate::shop::{About, Answer, Hits, Picked, SearchField, Sites, SortBy, use_f
 use crate::ui::{Dialog, Icon, Notice, Pic, Retry, Segments, Wait, again, attempt, browse, check, go, icon, say, turn};
 use crate::{engine, pick, pics, words};
 use dioxus::prelude::*;
-use motor::addons::Addon;
-use motor::profile::Addons as Rules;
-use motor::providers::{Project, Provider, Query, Sort, Upload, best};
-use motor::{Arrival, Arrived, Phase, Results, ServerView, Whose};
+use engine::addons::Addon;
+use engine::profile::Addons as Rules;
+use engine::providers::{Project, Provider, Query, Sort, Upload, best};
+use engine::{Arrival, Arrived, Phase, Results, ServerView, Whose};
 use std::cmp::Reverse;
 use std::path::PathBuf;
 use tokio::time::sleep;
@@ -581,7 +581,7 @@ fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
                 match engine().search_addons(&id(), &sites, Query { text: &text, sort, page }).await {
                     Ok(results) => results,
                     Err(e) => Results {
-                        failed: vec![(sites.first().copied().unwrap_or_default(), motor::explain(&e))],
+                        failed: vec![(sites.first().copied().unwrap_or_default(), engine::explain(&e))],
                         ..Results::default()
                     },
                 }

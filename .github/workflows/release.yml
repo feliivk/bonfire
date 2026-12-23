@@ -2,7 +2,7 @@
 # creates the release with its list of changes.
 #
 # The Windows program is not built here. It arrives already built and signed from the
-# owner's PC, in the branch `entrega-X.Y.Z` (herramientas/entregar.mjs). The signing key
+# owner's PC, in the branch `entrega-X.Y.Z` (tools/deliver.mjs). The signing key
 # never leaves that PC, so whoever got into this account still could not make an update
 # that bonfire accepts.
 name: release
@@ -34,16 +34,16 @@ jobs:
           git fetch --depth 1 origin "entrega-$version"
           mkdir out
           for file in novedades.json "bonfire-$version.exe"; do git show "FETCH_HEAD:$file" > "out/$file"; done
-          node herramientas/firma.mjs comprobar out
+          node tools/sign.mjs comprobar out
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Make the installer
         shell: bash
         run: |
           dotnet tool install --tool-path wix wix --version 5.0.2
-          ./wix/wix build instalador/bonfire.wxs -arch x64 -d "Version=$VERSION" -d "Program=out/bonfire-$VERSION.exe" -pdbtype none -o "out/bonfire-$VERSION.msi"
+          ./wix/wix build installer/bonfire.wxs -arch x64 -d "Version=$VERSION" -d "Program=out/bonfire-$VERSION.exe" -pdbtype none -o "out/bonfire-$VERSION.msi"
       - name: Try the installer
         shell: pwsh
-        run: instalador/prueba.ps1 "out/bonfire-$env:VERSION.msi" "out/bonfire-$env:VERSION.exe"
+        run: installer/test.ps1 "out/bonfire-$env:VERSION.msi" "out/bonfire-$env:VERSION.exe"
       - id: files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -67,7 +67,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev xvfb xdotool imagemagick
-      - run: cargo test --locked -p tunel -p motor -p bonfire
+      - run: cargo test --locked -p tunnel -p engine -p bonfire
       - run: cargo build --release --locked -p bonfire
         env:
           # Its number changes from one distribution to another, so it travels inside.
@@ -75,9 +75,9 @@ jobs:
           OPENSSL_LIB_DIR: /usr/lib/x86_64-linux-gnu
           OPENSSL_INCLUDE_DIR: /usr/include
       - name: Make the packages
-        run: instalador/linux.sh target/release/bonfire "${GITHUB_REF_NAME#v}" out
+        run: installer/linux.sh target/release/bonfire "${GITHUB_REF_NAME#v}" out
       - name: Try the package
-        run: instalador/prueba.sh out
+        run: installer/test.sh out
       - id: files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -111,8 +111,8 @@ jobs:
       - name: Gather the files and write the notes
         run: |
           version="${GITHUB_REF_NAME#v}"
-          node herramientas/firma.mjs comprobar windows
-          node herramientas/notas.mjs "$version" > notes.md
+          node tools/sign.mjs comprobar windows
+          node tools/notes.mjs "$version" > notes.md
           mkdir out
           cp windows/novedades.json "windows/bonfire-$version.exe" "windows/bonfire-$version.msi" \
             "linux/bonfire_${version}_amd64.deb" "linux/bonfire-$version-linux-x64.tar.gz" out

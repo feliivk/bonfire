@@ -1,8 +1,8 @@
 //! Cómo se cuenta cada cosa: estados, fechas, tamaños y listas de nombres.
 
 use chrono::{Datelike, NaiveDateTime};
-use motor::worlds::World;
-use motor::{GuestPhase, GuestView, HostState, Phase, Player, Record, ServerView, Things, Trouble, What, Who, Why};
+use engine::worlds::World;
+use engine::{GuestPhase, GuestView, HostState, Phase, Player, Record, ServerView, Things, Trouble, What, Who, Why};
 use std::path::Path;
 use std::time::Duration;
 
@@ -381,7 +381,7 @@ pub fn downloads(n: u64) -> String {
 }
 
 /// «35 ms, directo».
-pub fn link(link: &motor::Link) -> String {
+pub fn link(link: &engine::Link) -> String {
     let way = if link.direct { "directo" } else { "con intermediario" };
     format!("{} ms, {way}", link.rtt.as_millis())
 }
@@ -390,7 +390,7 @@ pub fn link(link: &motor::Link) -> String {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
-    use motor::Fix;
+    use engine::Fix;
 
     fn at(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(hour, minute, 0).unwrap()

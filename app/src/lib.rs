@@ -35,8 +35,8 @@ mod window;
 mod words;
 mod world;
 
-use motor::shortcut::{HIDDEN, Order};
-use motor::{AlreadyOpen, Config, Engine, files, update};
+use engine::shortcut::{HIDDEN, Order};
+use engine::{AlreadyOpen, Config, Engine, files, update};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -67,7 +67,7 @@ pub fn usual() -> Config {
         network: Default::default(),
         helper: program().into(),
         system_java: true,
-        places: motor::Places::usual(),
+        places: engine::Places::usual(),
     }
 }
 
@@ -161,7 +161,7 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
             } else {
                 String::new()
             };
-            window::complain(&format!("No se pudo abrir bonfire.\n\n{}{back}", motor::explain(&e)));
+            window::complain(&format!("No se pudo abrir bonfire.\n\n{}{back}", engine::explain(&e)));
             exit(1);
         }
     }

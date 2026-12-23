@@ -1,14 +1,14 @@
-//! Los dibujos de `motor::art`, listos para la ventana.
+//! Los dibujos de `engine::art`, listos para la ventana.
 
 use crate::engine;
 use anyhow::{Context, Result};
 use data_encoding::{BASE64, BASE64URL_NOPAD};
 use dioxus::desktop::use_asset_handler;
 use dioxus::desktop::wry::http::Response;
+use engine::art::{self, FLAME, Flame, Icon, SPARK};
+use engine::land::{self, Land};
+use engine::providers::{PICTURES, is_picture};
 use image::RgbaImage;
-use motor::art::{self, FLAME, Flame, Icon, SPARK};
-use motor::land::{self, Land};
-use motor::providers::{PICTURES, is_picture};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -97,7 +97,7 @@ fn serve(name: &'static str, draw: fn(&[&str]) -> Result<Vec<u8>>) {
 }
 
 /// El icono de un servidor. La dirección cambia cuando cambia el dibujo.
-pub fn server_icon(id: &str, record: &motor::Record) -> String {
+pub fn server_icon(id: &str, record: &engine::Record) -> String {
     let look = match &record.icon {
         Icon::Drawing(drawing) if record.icon.exists() => drawing.clone(),
         Icon::Fire | Icon::Drawing(_) => "fuego".into(),
@@ -146,8 +146,8 @@ fn unfold(file: &str) -> Result<String> {
 pub fn css() -> String {
     let mut css = String::new();
     let fonts: [(&str, &str, &[u8]); 2] = [
-        ("Departure Mono", "400", include_bytes!("../assets/fuentes/departure-mono-latin-400-normal.woff2")),
-        ("Instrument Sans", "400 700", include_bytes!("../assets/fuentes/instrument-sans-latin-wght-normal.woff2")),
+        ("Departure Mono", "400", include_bytes!("../assets/fonts/departure-mono-latin-400-normal.woff2")),
+        ("Instrument Sans", "400 700", include_bytes!("../assets/fonts/instrument-sans-latin-wght-normal.woff2")),
     ];
     for (family, weight, bytes) in fonts {
         let src = link("font/woff2", bytes);
@@ -157,7 +157,7 @@ pub fn css() -> String {
         );
     }
     // Como imagen no hereda el color del texto: hay que decírselo.
-    let chevron = include_str!("../assets/iconos/chevron-down.svg").replace("currentColor", "#bccdc3");
+    let chevron = include_str!("../assets/icons/chevron-down.svg").replace("currentColor", "#bccdc3");
     let _ = write!(css, ":root{{--pic-chevron:url({})}}", link("image/svg+xml", chevron.as_bytes()));
     for flame in Flame::ALL {
         let _ = write!(
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn un_dibujo_que_no_existe_se_ve_como_el_fuego() {
-        let mut record: motor::Record = serde_json::from_value(serde_json::json!({
+        let mut record: engine::Record = serde_json::from_value(serde_json::json!({
             "name": "De otro", "flame": "brasa", "game": "minecraft", "kind": "paper", "version": "26.3", "build": null,
             "port": 25565, "memory": 4096, "backups": { "hours": null, "keep": 5 }, "created": "2026-12-22T10:00:00",
         }))

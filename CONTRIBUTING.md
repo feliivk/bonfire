@@ -37,12 +37,12 @@ Then `cargo run -p bonfire` opens it. The first build takes a few minutes.
 
 | Folder | What it is |
 |---|---|
-| `tunel/` | The connection between two PCs: invite codes and shared ports. It knows nothing about games. |
-| `motor/` | The engine: servers, mods, backups and friends. It knows nothing about windows. |
-| `motor/perfiles/` | One file per game, with what is specific to it. |
+| `tunnel/` | The connection between two PCs: invite codes and shared ports. It knows nothing about games. |
+| `engine/` | The engine: servers, mods, backups and friends. It knows nothing about windows. |
+| `engine/profiles/` | One file per game, with what is specific to it. |
 | `app/` | The window. It asks the engine and draws. |
-| `ensayos/` | Rehearsals: scripts that drive the real window as a person would. |
-| `instalador/`, `herramientas/` | Installers and release tools. |
+| `rehearsals/` | Rehearsals: scripts that drive the real window as a person would. |
+| `installer/`, `tools/` | Installers and release tools. |
 
 The first line of each module says what it is for.
 
@@ -65,7 +65,7 @@ The first line of each module says what it is for.
 cargo fmt --all
 cargo clippy --workspace --all-targets
 cargo test --workspace
-node ensayos/corre.mjs      # Windows only: drives the real window, off screen
+node rehearsals/run.mjs      # Windows only: drives the real window, off screen
 ```
 
 - One thing per pull request. If it changes the window, add a screenshot.

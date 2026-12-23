@@ -6,9 +6,9 @@ use crate::ui::{Retry, Wait, again, attempt, tell};
 use crate::world::{Origin, use_start};
 use crate::{engine, words};
 use dioxus::prelude::*;
-use motor::NewWay;
-use motor::profile::Value;
-use motor::sources::Release;
+use engine::NewWay;
+use engine::profile::Value;
+use engine::sources::Release;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

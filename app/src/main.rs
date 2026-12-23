@@ -3,7 +3,7 @@
 
 fn main() {
     bonfire::trust_only_windows();
-    if motor::interrupt_if_asked() {
+    if engine::interrupt_if_asked() {
         return;
     }
     bonfire::run(bonfire::usual(), None)

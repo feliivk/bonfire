@@ -6,10 +6,10 @@ use crate::import::EVERY;
 use crate::ui::{Icon, Switch, Wait, browse, go, icon};
 use crate::{engine, pick, words};
 use dioxus::prelude::*;
-use motor::providers::curseforge_maps;
-use motor::sources::Release;
-use motor::worlds::World;
-use motor::{Arrivals, Arrived};
+use engine::providers::curseforge_maps;
+use engine::sources::Release;
+use engine::worlds::World;
+use engine::{Arrivals, Arrived};
 use std::path::PathBuf;
 use tokio::time::sleep;
 

@@ -1,4 +1,4 @@
-//! Le pone el icono al programa, que se dibuja con `cargo run -p motor --example
+//! Le pone el icono al programa, que se dibuja con `cargo run -p engine --example
 //! arte`, y no le deja cargar bibliotecas de su propia carpeta.
 
 /// Sin uno propio, Windows leería el que hubiera junto al programa, y ahí se le puede

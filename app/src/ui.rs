@@ -3,8 +3,8 @@
 use crate::camp::Spark;
 use crate::pics;
 use dioxus::prelude::*;
-use motor::art::Flame;
-use motor::land::Land;
+use engine::art::Flame;
+use engine::land::Land;
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -109,7 +109,7 @@ fn Told(toast: Toast) -> Element {
 
 /// Hace algo hasta el final aunque se cambie de página. Si falla, lo cuenta.
 pub async fn attempt<T: Send + 'static>(work: impl Future<Output = anyhow::Result<T>> + Send + 'static) -> Option<T> {
-    let task = tokio::spawn(async move { work.await.map_err(|e| tell(motor::explain(&e))).ok() });
+    let task = tokio::spawn(async move { work.await.map_err(|e| tell(engine::explain(&e))).ok() });
     task.await.ok().flatten()
 }
 
@@ -140,7 +140,7 @@ pub fn again<T: 'static>(mut asked: Resource<T>) {
 
 /// Para lo que se resuelve en el acto.
 pub fn check<T>(result: anyhow::Result<T>) -> Option<T> {
-    result.map_err(|e| tell(motor::explain(&e))).ok()
+    result.map_err(|e| tell(engine::explain(&e))).ok()
 }
 
 pub fn js(script: &str) {
@@ -161,7 +161,7 @@ pub fn reveal(path: &std::path::Path) {
         return told(&path.display().to_string());
     }
     let mut command = if cfg!(windows) {
-        let mut c = std::process::Command::new(motor::programs::explorer());
+        let mut c = std::process::Command::new(engine::programs::explorer());
         if path.is_file() {
             c.arg("/select,");
         }
@@ -263,7 +263,7 @@ pub fn paste() -> Option<String> {
 pub mod icon {
     macro_rules! icons {
         ($($name:ident = $file:literal),* $(,)?) => {
-            $(pub const $name: &str = include_str!(concat!("../assets/iconos/", $file, ".svg"));)*
+            $(pub const $name: &str = include_str!(concat!("../assets/icons/", $file, ".svg"));)*
         };
     }
     icons! {
@@ -760,7 +760,7 @@ pub fn Retry(text: String, onretry: EventHandler<()>) -> Element {
 
 /// Lo que tarda: qué hace y cuánto lleva.
 #[component]
-pub fn Progress(job: motor::Job) -> Element {
+pub fn Progress(job: engine::Job) -> Element {
     let amount = job.total.map(|total| {
         let done = job.done.min(total);
         (done as f64 / total.max(1) as f64, format!("{} de {}", crate::words::size(done), crate::words::size(total)))

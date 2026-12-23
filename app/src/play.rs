@@ -5,7 +5,7 @@ use crate::instance::{Ask, ask};
 use crate::ui::{Dialog, Icon, Pic, Wait, attempt, go, icon, say};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
-use motor::{HostState, Phase, Snapshot, Way, Whose};
+use engine::{HostState, Phase, Snapshot, Way, Whose};
 use std::time::{Duration, Instant};
 use tokio::time::sleep_until;
 

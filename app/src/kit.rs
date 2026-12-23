@@ -3,7 +3,7 @@
 use crate::ui::{Dialog, Icon, Wait, go, icon, reveal};
 use crate::{engine, words};
 use dioxus::prelude::*;
-use motor::{KitFile, Whose};
+use engine::{KitFile, Whose};
 
 #[component]
 pub fn KitButton(whose: Whose) -> Element {

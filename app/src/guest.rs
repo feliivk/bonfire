@@ -9,8 +9,8 @@ use crate::play::PlayButton;
 use crate::ui::{CopyButton, Icon, Link, Notice, Wait, check, go, icon, paste};
 use crate::{engine, words};
 use dioxus::prelude::*;
-use motor::art::Flame;
-use motor::{GuestPhase, HostState, Whose};
+use engine::art::Flame;
+use engine::{GuestPhase, HostState, Whose};
 
 /// El servidor en el que se acaba de entrar por primera vez.
 static NEW: GlobalSignal<Option<u64>> = Signal::global(|| None);
@@ -35,7 +35,7 @@ pub fn Join() -> Element {
                 *NEW.write() = Some(id);
                 open(Page::Guest(id));
             }
-            Err(e) => error.set(Some(motor::explain(&e))),
+            Err(e) => error.set(Some(engine::explain(&e))),
         }
     };
     let mut write = move |text: String| {

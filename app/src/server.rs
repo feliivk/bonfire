@@ -16,8 +16,8 @@ use crate::settings::Settings;
 use crate::ui::{Confirm, Ebb, Icon, Notice, Progress, Wait, go, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
-use motor::art::Icon as Look;
-use motor::{Phase, ServerView, Trouble, Who, Whose, Why};
+use engine::art::Icon as Look;
+use engine::{Phase, ServerView, Trouble, Who, Whose, Why};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {

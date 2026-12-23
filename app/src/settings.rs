@@ -11,10 +11,10 @@ use crate::ui::{
 use crate::{engine, words};
 use chrono::{Local, Timelike};
 use dioxus::prelude::*;
-use motor::profile::{Input, Setting as Rule, Value};
-use motor::schedule::Schedule;
-use motor::version::Version;
-use motor::{PackInfo, Phase, ServerView};
+use engine::profile::{Input, Setting as Rule, Value};
+use engine::schedule::Schedule;
+use engine::version::Version;
+use engine::{PackInfo, Phase, ServerView};
 use std::net::UdpSocket;
 
 const GENERAL: &str = "general";
@@ -203,7 +203,7 @@ fn home_address(port: u16) -> Option<String> {
 #[component]
 fn General(view: ServerView) -> Element {
     let id = use_hook(|| view.id.clone());
-    let total = use_hook(motor::total_memory);
+    let total = use_hook(engine::total_memory);
     let record = &view.record;
     // Solo algunos juegos enseñan una imagen junto al servidor.
     let shown = engine().game(&record.game).ok().filter(|g| g.icon.is_some());

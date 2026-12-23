@@ -11,10 +11,10 @@ use crate::ui::{
 };
 use crate::{engine, pick, pics, program, words};
 use dioxus::prelude::*;
-use motor::art::{self, Icon as Look};
-use motor::drawings::DRAWINGS;
-use motor::shortcut::file_name;
-use motor::{GuestPhase, Phase, ServerView, Whose};
+use engine::art::{self, Icon as Look};
+use engine::drawings::DRAWINGS;
+use engine::shortcut::file_name;
+use engine::{GuestPhase, Phase, ServerView, Whose};
 use std::path::PathBuf;
 
 #[derive(Clone, PartialEq)]
@@ -348,7 +348,7 @@ fn Style(view: ServerView) -> Element {
         };
         match work() {
             Ok(()) => close(()),
-            Err(e) => error.set(Some(motor::explain(&e))),
+            Err(e) => error.set(Some(engine::explain(&e))),
         }
     };
     rsx! {

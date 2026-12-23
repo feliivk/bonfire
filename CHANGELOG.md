@@ -1,7 +1,7 @@
 # Changelog
 
 What changed in each version, newest first. The window shows the same list in Spanish,
-from [docs/novedades.md](docs/novedades.md).
+from [docs/changelog.es.md](docs/changelog.es.md).
 
 ## 0.3.8 · 2026-12-22
 

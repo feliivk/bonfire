@@ -5,7 +5,7 @@ use crate::ui::{Confirm, CopyButton, Icon, Link, Notice, Person, Retry, Switch, 
 use crate::{engine, pics, words};
 use chrono::Local;
 use dioxus::prelude::*;
-use motor::{Access, FriendView, Phase, Record, ServerView, SideView};
+use engine::{Access, FriendView, Phase, Record, ServerView, SideView};
 
 const EVENTS: usize = 6;
 

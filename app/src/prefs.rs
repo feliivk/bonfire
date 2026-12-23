@@ -7,8 +7,8 @@ use crate::home::Scene;
 use crate::ui::{Icon, Segments, Setting, Switch, Wait, check, icon, reveal};
 use crate::{engine, program, tray, window, words};
 use dioxus::prelude::*;
-use motor::prefs::{OnClose, Prefs as Values};
-use motor::update::VERSION;
+use engine::prefs::{OnClose, Prefs as Values};
+use engine::update::VERSION;
 
 pub static PREFS: GlobalSignal<Values> = Signal::global(|| engine().prefs());
 

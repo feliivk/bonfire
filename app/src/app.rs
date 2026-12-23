@@ -12,10 +12,10 @@ use crate::server::ServerPage;
 use crate::ui::{Dialog, Icon, Notice, Toasts, Wait, check, icon, tell};
 use crate::{engine, pics, tray, window, words};
 use dioxus::prelude::*;
-use motor::art::{Flame, Icon as Look};
-use motor::prefs::OnClose;
-use motor::shortcut::Order;
-use motor::{GuestPhase, HostState, Phase, Snapshot};
+use engine::art::{Flame, Icon as Look};
+use engine::prefs::OnClose;
+use engine::shortcut::Order;
+use engine::{GuestPhase, HostState, Phase, Snapshot};
 use std::time::Duration;
 use tokio::time::sleep;
 

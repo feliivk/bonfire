@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["tunel", "motor", "app", "app/xdo"]
+members = ["tunnel", "engine", "app", "app/xdo"]
 
 # La ventana la pide en Linux, y ahí no abría en todas partes: lo cuenta `app/xdo/src/lib.rs`.
 [patch.crates-io]

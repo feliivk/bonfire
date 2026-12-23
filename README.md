@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/capturas/logo.png" width="128" alt="">
+<img src="docs/screenshots/logo.png" width="128" alt="">
 
 # bonfire
 
@@ -19,7 +19,7 @@ Set up a server, turn it on and send each friend a code. They paste it into thei
 bonfire and join. Nobody touches the router, creates an account or needs to know about
 networks. It runs Minecraft Java for now, with more games to come.
 
-![The home page, with each server as a camp](docs/capturas/portada.png)
+![The home page, with each server as a camp](docs/screenshots/home.png)
 
 | | |
 |---|---|
@@ -27,7 +27,7 @@ networks. It runs Minecraft Java for now, with more games to come.
 | **Play** | One button opens Minecraft. With Prism Launcher it joins by itself; with any other, the server shows up in Multiplayer. Voice chat and the live map come through the same connection. |
 | **Look after it** | Automatic backups, schedules, restarts after a crash, and a hint about which mod is stopping the server from starting. |
 
-![A server that is on, with friends around the fire](docs/capturas/servidor.png)
+![A server that is on, with friends around the fire](docs/screenshots/server.png)
 
 - **Servers are instances.** Rename them, give them an icon, group, copy or export them,
   and create shortcuts that start them. Each one camps in its own landscape.
@@ -42,7 +42,7 @@ networks. It runs Minecraft Java for now, with more games to come.
 - **Settings in plain words**, plus an advanced page with the start command and
   `server.properties` as switches.
 
-![The list of mods, with icon, version and where each one came from](docs/capturas/mods.png)
+![The list of mods, with icon, version and where each one came from](docs/screenshots/mods.png)
 
 <sub>The servers, players and mods in the screenshots are made up.</sub>
 
@@ -105,8 +105,8 @@ can use, study, share and change it. If you share a changed version, or let othe
 over a network, its code has to be available under the same license.
 
 The fonts, icons and libraries belong to their authors. Their licenses are in
-[licencias.txt](app/assets/licencias.txt) and
-[licencias-librerias.txt](app/assets/licencias-librerias.txt), and in the window when you
+[licenses.txt](app/assets/licenses.txt) and
+[library-licenses.txt](app/assets/library-licenses.txt), and in the window when you
 click on the name. This project has no relation to Mojang, Microsoft, CurseForge or
 Modrinth.
 

@@ -364,15 +364,15 @@ dependencies = [
  "data-encoding",
  "dioxus",
  "ed25519-dalek",
+ "engine",
  "flate2",
  "image",
- "motor",
  "rfd",
  "serde_json",
  "sha1",
  "sha2 0.10.9",
  "tokio",
- "tunel",
+ "tunnel",
  "webbrowser",
  "webview2-com",
  "windows-core 0.61.2",
@@ -1574,6 +1574,34 @@ name = "embedded-io"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
+
+[[package]]
+name = "engine"
+version = "0.3.8"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "ed25519-dalek",
+ "flate2",
+ "image",
+ "regex-lite",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "socket2",
+ "sysinfo",
+ "tar",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "trash",
+ "tunnel",
+ "windows 0.61.3",
+ "windows-sys 0.61.2",
+ "zip",
+]
 
 [[package]]
 name = "enum-assoc"
@@ -3495,34 +3523,6 @@ dependencies = [
  "hybrid-array",
  "num-traits",
  "zeroize",
-]
-
-[[package]]
-name = "motor"
-version = "0.3.8"
-dependencies = [
- "anyhow",
- "chrono",
- "ed25519-dalek",
- "flate2",
- "image",
- "regex-lite",
- "reqwest",
- "rustls",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "socket2",
- "sysinfo",
- "tar",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
- "trash",
- "tunel",
- "windows 0.61.3",
- "windows-sys 0.61.2",
- "zip",
 ]
 
 [[package]]
@@ -6494,21 +6494,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
-name = "tunel"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bytes",
- "data-encoding",
- "getrandom 0.3.4",
- "iroh",
- "serde",
- "serde_json",
- "tokio",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "tungstenite"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6525,6 +6510,21 @@ dependencies = [
  "sha1",
  "thiserror 2.0.21",
  "utf-8",
+]
+
+[[package]]
+name = "tunnel"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "data-encoding",
+ "getrandom 0.3.4",
+ "iroh",
+ "serde",
+ "serde_json",
+ "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

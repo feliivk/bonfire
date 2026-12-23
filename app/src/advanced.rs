@@ -6,8 +6,8 @@ use crate::shop::SearchField;
 use crate::ui::{CopyButton, Icon, Setting, check, icon};
 use crate::{engine, pick};
 use dioxus::prelude::*;
-use motor::profile::Input;
-use motor::{ServerView, Startup};
+use engine::profile::Input;
+use engine::{ServerView, Startup};
 
 /// Un cambio en el arranque: `None` si no se aceptó.
 type Save = Callback<Startup, bool>;

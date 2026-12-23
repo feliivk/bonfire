@@ -40,7 +40,7 @@ next to the file would prove little: whoever got into the GitHub account could c
 So the notice of each version (`novedades.json`) carries an Ed25519 signature over its
 number, file, size, SHA-256 and list of changes.
 
-- The public key is inside the program (`KEYS`, in `motor/src/update.rs`).
+- The public key is inside the program (`KEYS`, in `engine/src/update.rs`).
 - The private key only exists on the maintainer's PC and its backup, behind a passphrase that
   is asked for once the program is built. It has never been in this repository or in GitHub's
   secrets.
@@ -66,7 +66,7 @@ Every release has a `SHA256SUMS` file. To check the signature as well, put
 `novedades.json` and the `.exe` in a folder and, from a copy of this repository, run:
 
 ```bash
-node herramientas/firma.mjs comprobar path/to/folder
+node tools/sign.mjs comprobar path/to/folder
 ```
 
 It compares with the key in that copy. Use one you already had, not one downloaded together

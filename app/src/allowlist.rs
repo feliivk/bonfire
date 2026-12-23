@@ -3,7 +3,7 @@
 use crate::engine;
 use crate::ui::{Icon, Notice, Setting, Wait, check, go, icon};
 use dioxus::prelude::*;
-use motor::{Player, Who};
+use engine::{Player, Who};
 use std::time::Duration;
 use tokio::time::sleep;
 

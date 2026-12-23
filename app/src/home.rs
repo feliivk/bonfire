@@ -8,9 +8,9 @@ use crate::prefs::Gear;
 use crate::ui::{Dialog, Ebb, Icon, Wait, check, icon};
 use crate::{engine, pics, words};
 use dioxus::prelude::*;
-use motor::art::{Flame, Icon as Look};
-use motor::land::Land;
-use motor::{GuestPhase, GuestView, HostState, Phase, ServerView, Snapshot};
+use engine::art::{Flame, Icon as Look};
+use engine::land::Land;
+use engine::{GuestPhase, GuestView, HostState, Phase, ServerView, Snapshot};
 use std::collections::BTreeMap;
 
 /// Los servidores por grupos, en orden alfabético. Los sueltos van al final.

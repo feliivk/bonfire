@@ -3,7 +3,7 @@
 use crate::engine;
 use crate::ui::{CopyButton, Segments, check};
 use dioxus::prelude::*;
-use motor::log::{Level, Line};
+use engine::log::{Level, Line};
 use std::time::Duration;
 use tokio::time::sleep;
 

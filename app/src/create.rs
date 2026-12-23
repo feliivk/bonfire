@@ -10,10 +10,10 @@ use crate::scratch::Scratch;
 use crate::ui::{Flames, Icon, Lands, Link, Memory, Segments, check, icon, js};
 use crate::{engine, words};
 use dioxus::prelude::*;
-use motor::art::Flame;
-use motor::land::Land;
-use motor::profile::Profile;
-use motor::{Found, NewServer, NewWay, Record};
+use engine::art::Flame;
+use engine::land::Land;
+use engine::profile::Profile;
+use engine::{Found, NewServer, NewWay, Record};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
@@ -89,7 +89,7 @@ impl Draft {
     }
 
     pub fn memory(self, heavy: bool) -> u32 {
-        (self.memory)().unwrap_or_else(|| motor::suggested_memory(motor::total_memory(), heavy))
+        (self.memory)().unwrap_or_else(|| engine::suggested_memory(engine::total_memory(), heavy))
     }
 
     /// Lo manda crear si no falta nada; si falta, lleva a lo primero. `rest` es
@@ -242,7 +242,7 @@ pub fn Extras(draft: Draft, heavy: bool) -> Element {
                 GroupField { value: draft.group }
                 div { class: "field",
                     span { class: "label", "Memoria" }
-                    Memory { value: draft.memory(heavy), total: motor::total_memory(), onchange: move |mb| memory.set(Some(mb)) }
+                    Memory { value: draft.memory(heavy), total: engine::total_memory(), onchange: move |mb| memory.set(Some(mb)) }
                     p { class: "help", "Lo que puede gastar como máximo. Deja sitio para tu propio juego." }
                 }
             }

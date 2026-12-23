@@ -6,7 +6,7 @@ use crate::{engine, words};
 use anyhow::Result;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use motor::Phase;
+use engine::Phase;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -27,7 +27,7 @@ static ASKING: GlobalSignal<Option<(Do, String)>> = Signal::global(|| None);
 /// Lo enciende. Si falla al arrancar, ya lo cuenta su página.
 async fn start(id: &str, unsaved: bool) -> Result<()> {
     let result = if unsaved { engine().start_unsaved(id).await } else { engine().start(id).await };
-    let told = |s: &motor::ServerView| s.id == id && matches!(s.phase, Phase::Crashed(_));
+    let told = |s: &engine::ServerView| s.id == id && matches!(s.phase, Phase::Crashed(_));
     if engine().snapshot().servers.iter().any(told) { Ok(()) } else { result }
 }
 

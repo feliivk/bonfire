@@ -381,8 +381,11 @@ pub fn create(
     // With the disk full, whoever is playing goes without saving.
     check_room(dest, total).context(t!("Couldn't make the backup"))?;
     std::fs::create_dir_all(dest)?;
-    // Two backups in the same second do not overwrite each other.
-    let named = |late| format!("{}_{}_{version}.zip", (now + TimeDelta::seconds(late)).format(DATE), reason.word());
+    // Two backups in the same second do not overwrite each other, and the last one is still the last.
+    // One that is far ahead comes from when the PC clock was wrong: there is no waiting for it.
+    let near = list(dest).into_iter().map(|b| b.at).filter(|at| *at < now + TimeDelta::minutes(1)).max();
+    let first = near.map_or(now, |at| now.max(at + TimeDelta::seconds(1)));
+    let named = |late| format!("{}_{}_{version}.zip", (first + TimeDelta::seconds(late)).format(DATE), reason.word());
     let name = (0..).map(named).find(|name| !dest.join(name).exists()).unwrap_or_default();
     let of_world = of_worlds(&files, plan.world);
     let vital = |file: &str| of_world(file) && excluded(file, plan.vital);
@@ -668,6 +671,20 @@ mod tests {
     /// Goes back to the latest one.
     fn back(dest: &Path, root: &Path, stays: &[String]) -> Result<Restored> {
         restore(&dest.join(&list(dest)[0].file), root, stays, false, &|| Ok(()))
+    }
+
+    #[test]
+    fn the_last_one_of_the_same_second_is_listed_first() {
+        let dir = temp("same-second");
+        let (root, dest) = (dir.join("servidor"), dir.join("copias"));
+        write(&root, "world/level.dat", "world");
+        let made = [Reason::Safety, Reason::Manual, Reason::Automatic, Reason::Safety, Reason::Safety].map(|reason| {
+            let plan = Plan { world: "world", exclude: &[], vital: &[] };
+            create(&root, &dest, &plan, now(), reason, "1.21.11", &|_, _| Ok(())).unwrap().file
+        });
+        let listed: Vec<String> = list(&dest).into_iter().rev().map(|b| b.file).collect();
+        assert_eq!(listed, made);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

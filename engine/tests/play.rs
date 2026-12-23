@@ -18,7 +18,7 @@ static LAUNCHER: OnceLock<PathBuf> = OnceLock::new();
 fn programs() -> Vec<Program> {
     LAUNCHER
         .get()
-        .map(|path| Program { name: "Prism Launcher".into(), path: Some(path.clone()), app: None })
+        .map(|path| Program { name: "Prism Launcher".into(), path: Some(path.clone()), ..Program::default() })
         .into_iter()
         .collect()
 }

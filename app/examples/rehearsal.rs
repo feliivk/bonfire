@@ -93,7 +93,8 @@ fn programs() -> Vec<Program> {
     if number("REHEARSAL_PC").is_none() {
         return vec![];
     }
-    let one = |name: &str, file: &str| Program { name: name.into(), path: Some(dir().join("pc").join(file)), app: None };
+    let one =
+        |name: &str, file: &str| Program { name: name.into(), path: Some(dir().join("pc").join(file)), ..Program::default() };
     vec![one("Modrinth App", "modrinth.exe"), one("Prism Launcher", "prismlauncher.exe")]
 }
 

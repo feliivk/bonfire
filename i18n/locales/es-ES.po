@@ -431,6 +431,10 @@ msgstr "«{value}» no vale para {label}."
 msgid "Windows didn't let {name} open."
 msgstr "Windows no ha dejado abrir {name}."
 
+#: engine/src/programs.rs engine/src/run.rs
+msgid "Couldn't open {program}"
+msgstr "No se ha podido abrir {program}"
+
 #: engine/src/providers/modrinth.rs
 msgid "Couldn't read the names of the mods"
 msgstr "No se han podido leer los nombres de los mods"
@@ -458,10 +462,6 @@ msgstr "No se ha podido guardar el mundo antes de abrirlo"
 #: engine/src/run.rs
 msgid "Couldn't turn it on"
 msgstr "No se ha podido encender"
-
-#: engine/src/run.rs
-msgid "Couldn't open {program}"
-msgstr "No se ha podido abrir {program}"
 
 #: engine/src/run.rs
 msgid "Something failed. Closing"

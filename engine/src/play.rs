@@ -118,7 +118,7 @@ fn find(homes: &[PathBuf], programs: &[Program], game: &Profile, need: &Need, ad
             let loader = game.kinds.iter().find(|k| k.source == one.source && k.source.modded()).map(|k| k.name.to_string());
             let order = (!sure, lacks, one.source.modded() && need.source.is_none(), Reverse(one.played));
             let way = Way {
-                id: format!("{}/{folder}", program.name),
+                id: format!("{}/{folder}", program.flatpak.as_ref().unwrap_or(&program.name)),
                 icon: one.icon(),
                 name: one.name,
                 launcher: program.name.clone(),
@@ -135,7 +135,7 @@ fn find(homes: &[PathBuf], programs: &[Program], game: &Profile, need: &Need, ad
     direct.sort_by_key(|(order, _)| *order);
     let mut out: Vec<Way> = direct.into_iter().map(|(_, way)| way).collect();
     for program in game.launchers.iter().flat_map(|name| programs.iter().filter(move |p| p.is(name))) {
-        let id = program.app.clone().unwrap_or_else(|| program.name.clone());
+        let id = program.id().to_string();
         let Some(run) = program.open().filter(|_| !out.iter().any(|w| w.id == id)) else { continue };
         let (name, launcher) = (program.name.clone(), program.name.clone());
         out.push(Way { id, name, launcher, icon: None, loader: None, mods: 0, direct: false, lacks: 0, sure: false, run });
@@ -243,6 +243,7 @@ mod tests {
             name: name.into(),
             path: Some(format!("C:/{name}.exe").into()),
             app: Some(format!("id-{name}")),
+            ..Program::default()
         };
         vec![one("Notepad"), one("Modrinth App"), one("Prism Launcher"), one("Uninstall Prism Launcher")]
     }
@@ -310,6 +311,34 @@ mod tests {
         let unknown = Need { marks: vec![], ..need };
         assert!(look(&home, &unknown).iter().all(|w| !w.sure));
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn each_prism_opens_only_its_own_instances() {
+        let root = temp("play-two-prisms");
+        let id = "org.prismlauncher.PrismLauncher";
+        let homes =
+            [".local/share".to_string(), format!(".var/app/{id}/data")].map(|at| root.join(at).join("PrismLauncher/instances"));
+        for (home, folder) in homes.iter().zip(["usual", "apart"]) {
+            instance(home, folder, "1.21.1", None, &[], 1);
+            std::fs::write(home.with_file_name("prismlauncher.cfg"), "").unwrap();
+        }
+        let usual = Program { name: "Prism Launcher".into(), path: Some("prismlauncher".into()), ..Program::default() };
+        let run = ["run", id].map(String::from).into();
+        let apart = Program { path: Some("flatpak".into()), before: run, flatpak: Some(id.into()), ..usual.clone() };
+        let need = Need { version: "1.21.1".into(), source: None, marks: vec![] };
+        let look = |programs: &[Program]| {
+            let ways = find(&homes, programs, &builtin().unwrap()[0], &need, "127.0.0.1:25570");
+            ways.into_iter().filter(|w| w.direct).map(|w| (w.id, w.run.args.join(" "))).collect::<Vec<_>>()
+        };
+        let own = ("Prism Launcher/usual".to_string(), "--launch usual --server 127.0.0.1:25570".to_string());
+        let other = (format!("{id}/apart"), format!("run {id} --launch apart --server 127.0.0.1:25570"));
+        let mut both = look(&[apart.clone(), usual.clone()]);
+        both.sort();
+        assert_eq!(both, [own.clone(), other.clone()]);
+        assert_eq!(look(&[usual]), [own]);
+        assert_eq!(look(&[apart]), [other]);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -658,11 +658,11 @@ pub(crate) fn briefs(home: &Path) -> Vec<Brief> {
 /// The program that opens the instances in that folder. If the folder is somewhere else, it does
 /// not say whose it is, and the first one there is will do.
 pub(crate) fn opener<'a>(home: &Path, programs: &'a [Program]) -> Option<&'a Program> {
-    let installed = |name: &str| programs.iter().find(|p| p.is(name) && p.path.is_some());
+    let installed = |name: &'static str| programs.iter().filter(move |p| p.is(name) && p.path.is_some());
     let beside = |settings: &str| home.parent().is_some_and(|up| up.join(settings).is_file());
     match FAMILY.iter().find(|(_, settings, _)| beside(settings)) {
-        Some((.., name)) => installed(name),
-        None => FAMILY.iter().find_map(|(.., name)| installed(name)),
+        Some((.., name)) => installed(name).find(|p| p.lives_in(home)),
+        None => FAMILY.iter().find_map(|(.., name)| installed(name).next()),
     }
 }
 
@@ -670,12 +670,10 @@ pub(crate) fn opener<'a>(home: &Path, programs: &'a [Program]) -> Option<&'a Pro
 /// of the launchers need it dragged onto them.
 pub(crate) fn installers(programs: &[Program], pack: &Path) -> Vec<(String, Run)> {
     let known: [(&str, &[&str]); 2] = [("Prism Launcher", &["--import"]), ("Modrinth App", &[])];
-    let pack = pack.to_string_lossy();
     let mut out = vec![];
     for (name, before) in known {
         for program in programs.iter().filter(|p| p.is(name)) {
-            let args = before.iter().copied().chain([&*pack]).map(String::from).collect();
-            out.extend(program.with(args).map(|run| (program.name.clone(), run)));
+            out.extend(program.hand(before, pack).map(|run| (program.name.clone(), run)));
         }
     }
     out

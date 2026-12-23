@@ -4399,6 +4399,10 @@ msgstr "o programa"
 msgid "Windows didn't let {name} open."
 msgstr "O Windows não deixou abrir {name}."
 
+#: engine/src/programs.rs engine/src/run.rs
+msgid "Couldn't open {program}"
+msgstr "Não foi possível abrir {program}"
+
 #: engine/src/providers/mod.rs
 msgid "What is on CurseForge is searched and downloaded from its page."
 msgstr "O que é do CurseForge se procura e se baixa na página dele."
@@ -4542,10 +4546,6 @@ msgstr "Faltam mods que ele tinha da última vez, e se abrir assim vai perder o 
 #: engine/src/run.rs
 msgid "Couldn't turn it on"
 msgstr "Não foi possível ligar"
-
-#: engine/src/run.rs
-msgid "Couldn't open {program}"
-msgstr "Não foi possível abrir {program}"
 
 #: engine/src/run.rs
 msgid "“{rival}” is on and uses the same port, {number} ({what}). Turn it off first, or change that number in the mod's configuration."

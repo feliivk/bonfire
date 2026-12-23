@@ -174,11 +174,15 @@ impl Tree {
 pub(crate) mod tests {
     use super::*;
     use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
 
     pub fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("bonfire-{name}-{}", std::process::id()));
+        // Con el mismo nombre en dos pruebas, una borraría lo que está usando la otra.
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("bonfire-{name}-{}-{made}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

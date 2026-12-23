@@ -1,5 +1,5 @@
-//! Los servidores como instancias: traerlos, montarlos con un modpack,
-//! copiarlos, exportarlos y ponerles mods de varios sitios.
+//! Servers as instances: bringing them in, setting them up with a modpack, copying them, exporting
+//! them and adding mods from various sites.
 
 mod common;
 
@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-/// Todos los archivos con su contenido, para comprobar que nadie los tocó.
+/// All the files with their content, to check that nobody touched them.
 fn photo(root: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
     let mut left = vec![root.to_path_buf()];
@@ -51,28 +51,28 @@ fn named(list: &[(&str, bool)]) -> Vec<(String, bool)> {
 
 async fn on(engine: &Engine, id: &str) -> ServerView {
     engine.start(id).await.unwrap();
-    until(engine, "que se encienda", |s| s.servers.iter().any(|v| v.id == id && v.phase == Phase::On)).await;
+    until(engine, "it turns on", |s| s.servers.iter().any(|v| v.id == id && v.phase == Phase::On)).await;
     view(engine, id)
 }
 
 async fn off(engine: &Engine, id: &str) {
     engine.stop(id).await.unwrap();
-    until(engine, "que se apague", |s| s.servers.iter().any(|v| v.id == id && v.phase == Phase::Off)).await;
+    until(engine, "it turns off", |s| s.servers.iter().any(|v| v.id == id && v.phase == Phase::Off)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn trae_un_servidor_hecho_a_mano_y_lo_enciende_igual() {
-    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("traer"), Folder::new("disco"));
+async fn brings_a_hand_made_server_and_turns_it_on_just_the_same() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("bring"), Folder::new("disk"));
     let files = origin::handmade(&disk.0);
     let before = photo(&files);
     let engine = open(&home.0, &origin).await.unwrap();
 
-    // Vale la carpeta del servidor y también la de encima.
+    // The server folder works and so does the one above it.
     for path in [&files, &disk.0] {
         let found = engine.look("minecraft", path).await.unwrap();
         assert_eq!((found.shape, found.name.as_str(), found.kind.as_str()), (Shape::Server, "Cursed walking", "forge"));
         assert_eq!((found.version.as_str(), found.loader.as_deref()), ("1.20.1", Some("47.4.0")));
-        assert_eq!((found.memory, found.port, found.world.as_str(), found.mods), (Some(3072), Some(25565), "mundo", 3));
+        assert_eq!((found.memory, found.port, found.world.as_str(), found.mods), (Some(3072), Some(25565), "realm", 3));
         assert!(found.accepted && found.lan && !found.running);
         assert_eq!(found.advanced.jvm.as_deref(), Some("-XX:+UseG1GC"));
         assert!(found.advanced.java.is_some());
@@ -85,14 +85,14 @@ async fn trae_un_servidor_hecho_a_mano_y_lo_enciende_igual() {
     assert_eq!(ready.record.settings.get("jugadores"), Some(&Value::Int(6)));
     assert_eq!(ready.events[0].what, What::Imported);
     let own = engine.server_folder(&id).unwrap();
-    assert!(own.join("mundo/region/r.0.0.mca").exists() && own.join("config/zombis.toml").exists());
-    assert!(!own.join("logs").exists() && !own.join("mundo/session.lock").exists());
+    assert!(own.join("realm/region/r.0.0.mca").exists() && own.join("config/zombies.toml").exists());
+    assert!(!own.join("logs").exists() && !own.join("realm/session.lock").exists());
 
-    // Los mods salen con su nombre de verdad aunque no los pusiera bonfire.
-    let all = [("Create", true), ("Hecho en casa", true), ("Just Enough Items (JEI)", true), ("Sodium", false)];
+    // Mods show up with their real name even if bonfire did not put them there.
+    let all = [("Create", true), ("Homemade", true), ("Just Enough Items (JEI)", true), ("Sodium", false)];
     assert_eq!(names(&view(&engine, &id)), named(&all));
-    // Los de Modrinth ya se buscaron al traerlo. Los otros dos no están allí, y
-    // no se vuelve a preguntar.
+    // The Modrinth ones were already looked up on bringing it. The other two are not there, and it
+    // is not asked again.
     assert_eq!((engine.unnamed(&id), engine.identify(&id).await.unwrap()), (0, 0));
     let now = view(&engine, &id);
     let sites: Vec<Option<Provider>> = now.addons.iter().map(|a| a.record.as_ref().map(|r| r.provider)).collect();
@@ -102,20 +102,20 @@ async fn trae_un_servidor_hecho_a_mano_y_lo_enciende_igual() {
 
     engine.edit(&id, |r| r.port = port()).unwrap();
     let on = on(&engine, &id).await;
-    let args = text(own.join("argumentos.txt"));
+    let args = text(own.join("arguments.txt"));
     let args: Vec<&str> = args.lines().collect();
     assert!(args.contains(&"-Xmx3072M") && args.contains(&"-XX:+UseG1GC"), "{args:?}");
     assert_eq!(args[args.len() - 2..], [format!("@{FORGE}/{}", engine::loaders::ARGS_FILE).as_str(), "nogui"]);
     let _me = play(&on.address, "Steve").await;
     until(&engine, "Steve", |s| s.servers[0].players.iter().any(|p| p.name == "Steve" && p.who == Who::Owner)).await;
     let properties = text(own.join("server.properties"));
-    for line in ["max-players=6", "motd=Zombis", "rcon.password=secreta", "level-name=mundo", "resource-pack-prompt=Hola"] {
-        assert!(properties.lines().any(|l| l == line), "falta {line} en\n{properties}");
+    for line in ["max-players=6", "motd=Zombies", "rcon.password=secret", "level-name=realm", "resource-pack-prompt=Hello"] {
+        assert!(properties.lines().any(|l| l == line), "{line} is missing in\n{properties}");
     }
     off(&engine, &id).await;
-    assert_eq!(photo(&files), before, "el original no se toca");
+    assert_eq!(photo(&files), before, "the original is not touched");
 
-    // Forge lo anuncia en casa mientras desde ella se pueda entrar.
+    // Forge announces it at home as long as it can be joined from there.
     let told = || text(own.join("defaultconfigs/forge-server.toml"));
     assert!(told().contains("advertiseDedicatedServerToLan = true"), "{}", told());
     engine.edit(&id, |r| r.lan = false).unwrap();
@@ -124,39 +124,39 @@ async fn trae_un_servidor_hecho_a_mano_y_lo_enciende_igual() {
     off(&engine, &id).await;
 }
 
-/// Quien lleva varios servidores a veces guarda los mundos aparte. Jugar ahí sería
-/// jugar con el original, y ninguna copia lo llevaría.
+/// People who run several servers sometimes keep the worlds apart. Playing there would be playing
+/// with the original, and no backup would include it.
 #[tokio::test(flavor = "multi_thread")]
-async fn trae_dentro_el_mundo_que_estaba_fuera() {
-    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("fuera"), Folder::new("fuera-disco"));
+async fn brings_inside_the_world_that_was_outside() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("outside"), Folder::new("outside-disk"));
     let files = origin::handmade(&disk.0);
-    std::fs::create_dir_all(disk.0.join("mundos")).unwrap();
-    std::fs::rename(files.join("mundo"), disk.0.join("mundos/isla")).unwrap();
-    let away = text(files.join("server.properties")).replace("level-name=mundo", "level-name=../mundos/isla");
+    std::fs::create_dir_all(disk.0.join("worlds")).unwrap();
+    std::fs::rename(files.join("realm"), disk.0.join("worlds/island")).unwrap();
+    let away = text(files.join("server.properties")).replace("level-name=realm", "level-name=../worlds/island");
     put(&files, "server.properties", away);
     let before = photo(&disk.0);
     let engine = open(&home.0, &origin).await.unwrap();
     let found = engine.look("minecraft", &files).await.unwrap();
-    assert_eq!((found.world.as_str(), found.has_world, found.away.is_some(), &found.lost), ("isla", true, true, &None));
-    let id = installed(&engine, new("Fuera", NewWay::Import(Box::new(found)))).await;
+    assert_eq!((found.world.as_str(), found.has_world, found.away.is_some(), &found.lost), ("island", true, true, &None));
+    let id = installed(&engine, new("Outside", NewWay::Import(Box::new(found)))).await;
     let own = engine.server_folder(&id).unwrap();
-    assert_eq!(std::fs::read(own.join("isla/region/r.0.0.mca")).unwrap(), [9; 5000]);
-    let named = || text(own.join("server.properties")).lines().any(|l| l == "level-name=isla");
+    assert_eq!(std::fs::read(own.join("island/region/r.0.0.mca")).unwrap(), [9; 5000]);
+    let named = || text(own.join("server.properties")).lines().any(|l| l == "level-name=island");
     assert!(named(), "{}", text(own.join("server.properties")));
     on(&engine, &id).await;
     off(&engine, &id).await;
-    assert!(named() && own.join("isla/session.lock").exists(), "se jugó en el de dentro");
-    assert!(!own.join("../mundos").exists());
-    assert_eq!(photo(&disk.0), before, "el original no se toca");
+    assert!(named() && own.join("island/session.lock").exists(), "it was played in the one inside");
+    assert!(!own.join("../worlds").exists());
+    assert_eq!(photo(&disk.0), before, "the original is not touched");
     engine.backup(&id).await.unwrap();
     let copy = home.0.join("copias").join(&id).join(&view(&engine, &id).backups[0].file);
-    assert_eq!(unpacked(&copy, "isla/level.dat"), b"mundo de siempre");
+    assert_eq!(unpacked(&copy, "island/level.dat"), b"usual world");
 }
 
-/// Al abrir un mundo sin uno de sus mods, lo que era de ese mod desaparece.
+/// Opening a world without one of its mods, whatever belonged to that mod disappears.
 #[tokio::test(flavor = "multi_thread")]
-async fn antes_de_abrir_el_mundo_sin_un_mod_se_guarda() {
-    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("sin-mod"), Folder::new("sin-mod-disco"));
+async fn backs_up_before_opening_the_world_without_a_mod() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("no-mod"), Folder::new("no-mod-disk"));
     let engine = open(&home.0, &origin).await.unwrap();
     let found = engine.look("minecraft", &origin::handmade(&disk.0)).await.unwrap();
     let id = installed(&engine, new("Mods", NewWay::Import(Box::new(found)))).await;
@@ -170,95 +170,95 @@ async fn antes_de_abrir_el_mundo_sin_un_mod_se_guarda() {
     engine.enable_addon(&id, "jei-1.0.jar", false).unwrap();
     turn().await;
     assert_eq!(copies(), [Reason::Safety]);
-    // Ya se abrió sin él, y ponerlo otra vez no quita nada.
+    // It was already opened without it, and putting it back removes nothing.
     turn().await;
     engine.enable_addon(&id, "jei-1.0.jar", true).unwrap();
     turn().await;
     assert_eq!(copies(), [Reason::Safety]);
-    // Con otra versión del mismo mod tampoco se pierde nada.
+    // With another version of the same mod nothing is lost either.
     let files = engine.server_folder(&id).unwrap();
     std::fs::remove_file(files.join("mods/jei-1.0.jar")).unwrap();
     put(&files, "mods/jei-1.1.jar", origin::addon("jei", "1.1"));
     turn().await;
     assert_eq!(copies(), [Reason::Safety]);
 
-    // La copia de después ya lo llevaba todo, pero alguien la borró. Y la carpeta del
-    // mundo cambió de nombre a mano.
+    // The later backup already held everything, but someone deleted it. And the world folder was
+    // renamed by hand.
     engine.backup(&id).await.unwrap();
     let kept = home.0.join("copias").join(&id);
     std::fs::remove_file(kept.join(&view(&engine, &id).backups[0].file)).unwrap();
-    std::fs::rename(files.join("mundo"), files.join("isla")).unwrap();
-    let named = text(files.join("server.properties")).replace("level-name=mundo", "level-name=isla");
+    std::fs::rename(files.join("realm"), files.join("island")).unwrap();
+    let named = text(files.join("server.properties")).replace("level-name=realm", "level-name=island");
     put(&files, "server.properties", named);
     engine.enable_addon(&id, "jei-1.1.jar", false).unwrap();
     turn().await;
     assert_eq!(copies(), [Reason::Safety; 2]);
-    assert_eq!(unpacked(&kept.join(&view(&engine, &id).backups[0].file), "isla/level.dat"), b"mundo de siempre");
+    assert_eq!(unpacked(&kept.join(&view(&engine, &id).backups[0].file), "island/level.dat"), b"usual world");
 
-    // Si no se puede guardar, se pregunta en vez de abrirlo.
+    // If it cannot be saved, it asks instead of opening it.
     engine.enable_addon(&id, "create-1.0.jar", false).unwrap();
-    let world = held(&files.join("isla/region/r.0.0.mca"));
+    let world = held(&files.join("island/region/r.0.0.mca"));
     assert!(engine.start(&id).await.unwrap_err().is::<NotSaved>());
-    assert!(matches!(view(&engine, &id).phase, Phase::Crashed(t) if t.unsaved && t.help.contains("isla/region/r.0.0.mca")));
+    assert!(matches!(view(&engine, &id).phase, Phase::Crashed(t) if t.unsaved && t.help.contains("island/region/r.0.0.mca")));
     drop(world);
     engine.start_unsaved(&id).await.unwrap();
-    until(&engine, "que se encienda igual", |s| s.servers.iter().any(|v| v.id == id && v.phase == Phase::On)).await;
+    until(&engine, "it turns on all the same", |s| s.servers.iter().any(|v| v.id == id && v.phase == Phase::On)).await;
     off(&engine, &id).await;
     assert_eq!(copies(), [Reason::Safety; 2]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn copia_agrupa_exporta_y_vuelve_a_traer() {
-    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("exporta"), Folder::new("exportado"));
+async fn copies_groups_exports_and_brings_back() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("export"), Folder::new("exported"));
     let files = origin::handmade(&disk.0);
     let engine = open(&home.0, &origin).await.unwrap();
     let found = engine.look("minecraft", &files).await.unwrap();
-    let id = installed(&engine, new("Zombis", NewWay::Import(Box::new(found)))).await;
-    engine.set_picture(&id, &art::png(&art::icon(&Icon::Drawing("casa".into()), Flame::Alma, None)).unwrap()).unwrap();
-    engine.set_group(&id, " Con   amigos ").unwrap();
-    engine.rename(&id, "Zombis de noche").unwrap();
+    let id = installed(&engine, new("Zombies", NewWay::Import(Box::new(found)))).await;
+    engine.set_picture(&id, &art::png(&art::icon(&Icon::Drawing("house".into()), Flame::Soul, None)).unwrap()).unwrap();
+    engine.set_group(&id, " With   friends ").unwrap();
+    engine.rename(&id, "Night zombies").unwrap();
     assert!(engine.rename(&id, " ").is_err() && engine.set_icon(&id, Icon::Picture(1)).is_err());
     engine.invite(&id, "Ana").await.unwrap();
     put(&engine.server_folder(&id).unwrap(), "ops.json", r#"[{ "uuid": "0-2", "name": "Luis" }]"#);
     let server = view(&engine, &id);
     assert_eq!(
         (server.record.name.as_str(), server.record.group.as_str(), server.id.as_str()),
-        ("Zombis de noche", "Con amigos", "zombis")
+        ("Night zombies", "With friends", "zombies")
     );
 
-    // La copia no lleva amigos y, sin mundo, empieza uno nuevo.
-    for (name, world) in [("Copia", true), ("Sin mundo", false)] {
+    // The copy takes no friends and, without a world, starts a new one.
+    for (name, world) in [("Copy", true), ("Without world", false)] {
         let copy = engine.duplicate(&id, name, world).unwrap();
         let now = ready(&engine, &copy).await;
         assert!(now.friends.is_empty() && now.record.friends.is_empty());
         assert_ne!(now.record.port, view(&engine, &id).record.port);
-        assert_eq!((now.record.group.as_str(), &now.events[0].what), ("Con amigos", &What::CopiedFrom("Zombis de noche".into())));
+        assert_eq!((now.record.group.as_str(), &now.events[0].what), ("With friends", &What::CopiedFrom("Night zombies".into())));
         assert_eq!(engine.icon(&copy).unwrap(), engine.icon(&id).unwrap());
         let folder = engine.server_folder(&copy).unwrap();
-        assert_eq!((folder.join("mundo/level.dat").exists(), folder.join("mods/jei-1.0.jar").exists()), (world, true));
-        // Quién puede entrar es cosa del juego; quién manda, de los amigos de cada uno.
+        assert_eq!((folder.join("realm/level.dat").exists(), folder.join("mods/jei-1.0.jar").exists()), (world, true));
+        // Who can join is up to the game; who is in charge, up to each one's friends.
         assert_eq!((folder.join("whitelist.json").exists(), folder.join("ops.json").exists()), (true, false));
     }
-    // Con otras mayúsculas es el mismo grupo, y se le cambia el nombre entero.
-    engine.set_group(&id, "con AMIGOS").unwrap();
-    assert_eq!(view(&engine, &id).record.group, "Con amigos");
-    engine.rename_group("con amigos", "Los de siempre").unwrap();
-    assert!(engine.snapshot().servers.iter().all(|s| s.record.group == "Los de siempre"));
+    // With different capitalization it is the same group, and the whole group is renamed.
+    engine.set_group(&id, "with FRIENDS").unwrap();
+    assert_eq!(view(&engine, &id).record.group, "With friends");
+    engine.rename_group("with friends", "The usual ones").unwrap();
+    assert!(engine.snapshot().servers.iter().all(|s| s.record.group == "The usual ones"));
 
-    // Antes de pisar una plantilla se puede saber cuál.
-    assert_eq!(engine.template_named(&id, "Con todo"), None);
-    engine.save_template(&id, "Con todo").unwrap();
-    assert_eq!(engine.template_named(&id, "con  TODO!").as_deref(), Some("Con todo"));
-    engine.fold("Los de siempre", true).unwrap();
-    assert!(engine.prefs().folded.contains("Los de siempre"));
+    // Before overwriting a template it is possible to know which one.
+    assert_eq!(engine.template_named(&id, "With everything"), None);
+    engine.save_template(&id, "With everything").unwrap();
+    assert_eq!(engine.template_named(&id, "with  EVERYTHING!").as_deref(), Some("With everything"));
+    engine.fold("The usual ones", true).unwrap();
+    assert!(engine.prefs().folded.contains("The usual ones"));
 
-    let to = disk.0.join("Zombis.zip");
+    let to = disk.0.join("Zombies.zip");
     engine.export(&id, &to, true).await.unwrap();
     let raw = std::fs::read(&to).unwrap();
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
     let inside: Vec<String> = zip.file_names().map(|n| n.unwrap().to_string()).collect();
-    for wanted in ["bonfire.json", "icono.png", "servidor/mundo/level.dat", "servidor/mods/jei-1.0.jar"] {
-        assert!(inside.iter().any(|n| n == wanted), "falta {wanted} en {inside:?}");
+    for wanted in ["bonfire.json", "icono.png", "servidor/realm/level.dat", "servidor/mods/jei-1.0.jar"] {
+        assert!(inside.iter().any(|n| n == wanted), "{wanted} is missing in {inside:?}");
     }
     assert!(
         !inside.iter().any(|n| n.contains("libraries") || n.contains("session.lock") || n.ends_with("server.jar")),
@@ -267,15 +267,15 @@ async fn copia_agrupa_exporta_y_vuelve_a_traer() {
     assert!(!inside.iter().any(|n| n.ends_with("ops.json") || n.ends_with("whitelist.json")), "{inside:?}");
     let mut read = |name: &str| std::io::read_to_string(zip.by_name(name).unwrap()).unwrap();
     let (record, properties) = (read("bonfire.json"), read("servidor/server.properties"));
-    assert!(!record.contains("Ana") && !record.contains("java17") && !record.contains("secreta"), "{record}");
-    assert!(properties.lines().any(|l| l == "rcon.password=") && !properties.contains("secreta"), "{properties}");
+    assert!(!record.contains("Ana") && !record.contains("java17") && !record.contains("secret"), "{record}");
+    assert!(properties.lines().any(|l| l == "rcon.password=") && !properties.contains("secret"), "{properties}");
 
-    // En otro PC hay que aceptar las condiciones, y Forge se vuelve a montar.
-    let away = Folder::new("exporta-otro");
+    // On another PC the terms have to be accepted, and Forge is set up again.
+    let away = Folder::new("exports-other");
     let other = open(&away.0, &origin).await.unwrap();
     let found = other.look("minecraft", &to).await.unwrap();
-    assert_eq!((found.shape, found.name.as_str(), found.accepted), (Shape::Export, "Zombis de noche", false));
-    let import = |terms| NewServer { terms, ..new("Zombis", NewWay::Import(Box::new(found.clone()))) };
+    assert_eq!((found.shape, found.name.as_str(), found.accepted), (Shape::Export, "Night zombies", false));
+    let import = |terms| NewServer { terms, ..new("Zombies", NewWay::Import(Box::new(found.clone()))) };
     assert!(other.create(import(false)).is_err());
     let there = installed(&other, import(true)).await;
     assert!(other.server_folder(&there).unwrap().join(FORGE).join(engine::loaders::ARGS_FILE).exists());
@@ -283,31 +283,31 @@ async fn copia_agrupa_exporta_y_vuelve_a_traer() {
     on(&other, &there).await;
     off(&other, &there).await;
 
-    // Los de antes llevaban quién mandaba en ellos, y aquí no manda nadie de allí.
-    put(&disk.0, "viejo/bonfire.json", unpacked(&to, "bonfire.json"));
-    for file in ["ops.json", "whitelist.json", "usernamecache.json", "mundo/level.dat", "server.properties"] {
-        put(&disk.0, &format!("viejo/servidor/{file}"), if file.ends_with("json") { "[]" } else { "level-name=mundo" });
+    // The previous ones carried who was in charge on them, and nobody from there is in charge here.
+    put(&disk.0, "old/bonfire.json", unpacked(&to, "bonfire.json"));
+    for file in ["ops.json", "whitelist.json", "usernamecache.json", "realm/level.dat", "server.properties"] {
+        put(&disk.0, &format!("old/servidor/{file}"), if file.ends_with("json") { "[]" } else { "level-name=realm" });
     }
-    let found = other.look("minecraft", &disk.0.join("viejo")).await.unwrap();
+    let found = other.look("minecraft", &disk.0.join("old")).await.unwrap();
     assert_eq!((found.shape, found.has_world), (Shape::Export, true));
-    let there = installed(&other, new("Viejo", NewWay::Import(Box::new(found)))).await;
+    let there = installed(&other, new("Old", NewWay::Import(Box::new(found)))).await;
     let files = other.server_folder(&there).unwrap();
-    assert!(files.join("mundo/level.dat").exists());
+    assert!(files.join("realm/level.dat").exists());
     for file in ["ops.json", "whitelist.json", "usernamecache.json"] {
         assert!(!files.join(file).exists(), "{file}");
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn monta_un_modpack_de_modrinth_y_el_que_llega_a_descargas() {
+async fn sets_up_a_modrinth_modpack_and_one_arriving_in_downloads() {
     let (origin, home, down) = (Origin::start(0, Duration::ZERO).await, Folder::new("packs"), Folder::new("descargas"));
     let places = Places { downloads: Some(down.0.clone()), ..Places::default() };
     let engine = open_at(&home.0, &origin, places).await.unwrap();
 
-    // En Modrinth cada mod se baja de su página, y los de quien juega sobran.
-    let project = engine.search_packs("minecraft", Provider::Modrinth, Query::of("aventura")).await.unwrap().remove(0);
+    // On Modrinth each mod is downloaded from its page, and the player-side ones are not needed.
+    let project = engine.search_packs("minecraft", Provider::Modrinth, Query::of("adventure")).await.unwrap().remove(0);
     let upload = engine.pack_uploads(&project).await.unwrap().remove(0);
-    let id = installed(&engine, new("Paseo", NewWay::Pack { project, upload })).await;
+    let id = installed(&engine, new("Walk", NewWay::Pack { project, upload })).await;
     let now = view(&engine, &id);
     assert_eq!(
         (now.record.kind.as_str(), now.record.version.as_str(), now.record.loader.as_deref()),
@@ -320,15 +320,15 @@ async fn monta_un_modpack_de_modrinth_y_el_que_llega_a_descargas() {
     assert!(engine.update_addons(&id).await.is_err());
     let left: Vec<_> =
         std::fs::read_dir(home.0.join("descargas")).into_iter().flatten().flatten().map(|e| e.file_name()).collect();
-    assert!(left.is_empty(), "no quedan descargas: {left:?}");
+    assert!(left.is_empty(), "no downloads are left: {left:?}");
 
-    // Lo de CurseForge lo baja el usuario con su navegador, y aquí se reconoce.
+    // The user downloads the CurseForge ones with their browser, and they are recognized here.
     let outside = engine.search_packs("minecraft", Provider::CurseForge, Query::of("")).await.unwrap_err();
-    assert!(outside.to_string().contains("su página"), "{outside}");
+    assert!(outside.to_string().contains("its page"), "{outside}");
     assert_eq!(engine.arrivals("minecraft").await, Arrivals::default());
-    put(&down.0, "fotos.zip", origin::packed(&[("playa.jpg", b"una foto")]));
+    put(&down.0, "photos.zip", origin::packed(&[("beach.jpg", b"a photo")]));
     put(&down.0, "Cursed Walking v3.3.zip", pc::client_pack());
-    put(&down.0, "server-pack.zip.crdownload", "a medias");
+    put(&down.0, "server-pack.zip.crdownload", "half done");
     let now = engine.arrivals("minecraft").await;
     let whats: Vec<&Arrived> = now.list.iter().map(|a| &a.what).collect();
     assert_eq!((whats, now.busy), (vec![&Arrived::OnlyList("Cursed Walking".into())], true));
@@ -342,7 +342,7 @@ async fn monta_un_modpack_de_modrinth_y_el_que_llega_a_descargas() {
     });
     let found = found.unwrap();
     assert_eq!((found.shape, found.mods, found.accepted), (Shape::Server, 2, false));
-    let id = installed(&engine, new("Zombis", NewWay::Import(found))).await;
+    let id = installed(&engine, new("Zombies", NewWay::Import(found))).await;
     let now = view(&engine, &id);
     assert_eq!(
         (now.record.kind.as_str(), now.record.version.as_str(), now.record.loader.as_deref()),
@@ -350,17 +350,17 @@ async fn monta_un_modpack_de_modrinth_y_el_que_llega_a_descargas() {
     );
     assert_eq!(names(&now), named(&[("Create", true), ("Just Enough Items (JEI)", true)]));
     let files = engine.server_folder(&id).unwrap();
-    assert!(files.join("config/zombis.toml").exists() && files.join(FORGE).exists());
+    assert!(files.join("config/zombies.toml").exists() && files.join(FORGE).exists());
     assert_eq!(text(files.join("eula.txt")).trim(), "eula=true");
-    assert!(down.0.join("server-pack.zip").exists(), "lo descargado sigue siendo del usuario");
+    assert!(down.0.join("server-pack.zip").exists(), "what was downloaded still belongs to the user");
     on(&engine, &id).await;
     off(&engine, &id).await;
     engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn hace_un_servidor_con_la_instancia_de_otro_launcher() {
-    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("instancia"), Folder::new("prism"));
+async fn makes_a_server_from_another_launchers_instance() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("instance"), Folder::new("prism"));
     let instances = pc::prism(&disk.0);
     let before = photo(&disk.0);
     let places = Places { launchers: vec![instances.clone()], ..Places::default() };
@@ -372,15 +372,15 @@ async fn hace_un_servidor_con_la_instancia_de_otro_launcher() {
     assert_eq!((found.shape, found.name.as_str(), found.kind.as_str()), (Shape::Instance, "Cursed Walking", "forge"));
     assert_eq!((found.version.as_str(), found.loader.as_deref(), found.mods), ("1.20.1", Some("47.4.0"), 4));
     assert!(found.icon.is_some() && !found.accepted && !found.has_world);
-    // Un mundo más nuevo que ese Minecraft no se podría abrir.
-    assert_eq!(found.saves.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["El refugio"]);
-    // La carpeta del juego y la de la instancia son lo mismo.
+    // A world newer than that Minecraft could not be opened.
+    assert_eq!(found.saves.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["The shelter"]);
+    // The game folder and the instance folder are the same.
     let inner = engine.look("minecraft", &found.path.join("minecraft")).await.unwrap();
     assert_eq!(inner.path, found.path);
 
     found.follow = Some(found.saves[0].folder.clone());
-    assert!(engine.create(NewServer { terms: false, ..new("Zombis", NewWay::Import(found.clone().into())) }).is_err());
-    let id = installed(&engine, new("Zombis", NewWay::Import(found.into()))).await;
+    assert!(engine.create(NewServer { terms: false, ..new("Zombies", NewWay::Import(found.clone().into())) }).is_err());
+    let id = installed(&engine, new("Zombies", NewWay::Import(found.into()))).await;
     let now = view(&engine, &id);
     let pack = now.record.pack.clone().unwrap();
     assert_eq!(
@@ -388,13 +388,13 @@ async fn hace_un_servidor_con_la_instancia_de_otro_launcher() {
         (Provider::CurseForge, "Cursed Walking", "v3.3 (patch)")
     );
     assert_eq!(now.record.icon, Icon::Picture(1));
-    // Con el nombre que les puso el launcher, y apagado lo que es para jugar.
+    // With the name the launcher gave them, and what is only for playing turned off.
     let expected = [
         ("Create", true),
         ("Dynamic Lights", false),
         ("Just Enough Items (JEI)", true),
-        ("Lo apagó el usuario", false),
         ("Sodium", false),
+        ("Turned off by the user", false),
     ];
     assert_eq!(names(&now), named(&expected));
     let of = |title: &str| now.addons.iter().find(|a| a.title() == title).unwrap().record.clone().unwrap();
@@ -403,46 +403,46 @@ async fn hace_un_servidor_con_la_instancia_de_otro_launcher() {
     let jei = of("Just Enough Items (JEI)");
     assert_eq!((jei.provider, jei.page.as_str()), (Provider::CurseForge, "https://www.curseforge.com/projects/101"));
     let files = engine.server_folder(&id).unwrap();
-    for here in ["config/zombis.toml", "tacz/armas.json", FORGE, "world/region/r.0.0.mca"] {
-        assert!(files.join(here).exists(), "falta {here}");
+    for here in ["config/zombies.toml", "tacz/weapons.json", FORGE, "world/region/r.0.0.mca"] {
+        assert!(files.join(here).exists(), "{here} is missing");
     }
     for own in ["options.txt", "resourcepacks", "logs", "XaeroWaypoints", "mod_data", "mods/.index", "saves"] {
-        assert!(!files.join(own).exists(), "sobra {own}");
+        assert!(!files.join(own).exists(), "extra {own}");
     }
     assert_eq!(now.record.settings.get("conservar"), Some(&Value::Bool(true)), "{:?}", now.record.settings);
     on(&engine, &id).await;
     off(&engine, &id).await;
-    // Los de CurseForge no se ponen al día solos, y no pasa nada.
-    assert!(engine.update_addons(&id).await.is_err(), "los elige el modpack");
-    assert_eq!(photo(&disk.0), before, "la instancia no se toca");
+    // The CurseForge ones are not updated by themselves, and that is fine.
+    assert!(engine.update_addons(&id).await.is_err(), "the modpack chooses them");
+    assert_eq!(photo(&disk.0), before, "the instance is not touched");
     engine.shutdown().await;
 }
 
-/// Un servidor de hace tiempo con el modpack con el que se juega en este PC.
+/// A server from a while ago with the modpack played on this PC.
 #[tokio::test(flavor = "multi_thread")]
-async fn prepara_los_mods_para_el_launcher_de_un_amigo() {
-    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("paquete"), Folder::new("paquete-amigo"));
-    let disk = Folder::new("paquete-disco");
+async fn prepares_the_mods_for_a_friends_launcher() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("package"), Folder::new("package-friend"));
+    let disk = Folder::new("package-disk");
     let files = origin::handmade(&disk.0);
-    // Uno que en el PC de quien juega no hace nada.
+    // One that does nothing on the player's PC.
     put(&files, "mods/lithium-1.0.jar", addon("lithium", "1.0"));
     let engine = open(&home.0, &origin).await.unwrap();
     let found = engine.look("minecraft", &files).await.unwrap();
-    let id = installed(&engine, new("Zombis: ¿y ahora?", NewWay::Import(Box::new(found)))).await;
+    let id = installed(&engine, new("Zombies: what now?", NewWay::Import(Box::new(found)))).await;
     let code = engine.invite(&id, "Ana").await.unwrap();
     let friend = open(&away.0, &origin).await.unwrap();
     let guest = friend.join_at(&code, engine.host_addr(&id)).unwrap();
-    let told = until(&friend, "las noticias", |s| s.guests.first().is_some_and(|g| g.news.is_some())).await.guests.remove(0);
+    let told = until(&friend, "the news", |s| s.guests.first().is_some_and(|g| g.news.is_some())).await.guests.remove(0);
 
     let kit = friend.guest_kit(guest).await.unwrap();
-    assert_eq!(kit.path, away.0.join("paquetes").join("Zombis ¿y ahora.mrpack"));
+    assert_eq!(kit.path, away.0.join("paquetes").join("Zombies what now.mrpack"));
     assert_eq!((kit.mods, kit.missing), (vec!["Create".to_string()], 2));
-    assert_eq!(kit.others, ["Hecho en casa", "Just Enough Items (JEI)"]);
-    // Se lee como cualquier otro modpack de Modrinth.
+    assert_eq!(kit.others, ["Homemade", "Just Enough Items (JEI)"]);
+    // It is read like any other Modrinth modpack.
     let read = friend.look("minecraft", &kit.path).await.unwrap();
-    assert_eq!((read.shape, read.name.as_str(), read.kind.as_str()), (Shape::Pack, "Zombis: ¿y ahora?", "forge"));
+    assert_eq!((read.shape, read.name.as_str(), read.kind.as_str()), (Shape::Pack, "Zombies: what now?", "forge"));
     assert_eq!((read.version.as_str(), read.loader.as_deref(), read.mods), ("1.20.1", Some("47.4.0"), 1));
-    // Y ya trae el servidor puesto en Multijugador, cada uno con su dirección.
+    // And it already has the server added in Multiplayer, each with its address.
     let list = unpacked(&kit.path, "overrides/servers.dat");
     assert!(list.ends_with(&[told.address.unwrap().as_bytes(), &[0, 0]].concat()));
     let own = engine.kit(&id).await.unwrap();
@@ -452,129 +452,133 @@ async fn prepara_los_mods_para_el_launcher_de_un_amigo() {
     assert_eq!((one["path"].as_str(), one["fileSize"].as_u64()), (Some("mods/create-1.0.jar"), Some(create.len() as u64)));
     assert_eq!(one["hashes"]["sha1"].as_str().map(str::len), Some(40));
 
-    // A uno de plugins se entra con el Minecraft de siempre.
-    let plain = installed(&engine, basic("Isla")).await;
+    // A plugin server is joined with plain Minecraft.
+    let plain = installed(&engine, basic("Island")).await;
     assert!(engine.has_kit(&id) && !engine.has_kit(&plain));
-    assert!(engine.kit(&plain).await.unwrap_err().to_string().contains("no lleva mods"));
+    assert!(engine.kit(&plain).await.unwrap_err().to_string().contains("has no mods"));
     friend.shutdown().await;
     engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn pone_al_dia_un_modpack_sin_perder_el_mundo_y_sabe_volver() {
-    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("al-dia"), Folder::new("al-dia-pc"));
+async fn updates_a_modpack_keeping_the_world_and_can_go_back() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("up-to-date"), Folder::new("up-to-date-pc"));
     let files = origin::handmade(&disk.0.join("servidores"));
     std::fs::remove_dir_all(files.join("mods")).unwrap();
-    let mine = ("registro.jar".to_string(), pc::plain("forge", "registro", "Registro de bloques"));
+    let mine = ("registry.jar".to_string(), pc::plain("forge", "registry", "Block registry"));
     for (file, body) in pc::dozen("1").iter().chain([&mine]) {
         put(&files, &format!("mods/{file}"), body);
     }
-    std::fs::rename(files.join("mods/hornos-1.jar"), files.join("mods/hornos-1.jar.disabled")).unwrap();
+    std::fs::rename(files.join("mods/furnaces-1.jar"), files.join("mods/furnaces-1.jar.disabled")).unwrap();
     let instance = pc::instance(&disk.0, "v3.3", "47.4.0", &pc::dozen("1"));
     let places = Places { launchers: vec![disk.0.join("instances")], ..Places::default() };
     let engine = open_at(&home.0, &origin, places).await.unwrap();
 
-    // Se sabe qué modpack es porque se juega con él en este PC. Si allí ya es
-    // otra versión, se sabe el modpack y no cuál tiene el servidor.
+    // It is known which modpack it is because it is played on this PC. If it is already another
+    // version there, the modpack is known but not which one the server has.
     pc::instance(&disk.0, "v3.4", "47.4.0", &pc::dozen("2"));
     let pack = engine.look("minecraft", &files).await.unwrap().pack.unwrap();
-    assert_eq!((pack.title.as_str(), pack.version.as_str()), ("Zombis", ""));
+    assert_eq!((pack.title.as_str(), pack.version.as_str()), ("Zombies", ""));
     pc::instance(&disk.0, "v3.3", "47.4.0", &pc::dozen("1"));
     let found = engine.look("minecraft", &files).await.unwrap();
     let pack = found.pack.clone().unwrap();
-    assert_eq!((pack.title.as_str(), pack.version.as_str(), found.mods), ("Zombis", "v3.3", 11));
-    let id = installed(&engine, new("Zombis", NewWay::Import(found.into()))).await;
+    assert_eq!((pack.title.as_str(), pack.version.as_str(), found.mods), ("Zombies", "v3.3", 11));
+    let id = installed(&engine, new("Zombies", NewWay::Import(found.into()))).await;
     let old = view(&engine, &id);
     assert_eq!(old.record.pack.as_ref().unwrap().version, "v3.3");
-    assert_eq!((old.record.from_pack.len(), old.record.from_pack.contains("registro.jar")), (11, false));
+    assert_eq!((old.record.from_pack.len(), old.record.from_pack.contains("registry.jar")), (11, false));
     assert!(engine.update_addons(&id).await.unwrap_err().to_string().contains("modpack"));
     let root = engine.server_folder(&id).unwrap();
-    // Uno que se metió a mano en la carpeta, sin que la ventana lo sepa todavía.
-    let kites = ("mods/cometas.jar", pc::plain("forge", "cometas", "Cometas"));
+    // One added to the folder by hand, without the window knowing yet.
+    let kites = ("mods/kites.jar", pc::plain("forge", "kites", "Kites"));
     [&root, &files].iter().for_each(|dir| put(dir, kites.0, &kites.1));
     let before = photo(&root);
     let mods = |view: &ServerView| view.addons.iter().map(|a| (a.file.clone(), a.enabled)).collect::<BTreeMap<_, _>>();
-    let all_old = mods(&old).into_iter().chain([("cometas.jar".to_string(), true)]).collect::<BTreeMap<_, _>>();
+    let all_old = mods(&old).into_iter().chain([("kites.jar".to_string(), true)]).collect::<BTreeMap<_, _>>();
 
-    // Lo que no es ese modpack no entra, y no se toca nada.
-    let other = disk.0.join("otro.zip");
+    // What is not that modpack does not get in, and nothing is touched.
+    let other = disk.0.join("another.zip");
     std::fs::write(&other, pc::server_pack("1.0")).unwrap();
     let refused = engine.change_pack(&id, PackFrom::File(other)).await.unwrap_err().to_string();
-    assert!(refused.contains("otro modpack") && refused.contains("0 de los 10"), "{refused}");
-    // Y si falla a la mitad, todo vuelve a su sitio.
-    let mut next: Vec<_> = pc::dozen("2").into_iter().filter(|(file, _)| file != "jaulas-1.jar").collect();
-    next.push(("lunas.jar".into(), pc::plain("forge", "lunas", "Lunas")));
+    assert!(refused.contains("another modpack") && refused.contains("0 of the 10"), "{refused}");
+    // And if it fails halfway, everything goes back to its place.
+    let mut next: Vec<_> = pc::dozen("2").into_iter().filter(|(file, _)| file != "cages-1.jar").collect();
+    next.push(("moons.jar".into(), pc::plain("forge", "moons", "Moons")));
     pc::instance(&disk.0, "v3.4", "47.4.99", &next);
     let broken = engine.change_pack(&id, PackFrom::File(instance.clone())).await.unwrap_err();
-    assert!(format!("{broken:#}").contains("Todo quedó como estaba"), "{broken:#}");
+    assert!(format!("{broken:#}").contains("Everything stayed as it was"), "{broken:#}");
     assert_eq!(photo(&root), before);
     assert_eq!(view(&engine, &id).record.pack, old.record.pack);
     on(&engine, &id).await;
     off(&engine, &id).await;
 
-    // Ahora sí: la instancia ya está al día y pide otra compilación de Forge.
+    // Now it is: the instance is up to date and asks for another Forge build.
     pc::instance(&disk.0, "v3.4", "47.4.10", &next);
     let change = engine.change_pack(&id, PackFrom::File(instance.clone())).await.unwrap();
-    assert_eq!((change.version.as_str(), change.updated), ("v3.4", vec!["Armas".to_string()]));
-    assert_eq!((change.added, change.removed), (vec!["Lunas".to_string()], vec!["Jaulas".to_string()]));
-    assert_eq!((change.kept, change.waiting), (["Cometas", "Registro de bloques"].map(String::from).to_vec(), false));
+    assert_eq!((change.version.as_str(), change.updated), ("v3.4", vec!["Weapons".to_string()]));
+    assert_eq!((change.added, change.removed), (vec!["Moons".to_string()], vec!["Cages".to_string()]));
+    assert_eq!((change.kept, change.waiting), (["Block registry", "Kites"].map(String::from).to_vec(), false));
     let now = view(&engine, &id);
     assert_eq!((now.record.loader.as_deref(), now.record.pack.as_ref().unwrap().version.as_str()), (Some("47.4.10"), "v3.4"));
     let here = mods(&now);
-    assert_eq!((here.get("armas-2.jar"), here.get("armas-1.jar"), here.get("jaulas-1.jar")), (Some(&true), None, None));
-    assert_eq!((here.get("registro.jar"), here.get("hornos-1.jar")), (Some(&true), Some(&false)), "lo del usuario sigue igual");
-    assert_eq!(text(root.join("config/zombis.toml")), "version = v3.4\n");
-    assert_eq!(text(root.join("mundo/level.dat")), "mundo de siempre");
+    assert_eq!((here.get("weapons-2.jar"), here.get("weapons-1.jar"), here.get("cages-1.jar")), (Some(&true), None, None));
+    assert_eq!(
+        (here.get("registry.jar"), here.get("furnaces-1.jar")),
+        (Some(&true), Some(&false)),
+        "what is the user's stays the same"
+    );
+    assert_eq!(text(root.join("config/zombies.toml")), "version = v3.4\n");
+    assert_eq!(text(root.join("realm/level.dat")), "usual world");
     let before = now.record.before.as_ref().unwrap();
     assert!(before.version == "v3.3" && now.backups.iter().any(|b| b.file == before.copy));
     assert!(matches!(&now.events[0].what, What::PackChanged { version, .. } if version == "v3.4"));
     on(&engine, &id).await;
-    assert_eq!(view(&engine, &id).backups.len(), now.backups.len(), "ese mundo ya estaba en la copia de antes");
-    assert!(engine.undo_pack(&id, false).await.is_err(), "encendido no");
+    assert_eq!(view(&engine, &id).backups.len(), now.backups.len(), "that world was already in the previous backup");
+    assert!(engine.undo_pack(&id, false).await.is_err(), "not while it is on");
     off(&engine, &id).await;
 
-    // Volver trae los mods y el mundo de entonces, y lo de ahora queda en una copia.
-    put(&root, "mundo/level.dat", "mundo con lunas");
+    // Going back brings the mods and the world from then, and the current one is kept in a backup.
+    put(&root, "realm/level.dat", "world with moons");
     let copies = view(&engine, &id).backups.len();
     let then = |view: &ServerView| view.record.pack_then(view.backups.last().unwrap().at).map(String::from);
-    assert_eq!(then(&view(&engine, &id)).as_deref(), Some("v3.3"), "esa copia es de cuando llevaba otros mods");
+    assert_eq!(then(&view(&engine, &id)).as_deref(), Some("v3.3"), "that backup is from when it had other mods");
     engine.undo_pack(&id, false).await.unwrap();
     let again = view(&engine, &id);
     assert_eq!((mods(&again), &again.record.pack, &again.record.loader), (all_old, &old.record.pack, &old.record.loader));
-    assert_eq!(then(&again), None, "y ahora vuelve a llevar los mismos");
-    assert_eq!(text(root.join("mundo/level.dat")), "mundo de siempre");
+    assert_eq!(then(&again), None, "and now it has the same ones again");
+    assert_eq!(text(root.join("realm/level.dat")), "usual world");
     assert_eq!((again.record.before.as_ref(), again.backups.len()), (None, copies + 1));
     assert_eq!(photo(&root.join("mods")), photo(&files.join("mods")));
-    assert!(engine.undo_pack(&id, false).await.is_err(), "solo una vez");
+    assert!(engine.undo_pack(&id, false).await.is_err(), "only once");
     on(&engine, &id).await;
     off(&engine, &id).await;
 
-    // Si al cambiar no había mundo, el que haya después es de la versión nueva:
-    // al volver se aparta en una copia.
-    std::fs::remove_dir_all(root.join("mundo")).unwrap();
+    // If there was no world when changing, any later one is from the new version: on going back it
+    // is set aside in a backup.
+    std::fs::remove_dir_all(root.join("realm")).unwrap();
     engine.change_pack(&id, PackFrom::File(instance.clone())).await.unwrap();
-    put(&root, "mundo/level.dat", "mundo que empezó con la v3.4");
+    put(&root, "realm/level.dat", "world that started with v3.4");
     let copies = view(&engine, &id).backups.len();
     engine.undo_pack(&id, false).await.unwrap();
-    assert_eq!((root.join("mundo").exists(), view(&engine, &id).backups.len()), (false, copies + 1));
+    assert_eq!((root.join("realm").exists(), view(&engine, &id).backups.len()), (false, copies + 1));
     assert_eq!(photo(&root.join("mods")), photo(&files.join("mods")));
 
-    // Quien prefiera cuidar los mods uno a uno, puede.
+    // Whoever prefers to look after the mods one by one can.
     engine.leave_pack(&id).await.unwrap();
     assert_eq!(view(&engine, &id).record.pack, None);
     engine.shutdown().await;
-    let later = Folder::new("al-dia-luego");
+    let later = Folder::new("up-to-date-later");
     photo(&home.0.join("servidores")).iter().for_each(|(file, body)| put(&later.0.join("servidores"), file, body));
     let places = Places { launchers: vec![disk.0.join("instances")], ..Places::default() };
     let engine = open_at(&later.0, &origin, places).await.unwrap();
-    until(&engine, "los mods", |s| !s.servers[0].addons.is_empty()).await;
+    until(&engine, "the mods", |s| !s.servers[0].addons.is_empty()).await;
     engine.shutdown().await;
-    assert_eq!(view(&engine, &id).record.pack, None, "y no se le vuelve a poner");
+    assert_eq!(view(&engine, &id).record.pack, None, "and it is not added again");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
-    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("sitios"));
+async fn searches_mods_on_several_sites_and_says_what_they_are() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("sites"));
     let engine = open(&home.0, &origin).await.unwrap();
     let paper = installed(&engine, basic("Plugins")).await;
     let forge = installed(&engine, scratch("Mods", "forge", "26.3")).await;
@@ -584,10 +588,10 @@ async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
     let short = |all: &[Project]| all.iter().map(|p| (p.title.clone(), p.provider)).collect::<Vec<_>>();
     let all = engine.search_addons(&paper, &engine.sites(&paper), Query::of("")).await.unwrap();
     assert!(all.failed.is_empty());
-    assert_eq!(all.found.iter().filter(|p| p.title == "Chunky").count(), 1, "el que está en dos sitios sale una vez");
+    assert_eq!(all.found.iter().filter(|p| p.title == "Chunky").count(), 1, "the one that is in two places comes up once");
     assert!(short(&all.found).contains(&("EssentialsX".into(), Provider::Hangar)));
 
-    // Cada orden se pide con el nombre que le da cada sitio.
+    // Each order is requested by the name each site gives it.
     let sites = engine.sites(&paper);
     let by = async |sort| engine.search_addons(&paper, &sites, Query { sort, ..Query::of("") }).await.unwrap();
     for sort in [Sort::Popularity, Sort::Downloads, Sort::Updated, Sort::Newest] {
@@ -595,17 +599,17 @@ async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
         assert!(other.failed.is_empty() && other.found.len() == all.found.len(), "{sort:?}: {:?}", other.failed);
     }
     let most = by(Sort::Downloads).await.found;
-    assert!(most.is_sorted_by_key(|p| std::cmp::Reverse(p.downloads)), "mezclados siguen en orden");
-    assert_eq!(by(Sort::Newest).await.found[0].title, "Biblioteca común");
+    assert!(most.is_sorted_by_key(|p| std::cmp::Reverse(p.downloads)), "mixed, they stay in order");
+    assert_eq!(by(Sort::Newest).await.found[0].title, "Common library");
 
     let only = engine.search_addons(&paper, &[Provider::Hangar], Query::of("essentials")).await.unwrap().found;
     assert_eq!(engine.detail(&only[0]).await.unwrap().body[0], Block::Title("EssentialsX".into()));
     engine.add_addon(&paper, &only[0], None).await.unwrap();
     let voice = engine.search_addons(&paper, &[Provider::Modrinth], Query::of("voice")).await.unwrap().found.remove(0);
     let detail = engine.detail(&voice).await.unwrap();
-    assert!(detail.body.contains(&Block::Title("Qué trae".into())), "{:?}", detail.body);
-    assert!(detail.body.contains(&Block::Item("Voz por cercanía".into())), "{:?}", detail.body);
-    assert_eq!(detail.links, [("Código", "https://github.com/alguien/voicechat".to_string())]);
+    assert!(detail.body.contains(&Block::Title("What it brings".into())), "{:?}", detail.body);
+    assert!(detail.body.contains(&Block::Item("Proximity voice".into())), "{:?}", detail.body);
+    assert_eq!(detail.links, [("Code", "https://github.com/someone/voicechat".to_string())]);
 
     let create = engine.search_addons(&forge, &[Provider::Modrinth], Query::of("create")).await.unwrap().found.remove(0);
     let uploads = engine.uploads(&forge, &create).await.unwrap();
@@ -616,20 +620,20 @@ async fn busca_mods_en_varios_sitios_y_cuenta_que_son() {
     let fresh = engine.update_addons(&forge).await.unwrap();
     let file = || view(&engine, &forge).addons.iter().map(|a| a.file.clone()).collect::<Vec<_>>();
     assert_eq!((fresh, file()), (vec!["Create".to_string()], vec!["create-2.0.jar".to_string()]));
-    // Y se puede volver a una versión anterior, sin dejar las dos.
+    // And it is possible to go back to a previous version, without leaving both.
     engine.switch_addon(&forge, "create-2.0.jar", &uploads[1]).await.unwrap();
     assert_eq!((file(), engine.unnamed(&forge)), (vec!["create-1.0.jar".to_string()], 0));
 
-    // CurseForge se abre en el navegador, con el Minecraft del servidor puesto.
+    // CurseForge opens in the browser, with the server's Minecraft set.
     let page = engine.curseforge(&forge, "just enough", Sort::Relevance).unwrap();
     assert!(page.starts_with("https://www.curseforge.com/minecraft/search?") && page.contains("&version=26.3&"), "{page}");
     assert!(engine.curseforge(&paper, "", Sort::Relevance).unwrap().contains("class=bukkit-plugins"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn reconoce_los_mods_que_llegan_a_descargas() {
-    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("llegan"));
-    let (disk, down) = (Folder::new("llegan-prism"), Folder::new("llegan-bajados"));
+async fn recognizes_the_mods_that_arrive_in_downloads() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("arrive"));
+    let (disk, down) = (Folder::new("arrive-prism"), Folder::new("arrive-downloaded"));
     let places = Places { launchers: vec![pc::prism(&disk.0)], downloads: Some(down.0.clone()), ..Places::default() };
     let engine = open_at(&home.0, &origin, places).await.unwrap();
     let id = installed(&engine, scratch("Mods", "forge", "1.20.1")).await;
@@ -644,78 +648,78 @@ async fn reconoce_los_mods_que_llegan_a_descargas() {
     put(&down.0, "jei-1.0.jar", addon("jei", "1.0"));
     put(&down.0, "jei-1.0 (1).jar", addon("jei", "1.0"));
     put(&down.0, "plugin.jar", addon("chunky", "1.0"));
-    put(&down.0, "otra-cosa.jar", origin::packed(&[("nada.txt", b"nada")]));
-    let fabric = down.0.join("solo-fabric.jar");
+    put(&down.0, "something-else.jar", origin::packed(&[("nothing.txt", b"nothing")]));
+    let fabric = down.0.join("fabric-only.jar");
     std::fs::write(&fabric, pc::plain("fabric", "modmenu", "Mod Menu")).unwrap();
     assert_eq!(seen().await, [("Just Enough Items (JEI)".to_string(), None)]);
 
-    // Modrinth no lo conoce, y el launcher del usuario sí.
+    // Modrinth does not know it, and the user's launcher does.
     engine.add_addon_file(&id, &down.0.join("jei-1.0.jar")).await.unwrap();
     let jei = view(&engine, &id).addons[0].record.clone().unwrap();
     assert_eq!((jei.provider, jei.page.as_str()), (Provider::CurseForge, "https://www.curseforge.com/projects/101"));
     assert!(seen().await.is_empty());
 
-    // Otra versión ocupa el lugar de la que había.
+    // Another version takes the place of the one that was there.
     put(&down.0, "jei-2.0.jar", addon("jei", "2.0"));
     assert_eq!(seen().await, [("Just Enough Items (JEI)".to_string(), Some("jei-1.0.jar".to_string()))]);
     engine.add_addon_file(&id, &down.0.join("jei-2.0.jar")).await.unwrap();
     let files: Vec<String> = view(&engine, &id).addons.iter().map(|a| a.file.clone()).collect();
     assert_eq!(files, ["jei-2.0.jar"]);
-    assert!(seen().await.is_empty(), "no ofrece volver al más viejo");
+    assert!(seen().await.is_empty(), "does not offer to go back to the oldest one");
 
     let wrong = engine.add_addon_file(&id, &fabric).await.unwrap_err().to_string();
-    assert_eq!(wrong, "Mod Menu es para Fabric, y este servidor usa Forge.");
+    assert_eq!(wrong, "Mod Menu is for Fabric, and this server uses Forge.");
 
-    // Si a uno le falta otro, se sabe cuál.
+    // If one is missing another, it is known which.
     assert!(engine.lacking(&id).is_empty());
-    let needy = "[[mods]]\nmodId=\"tren\"\ndisplayName=\"Trenes\"\n[[dependencies.tren]]\nmodId=\"railways\"\nmandatory=true\n";
-    put(&down.0, "tren.jar", origin::packed(&[("META-INF/mods.toml", needy.as_bytes())]));
-    engine.add_addon_file(&id, &down.0.join("tren.jar")).await.unwrap();
-    assert_eq!(engine.lacking(&id), [("railways".to_string(), vec!["Trenes".to_string()])]);
-    // No se sabe nada de su página: a quien entre se le dice que lo ponga.
+    let needy = "[[mods]]\nmodId=\"train\"\ndisplayName=\"Trains\"\n[[dependencies.train]]\nmodId=\"railways\"\nmandatory=true\n";
+    put(&down.0, "train.jar", origin::packed(&[("META-INF/mods.toml", needy.as_bytes())]));
+    engine.add_addon_file(&id, &down.0.join("train.jar")).await.unwrap();
+    assert_eq!(engine.lacking(&id), [("railways".to_string(), vec!["Trains".to_string()])]);
+    // Nothing is known about its page: whoever joins is told to install it.
     let told = view(&engine, &id);
     let told: Vec<&str> = told.addons.iter().filter(|a| a.for_friends()).map(|a| a.title()).collect();
-    assert!(told.contains(&"Trenes"), "{told:?}");
+    assert!(told.contains(&"Trains"), "{told:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cambia_el_arranque_y_las_propiedades() {
-    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("arranque"));
+async fn changes_startup_and_properties() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("own-startup"));
     let engine = open(&home.0, &origin).await.unwrap();
-    let id = installed(&engine, basic("Avanzado")).await;
+    let id = installed(&engine, basic("Advanced")).await;
     let files = engine.server_folder(&id).unwrap();
 
     let usual = engine.usual_startup(&id).unwrap();
     assert_eq!((usual.java.as_str(), usual.jvm.as_str(), usual.start.as_str()), ("Java 25", "-XX:+UseG1GC", "-jar server.jar"));
-    let mine = Startup { jvm: "-Xmx2G -Dmi.opcion=\"con espacio\"".into(), args: "--extra".into(), ..Startup::default() };
+    let mine = Startup { jvm: "-Xmx2G -Dmy.option=\"with space\"".into(), args: "--extra".into(), ..Startup::default() };
     engine.set_startup(&id, &mine).unwrap();
-    assert_eq!(view(&engine, &id).record.memory, 2048, "la memoria va a su propio ajuste");
-    assert!(engine.command_line(&id).unwrap().contains("\"-Dmi.opcion=con espacio\""), "{}", engine.command_line(&id).unwrap());
-    let old = origin::java_home(&home.0.join("java-viejo"), "17");
+    assert_eq!(view(&engine, &id).record.memory, 2048, "memory goes to its own setting");
+    assert!(engine.command_line(&id).unwrap().contains("\"-Dmy.option=with space\""), "{}", engine.command_line(&id).unwrap());
+    let old = origin::java_home(&home.0.join("java-old"), "17");
     let error = engine.set_startup(&id, &Startup { java: old.display().to_string(), ..mine.clone() }).unwrap_err();
-    assert!(error.to_string().contains("necesita el 25"), "{error}");
+    assert!(error.to_string().contains("needs 25"), "{error}");
 
     engine.start(&id).await.unwrap();
     phase(&engine, Phase::On).await;
-    let args = text(files.join("argumentos.txt"));
+    let args = text(files.join("arguments.txt"));
     let args: Vec<&str> = args.lines().collect();
     assert!(
-        args.contains(&"-Xmx2048M") && args.contains(&"-Dmi.opcion=con espacio") && !args.contains(&"-XX:+UseG1GC"),
+        args.contains(&"-Xmx2048M") && args.contains(&"-Dmy.option=with space") && !args.contains(&"-XX:+UseG1GC"),
         "{args:?}"
     );
     assert_eq!(args.last(), Some(&"--extra"));
 
-    // Cada propiedad trae el control que le toca.
+    // Each property comes with its proper control.
     let find = |key: &str| engine.properties(&id).unwrap().into_iter().find(|p| p.key == key);
     assert!(find("rcon.password").is_none_or(|p| p.secret));
     let flight = find("allow-flight").unwrap();
     assert!(matches!(flight.input, Input::Toggle), "{flight:?}");
     engine.set_property(&id, "allow-flight", Value::Bool(true)).unwrap();
     assert_eq!(find("allow-flight").unwrap().value, Value::Bool(true));
-    assert!(engine.set_property(&id, "allow-flight", Value::Text("quizá".into())).is_err());
-    assert!(engine.set_property(&id, "no-existe", Value::Bool(true)).is_err());
-    assert!(engine.set_property(&id, "level-name", Value::Text("../fuera".into())).is_err());
-    // La que ya tiene su ajuste cambia ese ajuste.
+    assert!(engine.set_property(&id, "allow-flight", Value::Text("perhaps".into())).is_err());
+    assert!(engine.set_property(&id, "does-not-exist", Value::Bool(true)).is_err());
+    assert!(engine.set_property(&id, "level-name", Value::Text("../outside".into())).is_err());
+    // The one that already has its setting changes that setting.
     engine.set_property(&id, "max-players", Value::Int(7)).unwrap();
     assert_eq!(view(&engine, &id).record.settings.get("jugadores"), Some(&Value::Int(7)));
     assert!(view(&engine, &id).restart_needed);
@@ -727,71 +731,71 @@ async fn cambia_el_arranque_y_las_propiedades() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn se_actualiza_desde_internet() {
-    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("nueva"));
+async fn updates_from_the_internet() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("new"));
     let engine = open(&home.0, &origin).await.unwrap();
-    let program = home.0.join("programa").join("bonfire.exe");
-    put(&home.0, "programa/bonfire.exe", "la de antes");
-    // Mientras no haya nada publicado, el sitio no tiene ni el aviso.
+    let program = home.0.join("program").join("bonfire.exe");
+    put(&home.0, "program/bonfire.exe", "the previous one");
+    // While nothing is published, the site does not even have the notice.
     assert_eq!(engine.look_for_update(&program).await.unwrap(), None);
     origin.released.store(true, Ordering::Relaxed);
     let fresh = engine.look_for_update(&program).await.unwrap().unwrap();
     assert_eq!((fresh.notice.version.as_str(), fresh.notice.notes.len()), ("9.9.9", 1));
     origin.corrupt.store(true, Ordering::Relaxed);
     assert!(engine.install_update(&fresh, &program, &|_, _| {}).await.is_err());
-    assert_eq!(text(program.clone()), "la de antes");
+    assert_eq!(text(program.clone()), "the previous one");
     origin.corrupt.store(false, Ordering::Relaxed);
     engine.install_update(&fresh, &program, &|_, _| {}).await.unwrap();
-    assert!(text(program).starts_with("jar de bonfire nuevo"));
+    assert!(text(program).starts_with("jar of new bonfire"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn el_acceso_directo_enciende_ese_servidor() {
-    let (origin, home, desk) = (Origin::start(0, Duration::ZERO).await, Folder::new("atajo"), Folder::new("escritorio"));
+async fn the_shortcut_turns_on_that_server() {
+    let (origin, home, desk) = (Origin::start(0, Duration::ZERO).await, Folder::new("shortcut"), Folder::new("desktop"));
     std::fs::create_dir_all(&desk.0).unwrap();
     let places = Places { desktop: Some(desk.0.clone()), ..Places::default() };
     let engine = open_at(&home.0, &origin, places).await.unwrap();
-    let id = installed(&engine, basic("¿Quién juega?")).await;
+    let id = installed(&engine, basic("Who plays?")).await;
     if cfg!(windows) {
         let link = engine.shortcut(&id, &origin::fake_server()).unwrap();
-        assert_eq!(link, desk.0.join("¿Quién juega.lnk"));
-        // Si el nombre ya es de otro, ese no se pisa; el propio se renueva.
-        put(&desk.0, "¿Quién juega.lnk", "de otro programa");
+        assert_eq!(link, desk.0.join("Who plays.lnk"));
+        // If the name already belongs to another, that one is not overwritten; its own is renewed.
+        put(&desk.0, "Who plays.lnk", "from another program");
         for _ in 0..2 {
             let link = engine.shortcut(&id, &origin::fake_server()).unwrap();
-            assert_eq!(link.file_name().unwrap().to_string_lossy(), "¿Quién juega (2).lnk");
+            assert_eq!(link.file_name().unwrap().to_string_lossy(), "Who plays (2).lnk");
         }
-        assert_eq!(text(desk.0.join("¿Quién juega.lnk")), "de otro programa");
+        assert_eq!(text(desk.0.join("Who plays.lnk")), "from another program");
         assert!(home.0.join("servidores").join(&id).join("icono.ico").exists());
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn se_abre_con_el_pc_solo_si_se_pide() {
-    let (origin, home, start) = (Origin::start(0, Duration::ZERO).await, Folder::new("inicio"), Folder::new("inicio-pc"));
+async fn opens_with_the_pc_only_if_asked() {
+    let (origin, home, start) = (Origin::start(0, Duration::ZERO).await, Folder::new("startup"), Folder::new("startup-pc"));
     std::fs::create_dir_all(&start.0).unwrap();
-    let away = open(&home.0.join("sin"), &origin).await.unwrap();
-    assert_eq!(away.opens_with_pc(), None, "sin esa carpeta no se ofrece");
+    let away = open(&home.0.join("without"), &origin).await.unwrap();
+    assert_eq!(away.opens_with_pc(), None, "without that folder it is not offered");
     let places = Places { startup: Some(start.0.clone()), ..Places::default() };
-    let engine = open_at(&home.0.join("con"), &origin, places).await.unwrap();
+    let engine = open_at(&home.0.join("with"), &origin, places).await.unwrap();
     assert_eq!(engine.opens_with_pc(), Some(false));
-    let (old, now) = (start.0.join("viejo.exe"), origin::fake_server());
+    let (old, now) = (start.0.join("old.exe"), origin::fake_server());
     engine.mend_startup(&now);
-    assert_eq!(engine.opens_with_pc(), Some(false), "nadie lo pidió");
+    assert_eq!(engine.opens_with_pc(), Some(false), "nobody asked for it");
     #[cfg(windows)]
     {
         use engine::shortcut::{HIDDEN, read_link};
-        // Windows puede devolver la misma ruta escrita de otra manera.
+        // Windows may return the same path written another way.
         let same = |a: &Path, b: &Path| a.canonicalize().unwrap() == b.canonicalize().unwrap();
         let link = start.0.join("bonfire.lnk");
         std::fs::write(&old, "").unwrap();
         engine.open_with_pc(true, &old).unwrap();
         assert_eq!(engine.opens_with_pc(), Some(true));
-        // Con otra copia abierta, manda la que se eligió.
+        // With another copy open, the chosen one is in charge.
         engine.mend_startup(&now);
         let (target, words) = read_link(&link).unwrap();
         assert!(same(&target, &old) && words == HIDDEN, "{} {words}", target.display());
-        // Si esa ya no está, la relevan.
+        // If that one is gone, another takes over.
         std::fs::remove_file(&old).unwrap();
         engine.mend_startup(&now);
         assert!(same(&read_link(&link).unwrap().0, &now));

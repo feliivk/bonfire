@@ -1,37 +1,43 @@
-//! El dibujo de la fogata, en píxeles. Se genera aquí para que la ventana, el
-//! icono del servidor dentro del juego y el del programa sean el mismo fuego.
+//! The campfire drawing, in pixels. It is generated here so that the window's, the server icon
+//! inside the game and the program's are the same fire.
 
 use crate::drawings::DRAWINGS;
 use anyhow::{Context, Result};
+use i18n::t;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, Rgba, RgbaImage, imageops};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::TAU;
 use std::io::Cursor;
 
-/// El color del fuego de cada servidor.
+/// The color of each server's fire. What gets saved keeps the names of the first versions.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
 pub enum Flame {
     #[default]
-    Brasa,
-    Sol,
-    Musgo,
-    Alma,
-    Lavanda,
-    Cereza,
+    #[serde(rename = "brasa")]
+    Ember,
+    #[serde(rename = "sol")]
+    Sun,
+    #[serde(rename = "musgo")]
+    Moss,
+    #[serde(rename = "alma")]
+    Soul,
+    #[serde(rename = "lavanda")]
+    Lavender,
+    #[serde(rename = "cereza")]
+    Cherry,
 }
 
 impl Flame {
-    pub const ALL: [Flame; 6] = [Flame::Brasa, Flame::Sol, Flame::Musgo, Flame::Alma, Flame::Lavanda, Flame::Cereza];
+    pub const ALL: [Flame; 6] = [Flame::Ember, Flame::Sun, Flame::Moss, Flame::Soul, Flame::Lavender, Flame::Cherry];
 
     pub fn id(self) -> &'static str {
         match self {
-            Flame::Brasa => "brasa",
-            Flame::Sol => "sol",
-            Flame::Musgo => "musgo",
-            Flame::Alma => "alma",
-            Flame::Lavanda => "lavanda",
-            Flame::Cereza => "cereza",
+            Flame::Ember => "brasa",
+            Flame::Sun => "sol",
+            Flame::Moss => "musgo",
+            Flame::Soul => "alma",
+            Flame::Lavender => "lavanda",
+            Flame::Cherry => "cereza",
         }
     }
 
@@ -41,45 +47,45 @@ impl Flame {
 
     pub fn label(self) -> &'static str {
         match self {
-            Flame::Brasa => "Brasa",
-            Flame::Sol => "Sol",
-            Flame::Musgo => "Musgo",
-            Flame::Alma => "Alma",
-            Flame::Lavanda => "Lavanda",
-            Flame::Cereza => "Cereza",
+            Flame::Ember => t!("Ember"),
+            Flame::Sun => t!("Sun"),
+            Flame::Moss => t!("Moss"),
+            Flame::Soul => t!("Soul"),
+            Flame::Lavender => t!("Lavender"),
+            Flame::Cherry => t!("Cherry"),
         }
     }
 
-    /// De fuera hacia dentro: borde, cuerpo, corazón y punta de luz.
+    /// From outside in: edge, body, heart and tip of light.
     pub(crate) fn tones(self) -> [Rgb; 4] {
         match self {
-            Flame::Brasa => [0xb8331f, 0xf0692a, 0xffb347, 0xfff0c2],
-            Flame::Sol => [0xb5661a, 0xf0a51f, 0xffd75a, 0xfff7d0],
-            Flame::Musgo => [0x1f7a45, 0x43b562, 0x9fe07a, 0xeefbd0],
-            Flame::Alma => [0x146a86, 0x23a7c4, 0x7de3ea, 0xe6fdf8],
-            Flame::Lavanda => [0x5b3fa6, 0x8f6be0, 0xc7a8fb, 0xf5ebff],
-            Flame::Cereza => [0x9c1f4a, 0xe0456f, 0xff93a5, 0xffe6e2],
+            Flame::Ember => [0xb8331f, 0xf0692a, 0xffb347, 0xfff0c2],
+            Flame::Sun => [0xb5661a, 0xf0a51f, 0xffd75a, 0xfff7d0],
+            Flame::Moss => [0x1f7a45, 0x43b562, 0x9fe07a, 0xeefbd0],
+            Flame::Soul => [0x146a86, 0x23a7c4, 0x7de3ea, 0xe6fdf8],
+            Flame::Lavender => [0x5b3fa6, 0x8f6be0, 0xc7a8fb, 0xf5ebff],
+            Flame::Cherry => [0x9c1f4a, 0xe0456f, 0xff93a5, 0xffe6e2],
         }
         .map(rgb)
     }
 }
 
-/// Lo que distingue a un servidor en la lista y dentro del juego.
+/// What tells a server apart in the list and inside the game.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Icon {
-    /// Su propio fuego.
+    /// Its own fire.
     #[default]
     Fire,
-    /// Uno de los dibujos de [`DRAWINGS`], con los colores de su fuego.
+    /// One of the drawings in [`DRAWINGS`], with the colors of its fire.
     Drawing(String),
-    /// Una imagen del usuario, guardada en `icono.png`. El número cambia con
-    /// cada imagen, para que la ventana no enseñe la anterior.
+    /// An image of the user's, saved in `icono.png`. The number changes with each image, so the
+    /// window does not show the previous one.
     Picture(u64),
 }
 
 impl Icon {
-    /// El nombre de un dibujo puede venir en un archivo de cualquiera.
+    /// A drawing's name may come in anyone's file.
     pub fn exists(&self) -> bool {
         match self {
             Icon::Drawing(id) => DRAWINGS.iter().any(|d| d.id == id),
@@ -104,7 +110,7 @@ pub(crate) fn put(img: &mut RgbaImage, x: i32, y: i32, c: Rgb) {
     }
 }
 
-/// Azar fijo: el mismo sitio da siempre el mismo número entre 0 y 1.
+/// Fixed randomness: the same spot always gives the same number between 0 and 1.
 pub(crate) fn hash(x: i32, y: i32, seed: u32) -> f32 {
     let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_mul(0xC2B2_AE3D);
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
@@ -112,8 +118,8 @@ pub(crate) fn hash(x: i32, y: i32, seed: u32) -> f32 {
     ((h ^ (h >> 15)) & 0xffff) as f32 / 65535.0
 }
 
-/// Ruido suave que se repite cada `period` hacia arriba, para que la
-/// animación vuelva al principio sin que se note.
+/// Soft noise that repeats every `period` upward, so the animation gets back to the start without
+/// it showing.
 pub(crate) fn noise(x: f32, y: f32, period: i32, seed: u32) -> f32 {
     let (x0, y0) = (x.floor(), y.floor());
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
@@ -125,26 +131,26 @@ pub(crate) fn noise(x: f32, y: f32, period: i32, seed: u32) -> f32 {
 }
 
 pub const FLAME_FRAMES: u32 = 12;
-/// La llama de la escena.
+/// The scene's flame.
 pub const FLAME: (u32, u32) = (26, 38);
-/// La que va junto al nombre en las listas.
+/// The one next to the name in lists.
 pub const SPARK: (u32, u32) = (12, 15);
 
-/// Un fotograma de la llama, sin los leños. `strength` va de 0 (chispas) a 1.
+/// One frame of the flame, without the logs. `strength` goes from 0 (sparks) to 1.
 fn flame(img: &mut RgbaImage, color: Flame, frame: u32, strength: f32) {
     let tones = color.tones();
     let (w, h) = (img.width() as f32, img.height() as f32);
     let t = frame as f32 / FLAME_FRAMES as f32;
     for py in 0..img.height() as i32 {
         for px in 0..img.width() as i32 {
-            let up = 1.0 - (py as f32 + 0.5) / h; // 0 abajo, 1 arriba
+            let up = 1.0 - (py as f32 + 0.5) / h; // 0 bottom, 1 top
             let height = up / strength.max(0.05);
             if height > 1.0 {
                 continue;
             }
             let sway = (TAU * (t + up * 0.9)).sin() * 1.6 * up;
             let x = px as f32 + 0.5 - w / 2.0 - sway;
-            // Gota: se abre un poco al salir de los leños y acaba en punta.
+            // Drop shape: opens a little as it leaves the logs and ends in a point.
             let belly = (1.0 - height).powf(0.72) * (0.74 + 0.5 * (height * 3.2).min(1.0));
             let radius = w * 0.44 * belly * strength.sqrt();
             let n = noise(px as f32 * 0.30 + 7.0, py as f32 * 0.21 + t * 6.0, 6, 11);
@@ -160,7 +166,7 @@ fn flame(img: &mut RgbaImage, color: Flame, frame: u32, strength: f32) {
             put(img, px, py, tones[tone]);
         }
     }
-    // Chispas que suben y se apagan.
+    // Sparks that rise and go out.
     for i in 0..5 {
         let life = (t + i as f32 * 0.2).fract();
         let x = w / 2.0 + (hash(i, 3, 5) - 0.5) * w * 0.8 + (TAU * (life + i as f32 * 0.3)).sin() * 1.5;
@@ -174,7 +180,7 @@ fn flame(img: &mut RgbaImage, color: Flame, frame: u32, strength: f32) {
 const BARK: [Rgb; 3] = [rgb(0x3a2420), rgb(0x5d3a2b), rgb(0x86573a)];
 const CUT: Rgb = rgb(0xc9935e);
 
-/// Dos leños cruzados y piedras. `glow` los tiñe si hay fuego encima.
+/// Two crossed logs and stones. `glow` tints them if there is fire on top.
 pub(crate) fn logs(img: &mut RgbaImage, cx: i32, base: i32, glow: Option<Flame>) {
     let warm = |c: Rgb, t: f32| glow.map_or(c, |f| mix(c, f.tones()[1], t));
     for i in 0..23 {
@@ -205,7 +211,7 @@ pub(crate) fn logs(img: &mut RgbaImage, cx: i32, base: i32, glow: Option<Flame>)
     }
 }
 
-/// Todos los fotogramas en fila, para animarlos con CSS.
+/// All the frames in a row, to animate them with CSS.
 pub fn flame_sheet(color: Flame, strength: f32, (w, h): (u32, u32)) -> RgbaImage {
     let mut sheet = RgbaImage::new(w * FLAME_FRAMES, h);
     for frame in 0..FLAME_FRAMES {
@@ -218,13 +224,14 @@ pub fn flame_sheet(color: Flame, strength: f32, (w, h): (u32, u32)) -> RgbaImage
 
 pub const CAMPER: (u32, u32) = (15, 16);
 
-/// Quien juega, sentado mirando a la derecha. Un nombre da siempre la misma
-/// cara; `light` le ilumina el lado del fuego.
+/// The player, sitting and facing right. A name always gives the same face; `light` lights up the
+/// side toward the fire.
 pub fn camper(name: &str, light: Option<Flame>) -> RgbaImage {
     const HAIR: [u32; 6] = [0x2c2024, 0x5a3423, 0x9a5b2c, 0xd9a441, 0xb5472f, 0x7d8a92];
     const SKIN: [u32; 5] = [0xf0c8a0, 0xdca77c, 0xb97f56, 0x8d5a3b, 0x5f3b2a];
     const SHIRT: [u32; 8] = [0xc4553f, 0xd98f3a, 0x5f9a56, 0x3f8f97, 0x4d6fb5, 0x8a63b0, 0xb9577f, 0xb8b19a];
-    // H pelo, h su sombra, S piel, s su sombra, E ojo, T ropa, t su sombra, P y p pantalón, B botas.
+    // H hair, h its shadow, S skin, s its shadow, E eye, T clothes, t their shadow, P and p pants,
+    // B boots.
     const SHORT: [&str; 6] = ["..HHHHH", ".HHHHHHH", ".HHHSSSS", ".hHSSSES", "..sSSSSS", "...sSSS"];
     const LONG: [&str; 6] = ["..HHHHH", ".HHHHHHH", ".HHHSSSS", ".HHSSSES", ".HHsSSSS", ".hHHsSS"];
     const CAP: [&str; 6] = ["..TTTTT", ".TTTTTTT", ".tttttttTT", ".hHSSSES", "..sSSSSS", "...sSSS"];
@@ -280,7 +287,7 @@ pub fn camper(name: &str, light: Option<Flame>) -> RgbaImage {
     img
 }
 
-/// El icono de 64×64 que se ve junto al servidor dentro del juego.
+/// The 64×64 icon shown next to the server inside the game.
 pub fn server_icon(color: Flame) -> RgbaImage {
     let mut small = RgbaImage::new(32, 32);
     let mut fire = RgbaImage::new(24, 29);
@@ -294,7 +301,7 @@ pub fn scale(img: &RgbaImage, times: u32) -> RgbaImage {
     imageops::resize(img, img.width() * times, img.height() * times, imageops::FilterType::Nearest)
 }
 
-/// Uno de los dibujos, a su tamaño de 16×16.
+/// One of the drawings, at its 16×16 size.
 pub fn drawing(id: &str, color: Flame) -> Option<RgbaImage> {
     let found = DRAWINGS.iter().find(|d| d.id == id)?;
     let tones = color.tones();
@@ -302,7 +309,7 @@ pub fn drawing(id: &str, color: Flame) -> Option<RgbaImage> {
     for (y, row) in found.rows.iter().enumerate() {
         for (x, mark) in row.chars().enumerate() {
             let tone = match mark {
-                // Más oscuro que el borde del fuego, para que se recorte bien.
+                // Darker than the edge of the fire, so it stands out well.
                 '#' => mix(tones[0], rgb(0x12181c), 0.45),
                 'o' => tones[1],
                 '+' => tones[2],
@@ -315,7 +322,7 @@ pub fn drawing(id: &str, color: Flame) -> Option<RgbaImage> {
     Some(img)
 }
 
-/// El icono de 64×64 de un servidor. `picture` es la imagen del usuario.
+/// A server's 64×64 icon. `picture` is the user's image.
 pub fn icon(icon: &Icon, color: Flame, picture: Option<&[u8]>) -> RgbaImage {
     match icon {
         Icon::Fire => None,
@@ -332,14 +339,14 @@ pub fn png(image: &RgbaImage) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
-/// Un .ico es una lista de PNG con sus tamaños delante.
+/// An .ico is a list of PNGs with their sizes in front.
 pub fn ico(images: &[RgbaImage]) -> Result<Vec<u8>> {
     let pngs = images.iter().map(png).collect::<Result<Vec<_>>>()?;
     let mut out = vec![0, 0, 1, 0];
     out.extend((images.len() as u16).to_le_bytes());
     let mut at = 6 + 16 * images.len() as u32;
     for (image, png) in images.iter().zip(&pngs) {
-        // 256 se escribe como 0.
+        // 256 is written as 0.
         let side = image.width() as u8;
         out.extend([side, side, 0, 0, 1, 0, 32, 0]);
         out.extend((png.len() as u32).to_le_bytes());
@@ -350,22 +357,22 @@ pub fn ico(images: &[RgbaImage]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Una imagen de fuera, que puede venir enorme o rota.
+/// An image from outside, which may come huge or broken.
 fn decode(raw: &[u8]) -> Result<DynamicImage> {
     let mut reader = ImageReader::new(Cursor::new(raw)).with_guessed_format()?;
     let mut limits = Limits::default();
     (limits.max_image_width, limits.max_image_height) = (Some(8192), Some(8192));
     reader.limits(limits);
-    reader.decode().context("Esa imagen no se puede leer. Prueba con un PNG o un JPG.")
+    reader.decode().context(t!("That image can't be read. Try a PNG or a JPG."))
 }
 
-/// Los dibujos en píxeles se agrandan sin emborronarlos.
+/// Pixel drawings are enlarged without blurring them.
 fn resize(img: &RgbaImage, w: u32, h: u32) -> RgbaImage {
     let grows = w > img.width() || h > img.height();
     imageops::resize(img, w.max(1), h.max(1), if grows { imageops::FilterType::Nearest } else { imageops::FilterType::Lanczos3 })
 }
 
-/// La imagen entera dentro de un cuadrado, en PNG. Para los dibujos de los mods.
+/// The whole image inside a square, as PNG. For the mods' drawings.
 pub fn thumbnail(raw: &[u8], side: u32) -> Result<Vec<u8>> {
     let img = decode(raw)?.to_rgba8();
     let most = img.width().max(img.height()).max(1);
@@ -375,8 +382,8 @@ pub fn thumbnail(raw: &[u8], side: u32) -> Result<Vec<u8>> {
     png(&out)
 }
 
-/// El centro de la imagen, recortado en un cuadrado, en PNG. Para el icono de un
-/// servidor, que se ve pequeño y no debe llevar bordes vacíos.
+/// The center of the image, cropped to a square, as PNG. For a server's icon, which is shown small
+/// and must not have empty borders.
 pub fn square(raw: &[u8], side: u32) -> Result<Vec<u8>> {
     let img = decode(raw)?.to_rgba8();
     let least = img.width().min(img.height());
@@ -389,7 +396,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn las_imagenes_de_fuera_acaban_cuadradas() {
+    fn outside_images_end_up_square() {
         let mut wide = RgbaImage::from_pixel(200, 100, Rgba([10, 20, 30, 255]));
         wide.put_pixel(100, 50, Rgba([200, 0, 0, 255]));
         let raw = png(&wide).unwrap();
@@ -397,17 +404,17 @@ mod tests {
         assert_eq!((small.dimensions(), small.get_pixel(0, 0)[3], small.get_pixel(32, 32)[3]), ((64, 64), 0, 255));
         let cut = image::load_from_memory(&square(&raw, 64).unwrap()).unwrap().to_rgba8();
         assert_eq!((cut.dimensions(), cut.get_pixel(0, 0)[3]), ((64, 64), 255));
-        assert!(thumbnail(b"no es una imagen", 64).is_err());
+        assert!(thumbnail(b"it is not an image", 64).is_err());
     }
 
     #[test]
-    fn un_icono_que_falta_cae_en_el_fuego() {
-        let fire = server_icon(Flame::Alma);
-        for odd in [Icon::Fire, Icon::Drawing("no existe".into()), Icon::Picture(3)] {
-            assert_eq!(icon(&odd, Flame::Alma, Some(b"rota")), fire, "{odd:?}");
+    fn a_missing_icon_falls_back_to_the_fire() {
+        let fire = server_icon(Flame::Soul);
+        for odd in [Icon::Fire, Icon::Drawing("does not exist".into()), Icon::Picture(3)] {
+            assert_eq!(icon(&odd, Flame::Soul, Some(b"broken")), fire, "{odd:?}");
         }
         for d in &DRAWINGS {
-            assert_ne!(icon(&Icon::Drawing(d.id.into()), Flame::Alma, None), fire, "{}", d.id);
+            assert_ne!(icon(&Icon::Drawing(d.id.into()), Flame::Soul, None), fire, "{}", d.id);
         }
     }
 }

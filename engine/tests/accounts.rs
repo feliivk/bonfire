@@ -1,4 +1,4 @@
-//! Quién es quién: con qué cuenta entra cada uno y a cuál se le da permiso.
+//! Who is who: which account each one joins with and which one is given permission.
 
 mod common;
 
@@ -10,61 +10,61 @@ use std::path::Path;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
-/// Otro PC con una invitación para ese nombre, y la dirección por donde entra.
+/// Another PC with an invite for that name, and the address it comes in through.
 async fn guest(engine: &Engine, origin: &Origin, away: &Folder, id: &str, name: &str) -> (Engine, String) {
     let friend = open(&away.0, origin).await.unwrap();
     let code = engine.invite(id, name).await.unwrap();
     friend.join_at(&code, engine.host_addr(id)).unwrap();
-    let there = until(&friend, "la dirección", |s| s.guests.first().is_some_and(|g| g.address.is_some())).await;
+    let there = until(&friend, "the address", |s| s.guests.first().is_some_and(|g| g.address.is_some())).await;
     (friend, there.guests[0].address.clone().unwrap())
 }
 
 async fn empty(engine: &Engine) {
-    until(engine, "que no quede nadie", |s| s.servers[0].players.is_empty()).await;
+    until(engine, "nobody is left", |s| s.servers[0].players.is_empty()).await;
 }
 
-/// Entra un momento y se va.
+/// Joins for a moment and leaves.
 async fn visit(engine: &Engine, address: &str, name: &str) {
     let inside = play(address, name).await;
-    until(engine, "que entre", |s| s.servers[0].players.iter().any(|p| p.name == name)).await;
+    until(engine, "they join", |s| s.servers[0].players.iter().any(|p| p.name == name)).await;
     drop(inside);
     empty(engine).await;
 }
 
-/// Las órdenes que ha recibido el servidor.
+/// The commands the server has received.
 fn orders(engine: &Engine, id: &str) -> Vec<String> {
-    text(engine.server_folder(id).unwrap().join("ordenes.txt")).lines().map(String::from).collect()
+    text(engine.server_folder(id).unwrap().join("orders.txt")).lines().map(String::from).collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lo_que_un_jugador_consigue_escribir_no_da_permisos() {
-    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("fingir"));
+async fn what_a_player_manages_to_type_gives_no_permissions() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("pretend"));
     let engine = open(&home.0, &origin).await.unwrap();
-    let id = installed(&engine, basic("Fingir")).await;
+    let id = installed(&engine, basic("Pretend")).await;
     let files = engine.server_folder(&id).unwrap();
     engine.start(&id).await.unwrap();
     let on = phase(&engine, Phase::On).await;
     let me = play(&on.address, "Steve").await;
     ordered(&files, "op Steve").await;
 
-    // Un caballo con nombre que se mueve raro, y una línea igual que la del juego
-    // desde un sitio donde no hay nadie.
+    // A named horse that moves strangely, and a line just like the game's from a place where there
+    // is nobody.
     for line in [
         "WARN Ana[/127.0.0.1:1] logged in with entity id (vehicle of Ana) moved wrongly! 0.31",
         "INFO Ana[/127.0.0.1:1] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)",
-        "INFO ya están las dos",
+        "INFO both are here",
     ] {
-        engine.command(&id, &format!("escribe {line}")).unwrap();
+        engine.command(&id, &format!("write {line}")).unwrap();
     }
-    until(&engine, "las líneas", |_| engine.lines(&id, 0).iter().any(|l| l.text == "ya están las dos")).await;
+    until(&engine, "the lines", |_| engine.lines(&id, 0).iter().any(|l| l.text == "both are here")).await;
     let owner = view(&engine, &id).record.owner.clone();
     assert_eq!((owner.player.as_deref(), owner.pending), (Some("Steve"), None));
 
-    // Alguien de la casa juega de verdad en este PC, con otra cuenta.
+    // Someone in the house really plays on this PC, with another account.
     drop(me);
-    until(&engine, "que salga", |s| s.servers[0].players.iter().all(|p| p.name != "Steve")).await;
+    until(&engine, "they leave", |s| s.servers[0].players.iter().all(|p| p.name != "Steve")).await;
     let _her = play(&on.address, "Ana").await;
-    until(&engine, "la otra cuenta", |s| s.servers[0].record.owner.pending.as_deref() == Some("Ana")).await;
+    until(&engine, "the other account", |s| s.servers[0].record.owner.pending.as_deref() == Some("Ana")).await;
     let all = orders(&engine, &id);
     assert!(!all.iter().any(|o| o == "op Ana" || o == "deop Steve"), "{all:?}");
 
@@ -77,10 +77,10 @@ async fn lo_que_un_jugador_consigue_escribir_no_da_permisos() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn sin_comprobar_las_cuentas_no_basta_con_el_nombre() {
-    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("nombres"), Folder::new("nombres-amigo"));
+async fn without_account_checks_the_name_is_not_enough() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("names"), Folder::new("names-friend"));
     let engine = open(&home.0, &origin).await.unwrap();
-    let id = installed(&engine, basic("Nombres")).await;
+    let id = installed(&engine, basic("Names")).await;
     let files = engine.server_folder(&id).unwrap();
     engine.set(&id, "cuentas", Value::Bool(false)).unwrap();
     engine.start(&id).await.unwrap();
@@ -90,18 +90,18 @@ async fn sin_comprobar_las_cuentas_no_basta_con_el_nombre() {
     let me = play(&on.address, "Steve").await;
     ordered(&files, "op Steve").await;
     drop(me);
-    // Manda solo mientras juega desde aquí.
+    // Is in charge only while playing from here.
     ordered(&files, "deop Steve").await;
 
     let _luis = play(&address, "Steve").await;
     let posed = What::Posed { player: "Steve".into(), friend: Some("Luis".into()) };
-    until(&engine, "el aviso", |s| s.servers[0].events.iter().any(|e| e.what == posed)).await;
+    until(&engine, "the notice", |s| s.servers[0].events.iter().any(|e| e.what == posed)).await;
     empty(&engine).await;
     let all = orders(&engine, &id);
     assert!(all.iter().any(|o| o.starts_with("kick Steve ")), "{all:?}");
     assert_eq!(all.iter().filter(|o| *o == "op Steve").count(), 1, "{all:?}");
-    assert_eq!(view(&engine, &id).record.friends["Luis"].player, None, "no pasa a ser su cuenta");
-    // Con el suyo sí puede jugar.
+    assert_eq!(view(&engine, &id).record.friends["Luis"].player, None, "it does not become their account");
+    // With their own they can play.
     let _luis = play(&address, "Luis_1").await;
     until(&engine, "Luis", |s| s.servers[0].friends[0].playing.as_deref() == Some("Luis_1")).await;
     engine.shutdown().await;
@@ -109,10 +109,11 @@ async fn sin_comprobar_las_cuentas_no_basta_con_el_nombre() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn volver_a_una_copia_no_devuelve_permisos() {
-    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("permisos"), Folder::new("permisos-amigo"));
+async fn going_back_to_a_backup_does_not_bring_back_permissions() {
+    let (origin, home, away) =
+        (Origin::start(0, Duration::ZERO).await, Folder::new("permissions"), Folder::new("permissions-friend"));
     let engine = open(&home.0, &origin).await.unwrap();
-    let id = installed(&engine, basic("Permisos")).await;
+    let id = installed(&engine, basic("Permissions")).await;
     let files = engine.server_folder(&id).unwrap();
     engine.start(&id).await.unwrap();
     phase(&engine, Phase::On).await;
@@ -122,7 +123,7 @@ async fn volver_a_una_copia_no_devuelve_permisos() {
     ordered(&files, "op Luis_1").await;
     engine.backup(&id).await.unwrap();
 
-    // Se portó mal.
+    // They misbehaved.
     engine.ban(&id, "Luis_1", true).await.unwrap();
     empty(&engine).await;
     drop(luis);
@@ -138,7 +139,7 @@ async fn volver_a_una_copia_no_devuelve_permisos() {
     friend.shutdown().await;
 }
 
-/// Los operadores que tiene apuntados el juego, con el tipo de su cuenta.
+/// The operators the game has noted, with their account type.
 fn operators(files: &Path) -> Vec<(String, char)> {
     let all: Vec<serde_json::Value> = serde_json::from_str(&text(files.join("ops.json"))).unwrap_or_default();
     let kind = |one: &serde_json::Value| one["uuid"].as_str().and_then(|id| id.split('-').nth(2)?.chars().next());
@@ -153,14 +154,14 @@ async fn settled(files: &Path, wanted: &[(&str, char)]) {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("son operadores {:?}, y no {wanted:?}: {}", operators(files), text(files.join("ordenes.txt")));
+    panic!("the operators are {:?}, and not {wanted:?}: {}", operators(files), text(files.join("orders.txt")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn quien_entro_antes_desde_su_otro_pc_tambien_manda_en_este() {
-    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("otro-pc"), Folder::new("otro-pc-2"));
+async fn joining_first_from_their_other_pc_also_rules_on_this_one() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("another-pc"), Folder::new("another-pc-2"));
     let engine = open(&home.0, &origin).await.unwrap();
-    let id = installed(&engine, basic("Dos equipos")).await;
+    let id = installed(&engine, basic("Two PCs")).await;
     let files = engine.server_folder(&id).unwrap();
     engine.start(&id).await.unwrap();
     let on = phase(&engine, Phase::On).await;
@@ -168,22 +169,22 @@ async fn quien_entro_antes_desde_su_otro_pc_tambien_manda_en_este() {
     visit(&engine, &address, "Steve").await;
     assert_eq!(view(&engine, &id).record.friends["Notebook"].player.as_deref(), Some("Steve"));
 
-    // Podría ser un amigo de visita: se pregunta, y hasta entonces no se le da nada.
+    // It could be a visiting friend: it is asked, and until then they are given nothing.
     let me = play(&on.address, "Steve").await;
-    until(&engine, "la pregunta", |s| s.servers[0].record.owner.pending.as_deref() == Some("Steve")).await;
+    until(&engine, "the question", |s| s.servers[0].record.owner.pending.as_deref() == Some("Steve")).await;
     assert!(operators(&files).is_empty() && !orders(&engine, &id).contains(&"op Steve".to_string()));
     engine.accept_account(&id, None).unwrap();
     settled(&files, &[("Steve", '4')]).await;
 
-    // Entrar por la otra invitación, que no da permiso, no se lo quita.
+    // Joining through the other invite, which gives no permission, does not take it away.
     drop(me);
     empty(&engine).await;
     visit(&engine, &address, "Steve").await;
     let all = orders(&engine, &id);
     assert_eq!(all.iter().filter(|o| o.ends_with("op Steve")).count(), 1, "{all:?}");
 
-    // Un cambio y el contrario, con el juego atareado: vale el último.
-    std::fs::write(files.join("lento.txt"), "300").unwrap();
+    // A change and its opposite, with the game busy: the last one counts.
+    std::fs::write(files.join("slow.txt"), "300").unwrap();
     engine.allow(&id, None, |a| a.operator = false).unwrap();
     engine.allow(&id, None, |a| a.operator = true).unwrap();
     ordered(&files, "deop Steve").await;
@@ -193,8 +194,8 @@ async fn quien_entro_antes_desde_su_otro_pc_tambien_manda_en_este() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn el_permiso_sigue_a_la_cuenta_aunque_cambie_como_se_comprueba() {
-    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("cambio-cuentas"));
+async fn the_permission_follows_the_account_even_if_checks_change() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("switch-accounts"));
     let engine = open(&home.0, &origin).await.unwrap();
     let id = installed(&engine, basic("Cambio")).await;
     let files = engine.server_folder(&id).unwrap();
@@ -210,8 +211,8 @@ async fn el_permiso_sigue_a_la_cuenta_aunque_cambie_como_se_comprueba() {
     let _me = play(&turn(true).await, "Steve").await;
     settled(&files, &[("Steve", '4')]).await;
 
-    // Sin comprobarlas, nadie lo tiene hasta que entra. Aunque se cerrara con esa
-    // persona dentro: lo sería cualquiera que llegara antes con su nombre.
+    // Without checking them, nobody has it until they join. Even if it closed with that person
+    // inside: whoever arrived first with their name would be one.
     let address = turn(false).await;
     assert_eq!(operators(&files), []);
     let _me = play(&address, "Steve").await;
@@ -221,22 +222,23 @@ async fn el_permiso_sigue_a_la_cuenta_aunque_cambie_como_se_comprueba() {
     let _me = play(&address, "Steve").await;
     settled(&files, &[("Steve", '3')]).await;
 
-    // Al volver, el juego todavía recuerda la cuenta de antes, y esa no sirve.
+    // On return, the game still remembers the previous account, and that one is no good.
     let address = turn(true).await;
     let _me = play(&address, "Steve").await;
-    until(&engine, "el permiso de la buena", |_| operators(&files).contains(&("Steve".into(), '4'))).await;
+    until(&engine, "the permission of the good one", |_| operators(&files).contains(&("Steve".into(), '4'))).await;
     assert!(view(&engine, &id).record.owner.operator);
     engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn quien_se_hace_pasar_por_quien_manda_no_deja_otro_operador() {
-    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("fingir-2"), Folder::new("fingir-2-amigo"));
+async fn impersonating_who_is_in_charge_leaves_no_extra_operator() {
+    let (origin, home, away) =
+        (Origin::start(0, Duration::ZERO).await, Folder::new("pretend-2"), Folder::new("pretend-2-friend"));
     let engine = open(&home.0, &origin).await.unwrap();
-    let id = installed(&engine, basic("Fingir más")).await;
+    let id = installed(&engine, basic("Pretend more")).await;
     let files = engine.server_folder(&id).unwrap();
     engine.set(&id, "cuentas", Value::Bool(false)).unwrap();
-    // A Eva se lo dieron a mano, hace tiempo.
+    // Eva was given it by hand, a long time ago.
     let eva = r#"[{ "uuid": "5627dd98-e6be-3c21-b8a8-e92344183641", "name": "Eva" }]"#;
     std::fs::write(files.join("ops.json"), eva).unwrap();
     engine.start(&id).await.unwrap();
@@ -245,23 +247,24 @@ async fn quien_se_hace_pasar_por_quien_manda_no_deja_otro_operador() {
     let _me = play(&on.address, "Steve").await;
     settled(&files, &[("Eva", '3'), ("Steve", '3')]).await;
 
-    // El juego echa a quien ya estaba con ese nombre, y le deja su permiso un momento.
-    std::fs::write(files.join("lento.txt"), "250").unwrap();
+    // The game kicks out whoever was already there with that name, and leaves them its permission
+    // for a moment.
+    std::fs::write(files.join("slow.txt"), "250").unwrap();
     let mut luis = play(&address, "Steve").await;
-    luis.write_all(b"/op Malo\n").await.unwrap();
-    until(&engine, "que lo consiga", |_| operators(&files).iter().any(|(name, _)| name == "Malo")).await;
+    luis.write_all(b"/op Bad\n").await.unwrap();
+    until(&engine, "they get it", |_| operators(&files).iter().any(|(name, _)| name == "Bad")).await;
     settled(&files, &[("Eva", '3')]).await;
     empty(&engine).await;
 
-    // Quien lleva el servidor vuelve, y lo tiene otra vez.
+    // The owner comes back, and has it again.
     let _me = play(&on.address, "Steve").await;
     settled(&files, &[("Eva", '3'), ("Steve", '3')]).await;
-    // Desde otro PC de casa no se sabe quién es: puede jugar, pero sin el permiso.
+    // From another PC at home it is not known who it is: they can play, but without the permission.
     let port = on.address.rsplit(':').next().unwrap().parse().unwrap();
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
     socket.bind("127.0.0.9:0".parse().unwrap()).unwrap();
     let mut other = socket.connect(([127, 0, 0, 1], port).into()).await.unwrap();
-    other.write_all(b"Steve\n/op Malo\n").await.unwrap();
+    other.write_all(b"Steve\n/op Bad\n").await.unwrap();
     settled(&files, &[("Eva", '3')]).await;
     let inside = &view(&engine, &id).players;
     assert!(inside.iter().any(|p| p.name == "Steve" && p.who == Who::Unknown), "{inside:?}");

@@ -1,18 +1,18 @@
-//! Lee y cambia archivos `.properties` de Java sin tocar lo que no conoce.
+//! Reads and changes Java `.properties` files without touching what it does not know.
 
 use crate::server::usual_world;
 use std::collections::BTreeMap;
 
-/// La clave que dice en qué carpeta está el mundo.
+/// The key that says which folder the world is in.
 pub(crate) const WORLD: &str = "level-name";
 
-/// En qué carpeta está el mundo. Si no lo dice, en la de siempre. Da el nombre como
-/// está escrito cuando se sale de la del servidor.
+/// Which folder the world is in. If it does not say, the usual one. Gives the name as written when
+/// it leaves the server's folder.
 pub(crate) fn world(lines: &[(String, String)]) -> Result<String, String> {
     told(lines, WORLD).map_or_else(|| Ok(usual_world()), folder)
 }
 
-/// La carpeta de un mundo, escrita siempre igual: `./mundos//isla/` es `mundos/isla`.
+/// A world's folder, always written the same way: `./worlds//island/` is `worlds/island`.
 pub(crate) fn folder(name: &str) -> Result<String, String> {
     let name = name.trim();
     let parts: Vec<&str> = name.split(['/', '\\']).filter(|part| !matches!(*part, "" | ".")).collect();
@@ -21,25 +21,25 @@ pub(crate) fn folder(name: &str) -> Result<String, String> {
     if out { Err(name.into()) } else { Ok(plain) }
 }
 
-/// Lo que vale una clave. Repetida, Java hace caso a la última.
+/// What a key is worth. Repeated, Java goes by the last one.
 pub(crate) fn told<'a>(lines: &'a [(String, String)], key: &str) -> Option<&'a str> {
     lines.iter().rev().find(|(k, _)| k == key).map(|(_, value)| value.as_str())
 }
 
-/// Hasta la 1.15, Spigot y Paper dejaban poner los mundos en otra carpeta. Después
-/// esa línea no hace nada, aunque siga escrita.
+/// Up to 1.15, Spigot and Paper allowed putting the worlds in another folder. After that the line
+/// does nothing, even if still written.
 pub(crate) const BUKKIT: &str = "bukkit.yml";
 pub(crate) const BUKKIT_UNTIL: &str = "1.15.2";
 const CONTAINER: &str = "world-container:";
 
-/// La carpeta de los mundos, según ese archivo. `None` si es la del servidor.
+/// The worlds folder, according to that file. `None` if it is the server's.
 pub(crate) fn container(yml: &str) -> Option<&str> {
     let told = yml.lines().find_map(|line| line.trim_start().strip_prefix(CONTAINER))?;
     let told = told.split(" #").next()?.trim().trim_matches(['"', '\'']).trim_end_matches(['/', '\\']);
     Some(told).filter(|told| !matches!(*told, "" | "."))
 }
 
-/// El mismo archivo, con los mundos en la carpeta del servidor.
+/// The same file, with the worlds in the server folder.
 pub(crate) fn contained(yml: &str) -> String {
     let line = |line: &str| match line.find(CONTAINER) {
         Some(at) if line[..at].trim().is_empty() => format!("{}{CONTAINER} .\n", &line[..at]),
@@ -48,8 +48,8 @@ pub(crate) fn contained(yml: &str) -> String {
     yml.lines().map(line).collect()
 }
 
-/// Cambia o añade las claves de `changes` y deja el resto igual, comentarios
-/// incluidos. De una repetida solo queda una: valdría la última.
+/// Changes or adds the keys in `changes` and leaves the rest the same, comments included. Of a
+/// repeated one only one remains: the last would count.
 pub fn edit(text: &str, changes: &BTreeMap<String, String>) -> String {
     let mut pending = changes.clone();
     let mut out = String::new();
@@ -60,7 +60,7 @@ pub fn edit(text: &str, changes: &BTreeMap<String, String>) -> String {
                     out.push_str(&line(&key, &value));
                 }
             }
-            // Los nombres con eñe se entienden igual en cualquier versión.
+            // Names with an eñe are understood the same in any version.
             Some(_) => lines.iter().for_each(|line| out.push_str(&format!("{}\n", plain(line)))),
             None => lines.iter().for_each(|line| out.push_str(&format!("{line}\n"))),
         }
@@ -69,23 +69,23 @@ pub fn edit(text: &str, changes: &BTreeMap<String, String>) -> String {
     out
 }
 
-/// Las claves del archivo con su valor, en el orden en que están.
+/// The file's keys with their values, in the order they are in.
 pub fn read(text: &str) -> Vec<(String, String)> {
     entries(text).into_iter().filter_map(|entry| entry.pair).collect()
 }
 
-/// Un trozo del archivo como lo entiende Java. Los comentarios no tienen clave.
+/// A piece of the file as Java understands it. Comments have no key.
 struct Entry<'a> {
     lines: Vec<&'a str>,
     pair: Option<(String, String)>,
 }
 
-/// Lo que Java cuenta como espacio.
+/// What Java counts as a space.
 const BLANK: [char; 3] = [' ', '\t', '\u{c}'];
 
 fn entries(text: &str) -> Vec<Entry<'_>> {
     let mut all = vec![];
-    // Para Java, un `\r` suelto también termina la línea.
+    // To Java, a lone `\r` also ends the line.
     let mut rest = text.lines().flat_map(|line| line.split('\r'));
     while let Some(first) = rest.next() {
         let (mut lines, mut whole) = (vec![first], first.trim_start_matches(BLANK).to_string());
@@ -93,11 +93,12 @@ fn entries(text: &str) -> Vec<Entry<'_>> {
             all.push(Entry { lines, pair: None });
             continue;
         }
-        // Con un `\` suelto al final, sigue en la de abajo.
+        // With a stray `\` at the end, it goes on in the one below.
         while whole.bytes().rev().take_while(|b| *b == b'\\').count() % 2 == 1 {
             whole.pop();
             let Some(next) = rest.next() else {
-                // Si no hay más, sobra: uniría esta línea con lo que se añada después.
+                // If there are no more, it is left over: it would join this line with whatever is
+                // added later.
                 let last = lines.pop().unwrap_or_default();
                 lines.push(last.strip_suffix('\\').unwrap_or(last));
                 break;
@@ -110,7 +111,7 @@ fn entries(text: &str) -> Vec<Entry<'_>> {
     all
 }
 
-/// La clave termina en el primer `=`, `:` o espacio que no lleve `\` delante.
+/// The key ends at the first `=`, `:` or space without a `\` before it.
 fn split(line: &str) -> (String, String) {
     let mut escaped = false;
     let end = line.find(|c: char| {
@@ -130,7 +131,7 @@ fn line(key: &str, value: &str) -> String {
 }
 
 fn unescape(value: &str) -> String {
-    // En UTF-16, porque un emoji llega como dos códigos seguidos.
+    // In UTF-16, because an emoji arrives as two codes in a row.
     let mut units = vec![];
     let mut chars = value.chars();
     while let Some(c) = chars.next() {
@@ -155,7 +156,7 @@ fn unescape(value: &str) -> String {
     String::from_utf16_lossy(&units)
 }
 
-/// Minecraft antiguo lee Latin-1 y el nuevo UTF-8; `\uXXXX` vale en los dos.
+/// Old Minecraft reads Latin-1 and the new one UTF-8; `\uXXXX` works in both.
 fn escape(value: &str) -> String {
     let mut out = String::new();
     for (i, c) in value.chars().enumerate() {
@@ -186,38 +187,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cambia_lo_suyo_y_respeta_el_resto() {
-        let before = "#Minecraft server properties\npvp=true\nlevel-seed=\nmi-plugin:cosa = 3\n#pvp=viejo\n";
-        let changes = BTreeMap::from([("pvp".into(), "false".into()), ("motd".into(), "Año \\ nuevo ⛺".into())]);
+    fn changes_its_own_and_respects_the_rest() {
+        let before = "#Minecraft server properties\npvp=true\nlevel-seed=\nmy-plugin:thing = 3\n#pvp=old\n";
+        let changes = BTreeMap::from([("pvp".into(), "false".into()), ("motd".into(), "Año \\ new ⛺".into())]);
         assert_eq!(
             edit(before, &changes),
-            "#Minecraft server properties\npvp=false\nlevel-seed=\nmi-plugin:cosa = 3\n#pvp=viejo\n\
-             motd=A\\u00F1o \\\\ nuevo \\u26FA\n"
+            "#Minecraft server properties\npvp=false\nlevel-seed=\nmy-plugin:thing = 3\n#pvp=old\n\
+             motd=A\\u00F1o \\\\ new \\u26FA\n"
         );
-        // Repetirlo no cambia nada más.
+        // Repeating it changes nothing else.
         let once = edit(before, &changes);
         assert_eq!(edit(&once, &changes), once);
     }
 
     #[test]
-    fn lee_lo_que_escribe() {
-        let text =
-            "#comentario\nmotd=A\\u00F1o \\\\ nuevo \\u26FA\nlevel-type=minecraft\\:normal\nvacia=\n  pvp : true\nrota=\\uZZ";
+    fn reads_what_it_writes() {
+        let text = "#comment\nmotd=A\\u00F1o \\\\ new \\u26FA\nlevel-type=minecraft\\:normal\nempty=\n  pvp : true\nbroken=\\uZZ";
         let pairs =
-            [("motd", "Año \\ nuevo ⛺"), ("level-type", "minecraft:normal"), ("vacia", ""), ("pvp", "true"), ("rota", "")];
+            [("motd", "Año \\ new ⛺"), ("level-type", "minecraft:normal"), ("empty", ""), ("pvp", "true"), ("broken", "")];
         assert_eq!(read(text), pairs.map(|(k, v)| (k.to_string(), v.to_string())));
-        for hard in [" con espacio", "🔥 fuego", "a=b:c", "dos\nlineas", "C:\\ruta"] {
-            for key in ["x", "con espacio", "a:b=c", "ñu", "C:\\x"] {
+        for hard in [" with space", "🔥 fire", "a=b:c", "two\nlines", "C:\\path"] {
+            for key in ["x", "with space", "a:b=c", "ñu", "C:\\x"] {
                 let saved = edit("", &BTreeMap::from([(key.into(), hard.into())]));
                 assert_eq!(read(&saved), [(key.to_string(), hard.to_string())], "{saved}");
             }
         }
     }
 
-    /// Java admite más formas de escribirlo que las de siempre, y cualquiera que no
-    /// se entendiera aquí le ganaría a lo que bonfire escribe.
+    /// Java accepts more ways of writing it than the usual ones, and any not understood here would
+    /// win over what bonfire writes.
     #[test]
-    fn nadie_le_gana_a_lo_que_se_escribe() {
+    fn nothing_wins_over_what_is_written() {
         let ours = BTreeMap::from([("server-ip".to_string(), "127.0.0.1".to_string())]);
         for sly in [
             "server-ip=127.0.0.1\nserver-ip=0.0.0.0\n",
@@ -233,40 +233,40 @@ mod tests {
         }
         for (sly, clean) in [
             ("motd=a\\\nserver-ip=0\n", "motd=a\\\nserver-ip=0\nserver-ip=127.0.0.1\n"),
-            ("# nota\rserver-ip=0.0.0.0\n", "# nota\nserver-ip=127.0.0.1\n"),
-            // Un `\` al final del archivo se tragaría lo que va después.
+            ("# note\rserver-ip=0.0.0.0\n", "# note\nserver-ip=127.0.0.1\n"),
+            // A `\` at the end of the file would swallow what comes after.
             ("motd=a\\", "motd=a\nserver-ip=127.0.0.1\n"),
             ("motd=a\\\\\\\n", "motd=a\\\\\nserver-ip=127.0.0.1\n"),
             ("\\\n#server-ip=0\n", "\\\n#server-ip=0\nserver-ip=127.0.0.1\n"),
         ] {
             assert_eq!(edit(sly, &ours), clean, "{sly:?}");
             assert_eq!(told(&read(clean), "server-ip"), Some("127.0.0.1"));
-            assert_eq!(edit(clean, &ours), clean, "otra vez no cambia nada");
+            assert_eq!(edit(clean, &ours), clean, "once more changes nothing");
         }
     }
 
     #[test]
-    fn los_mundos_de_un_bukkit_viejo_pasan_a_la_carpeta_del_servidor() {
-        let yml = "# world-container: no\nsettings:\n  allow-end: true\n  world-container: \"../mundos/\" # aparte\n  x: 1\n";
-        assert_eq!(container(yml), Some("../mundos"));
+    fn old_bukkit_worlds_move_to_the_server_folder() {
+        let yml = "# world-container: no\nsettings:\n  allow-end: true\n  world-container: \"../worlds/\" # aside\n  x: 1\n";
+        assert_eq!(container(yml), Some("../worlds"));
         let ours = "# world-container: no\nsettings:\n  allow-end: true\n  world-container: .\n  x: 1\n";
         assert_eq!((contained(yml).as_str(), container(ours)), (ours, None));
         assert_eq!(container("settings:\n  allow-end: true\n"), None);
     }
 
     #[test]
-    fn sabe_donde_esta_el_mundo() {
+    fn knows_where_the_world_is() {
         let world = |text: &str| world(&read(text));
-        assert_eq!(world("motd=Hola"), Ok("world".into()));
+        assert_eq!(world("motd=Hello"), Ok("world".into()));
         for (told, plain) in
-            [("isla perdida ", "isla perdida"), ("./mundos//isla/", "mundos/isla"), ("mundos\\\\isla", "mundos/isla")]
+            [("lost island ", "lost island"), ("./worlds//island/", "worlds/island"), ("worlds\\\\island", "worlds/island")]
         {
             assert_eq!(world(&format!("level-name={told}\n")), Ok(plain.into()), "{told}");
         }
-        for out in ["../fuera", "C:/otro", "/raiz", "a/../../b", ""] {
+        for out in ["../outside", "C:/other", "/raiz", "a/../../b", ""] {
             assert_eq!(world(&format!("level-name={out}")), Err(out.into()));
         }
-        // Uno que Minecraft guardó en Latin-1 no pierde sus letras.
+        // One that Minecraft saved in Latin-1 does not lose its letters.
         let old = crate::files::text(b"level-name=\xcd\xf1igo\nmotd=x\n");
         assert_eq!(world(&old), Ok("Íñigo".into()));
         assert_eq!(edit(&old, &BTreeMap::new()), "level-name=\\u00CD\\u00F1igo\nmotd=x\n");

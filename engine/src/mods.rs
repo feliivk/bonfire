@@ -1,5 +1,5 @@
-//! Los mods y plugins de un servidor: buscarlos, ponerlos, quitarlos y ponerles
-//! nombre a los que ya estaban.
+//! A server's mods and plugins: searching for them, adding them, removing them and naming the ones
+//! already there.
 
 use crate::addons::{self, Addon, Installed, Pick, Store};
 use crate::engine::{Engine, IN_USE};
@@ -13,19 +13,20 @@ use crate::providers::{self, Detail, Project, Provider, Query, Shop, Sort, Uploa
 use crate::server::{Record, Server};
 use crate::version::Version;
 use anyhow::{Context, Result, ensure};
+use i18n::{t, tr};
 use sha1::Sha1;
 use sha2::{Digest, Sha512};
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Lo que contestó cada sitio en una búsqueda.
+/// What each site answered in a search.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Results {
     pub found: Vec<Project>,
-    /// Puede haber más en la página siguiente.
+    /// There may be more on the next page.
     pub more: bool,
-    /// Los sitios que no contestaron, y por qué.
+    /// The sites that did not answer, and why.
     pub failed: Vec<(Provider, String)>,
 }
 
@@ -34,41 +35,40 @@ impl Engine {
         Shop { http: &self.0.sources.http, at: &self.0.sources.at }
     }
 
-    // ── Buscar ────────────────────────────────────────────────
+    // ── Search ──────────────────────────────────────────────────────
 
     fn rules<'a>(&'a self, server: &Server) -> Result<&'a Addons> {
         let Kind { addons, name, .. } = self.kind(&server.record())?;
-        addons.as_ref().with_context(|| format!("El servidor {name} no admite añadidos."))
+        addons.as_ref().with_context(|| t!("The {name} server doesn't take add-ons."))
     }
 
     pub(crate) fn addon_folder(&self, server: &Server) -> Result<PathBuf> {
         Ok(server.files().join(&self.rules(server)?.folder))
     }
 
-    /// Los cargadores cuyos mods puede abrir, tal como lo dicen por dentro.
+    /// The loaders whose mods it can open, just as they say it inside.
     pub(crate) fn loaders_of(&self, record: &Record) -> Result<Vec<String>> {
         let kind = self.kind(record)?;
         let mut out = kind.addons.as_ref().map(|a| a.loaders.clone()).unwrap_or_default();
-        // Hasta la 1.20.4, los de NeoForge llevaban la ficha de Forge.
+        // Up to 1.20.4, NeoForge ones carried Forge's card.
         if kind.source == Source::NeoForge && Version::parse(&record.version) < Version::parse("1.20.5") {
             out.push("forge".into());
         }
         Ok(out)
     }
 
-    /// La página de CurseForge con lo que sirve para este servidor, para abrirla
-    /// en el navegador.
+    /// The CurseForge page with what works for this server, to open it in the browser.
     pub fn curseforge(&self, id: &str, text: &str, sort: Sort) -> Option<String> {
         let server = self.server(id).ok()?;
         providers::curseforge_addons(self.rules(&server).ok()?, &server.record().version, text, sort)
     }
 
-    /// Dónde se puede buscar, sin salir de aquí, lo de este servidor.
+    /// Where what belongs to this server can be searched without leaving here.
     pub fn sites(&self, id: &str) -> Vec<Provider> {
         self.server(id).and_then(|s| Ok(Shop::sites(self.rules(&s)?))).unwrap_or_default()
     }
 
-    /// Busca en los sitios pedidos a la vez y mezcla lo que contesten.
+    /// Searches the requested sites at once and merges what they answer.
     pub async fn search_addons(&self, id: &str, sites: &[Provider], query: Query<'_>) -> Result<Results> {
         let server = self.server(id)?;
         let (rules, version, shop) = (self.rules(&server)?, server.record().version.clone(), self.shop());
@@ -89,80 +89,82 @@ impl Engine {
         Ok(out)
     }
 
-    /// Modpacks que bonfire sabe montar.
+    /// Modpacks that bonfire knows how to set up.
     pub async fn search_packs(&self, game: &str, site: Provider, query: Query<'_>) -> Result<Vec<Project>> {
         self.shop().search_packs(site, &packs::loaders(self.game(game)?), query).await
     }
 
     pub async fn pack_uploads(&self, project: &Project) -> Result<Vec<Upload>> {
         let all = self.shop().pack_uploads(project.provider, &project.id).await?;
-        ensure!(!all.is_empty(), "{} todavía no tiene ninguna versión publicada.", project.title);
+        ensure!(!all.is_empty(), t!("{title} has no published version yet.", title = project.title));
         Ok(all)
     }
 
-    /// Lo que cuenta su página.
+    /// What its page says.
     pub async fn detail(&self, project: &Project) -> Result<Detail> {
         self.shop().detail(project).await
     }
 
-    /// Las versiones de un mod que sirven para este servidor.
+    /// The versions of a mod that work for this server.
     pub async fn uploads(&self, id: &str, project: &Project) -> Result<Vec<Upload>> {
         let server = self.server(id)?;
         let (rules, version) = (self.rules(&server)?, server.record().version.clone());
         self.shop().uploads(project.provider, &project.id, rules, &version).await
     }
 
-    /// El dibujo que trae un archivo por dentro.
+    /// The picture a file carries inside.
     pub fn addon_picture(&self, id: &str, file: &str) -> Result<Vec<u8>> {
         let server = self.server(id)?;
         let known = server.state().addons.clone();
-        let addon = known.iter().find(|a| a.file == file).context("Ya no está.")?;
-        let icon = addon.info.icon.as_ref().context("No trae dibujo.")?;
+        let addon = known.iter().find(|a| a.file == file).context(t!("It's no longer there."))?;
+        let icon = addon.info.icon.as_ref().context(t!("It has no picture."))?;
         jar::picture_of(&addons::find(&self.addon_folder(&server)?, file)?, icon)
     }
 
-    // ── Poner y quitar ────────────────────────────────────────
+    // ── Adding and removing ─────────────────────────────────────────
 
-    /// Lo instala con todo lo que necesite. Devuelve cuántas cosas más entraron.
+    /// Installs it with everything it needs. Returns how many more things came in.
     pub async fn add_addon(&self, id: &str, project: &Project, upload: Option<&Upload>) -> Result<usize> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
         let record = server.record();
         let store = Store { shop: self.shop(), rules: self.rules(&server)?, version: &record.version };
-        ensure!(!record.addons.iter().any(|a| a.is(project)), "{} ya está instalado.", project.title);
-        let _working = self.work(&server, &format!("Instalando {}", project.title));
+        ensure!(!record.addons.iter().any(|a| a.is(project)), t!("{title} is already installed.", title = project.title));
+        let _working = self.work(&server, &t!("Installing {title}", title = project.title));
         let picks = store.resolve(project, upload, &record.addons).await?;
         let dir = self.addon_folder(&server)?;
-        let progress = self.progress(&server, &format!("Instalando {}", project.title));
+        let progress = self.progress(&server, &t!("Installing {title}", title = project.title));
         store.download(&picks, &dir, &progress).await?;
         server.edit(|r| r.addons.extend(picks.iter().map(|p| p.record.clone())))?;
         self.refresh_addons(&server);
         Ok(picks.len() - 1)
     }
 
-    /// Copia un archivo que descargó el usuario. Si ya había otra versión de lo
-    /// mismo, ocupa su lugar.
+    /// Copies a file the user downloaded. If there was already another version of the same thing,
+    /// it takes its place.
     pub async fn add_addon_file(&self, id: &str, path: &Path) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-        ensure!(addons::safe_name(&name), "Elige un archivo .jar.");
+        ensure!(addons::safe_name(&name), t!("Choose a .jar file."));
         let dir = self.addon_folder(&server)?;
-        ensure!(addons::find(&dir, &name).is_err(), "{name} ya está en la carpeta.");
-        let info = jar::read(path).context("Ese archivo no es un mod o está dañado.")?;
+        ensure!(addons::find(&dir, &name).is_err(), t!("{name} is already in the folder."));
+        let info = jar::read(path).context(t!("That file is not a mod, or it is damaged."))?;
         let (kind, loaders) = (self.kind(&server.record())?, self.loaders_of(&server.record())?);
-        // De un servidor con su propio programa no se sabe qué admite.
+        // With a server with its own program, what it accepts is not known.
         ensure!(
             info.fits(&loaders) || kind.source == Source::Own,
-            "{} es para {}, y este servidor usa {}.",
-            info.name.as_deref().unwrap_or(&name),
-            info.loaders.iter().map(|l| loader_name(l)).collect::<Vec<_>>().join(" o "),
-            kind.name
+            t!(
+                "{name} is for {loaders}, and this server uses {own}.",
+                name = info.name.as_deref().unwrap_or(&name),
+                loaders = info.loaders.iter().map(|l| loader_name(l)).collect::<Vec<_>>().join("/"),
+                own = kind.name
+            )
         );
         let old = server.state().addons.iter().find(|a| a.info.same(&info)).cloned();
-        ensure!(old.is_none() || !server.state().phase.alive(), IN_USE);
+        ensure!(old.is_none() || !server.state().phase.alive(), tr(IN_USE));
         std::fs::create_dir_all(&dir)?;
-        tokio::fs::copy(path, dir.join(&name)).await.context("No se pudo copiar el archivo")?;
+        tokio::fs::copy(path, dir.join(&name)).await.context(t!("Couldn't copy the file"))?;
         if let Some(old) = old {
             addons::remove(&dir, &old.file)?;
             addons::enable(&dir, &name, old.enabled || old.record.is_some_and(|r| r.waiting))?;
@@ -173,8 +175,8 @@ impl Engine {
         Ok(())
     }
 
-    /// Lo que piden sus mods y no trae ninguno: el nombre interno de lo que falta
-    /// y quién lo pide.
+    /// What its mods ask for and none brings: the internal name of what is missing and who asks for
+    /// it.
     pub fn lacking(&self, id: &str) -> Vec<(String, Vec<String>)> {
         let Ok(server) = self.server(id) else { return vec![] };
         let (Ok(loaders), addons) = (self.loaders_of(&server.record()), server.state().addons.clone()) else { return vec![] };
@@ -182,8 +184,8 @@ impl Engine {
         addons::lacking(&addons, &loaders).into_iter().map(own).collect()
     }
 
-    /// Pone al día algo añadido y dice si cambió. `None` si no existe para el
-    /// Minecraft de este servidor o hay que descargarlo a mano.
+    /// Brings something added up to date and says whether it changed. `None` if it does not exist
+    /// for this server's Minecraft or has to be downloaded by hand.
     pub(crate) async fn renew(&self, server: &Arc<Server>, old: &Installed) -> Result<Option<bool>> {
         if !old.provider.inside() {
             return Ok(None);
@@ -191,7 +193,7 @@ impl Engine {
         let record = server.record();
         let store = Store { shop: self.shop(), rules: self.rules(server)?, version: &record.version };
         let dir = self.addon_folder(server)?;
-        let label = format!("Actualizando {}", old.title);
+        let label = t!("Updating {title}", title = old.title);
         let _working = self.work(server, &label);
         let Some(picks) = store.update(old, &record.addons).await? else { return Ok(None) };
         if picks.is_empty() && !old.waiting {
@@ -203,15 +205,15 @@ impl Engine {
         Ok(Some(true))
     }
 
-    /// Cambia algo añadido por otra de sus versiones.
+    /// Swaps something added for another of its versions.
     pub async fn switch_addon(&self, id: &str, file: &str, upload: &Upload) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        ensure!(!server.state().phase.alive(), IN_USE);
+        ensure!(!server.state().phase.alive(), tr(IN_USE));
         let record = server.record();
-        let old = record.addons.iter().find(|a| a.file == file).context("Ya no está.")?;
+        let old = record.addons.iter().find(|a| a.file == file).context(t!("It's no longer there."))?;
         let store = Store { shop: self.shop(), rules: self.rules(&server)?, version: &record.version };
-        let (dir, label) = (self.addon_folder(&server)?, format!("Cambiando {}", old.title));
+        let (dir, label) = (self.addon_folder(&server)?, t!("Changing {title}", title = old.title));
         let _working = self.work(&server, &label);
         let picks = store.switch(old, upload, &record.addons).await?;
         let on = old.waiting || addons::is_on(&dir, &old.file);
@@ -222,15 +224,17 @@ impl Engine {
         Ok(())
     }
 
-    /// Busca versiones nuevas de todo lo que no trajo el modpack. Devuelve lo que
-    /// cambió.
+    /// Looks for new versions of everything the modpack did not bring. Returns what changed.
     pub async fn update_addons(&self, id: &str) -> Result<Vec<String>> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        ensure!(!server.state().phase.alive(), IN_USE);
+        ensure!(!server.state().phase.alive(), tr(IN_USE));
         let record = server.record();
         let own: Vec<&Installed> = record.addons.iter().filter(|a| !record.of_pack(&a.file)).collect();
-        ensure!(record.pack.is_none() || !own.is_empty(), "Los mods de un modpack los elige su autor: cambian con el modpack.");
+        ensure!(
+            record.pack.is_none() || !own.is_empty(),
+            t!("The mods of a modpack are chosen by its author: they change with the modpack.")
+        );
         let mut fresh = vec![];
         let mut result = Ok(());
         for old in own {
@@ -253,12 +257,12 @@ impl Engine {
         self.change_addon(id, |dir| addons::enable(dir, file, enabled), note)
     }
 
-    /// Va a la papelera: puede ser uno que el usuario trajo a mano y que ya no
-    /// se encuentra en ningún sitio.
+    /// It goes to the recycle bin: it may be one the user brought by hand that can no longer be
+    /// found anywhere.
     pub async fn remove_addon(&self, id: &str, file: &str) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        ensure!(!server.state().phase.alive(), IN_USE);
+        ensure!(!server.state().phase.alive(), tr(IN_USE));
         self.discard(&addons::find(&self.addon_folder(&server)?, file)?).await?;
         server.edit(|r| r.addons.retain(|a| a.file != file))?;
         self.refresh_addons(&server);
@@ -266,8 +270,8 @@ impl Engine {
         Ok(())
     }
 
-    /// Cambia el archivo y lo apunta. Mientras se actualizan no se puede: la lista
-    /// nueva se escribiría encima.
+    /// Swaps the file and records it. Not possible while they are updating: the new list would
+    /// overwrite it.
     pub(crate) fn change_addon(
         &self,
         id: &str,
@@ -276,7 +280,7 @@ impl Engine {
     ) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        ensure!(!server.state().phase.alive(), IN_USE);
+        ensure!(!server.state().phase.alive(), tr(IN_USE));
         change(&self.addon_folder(&server)?)?;
         server.edit(note)?;
         self.refresh_addons(&server);
@@ -284,18 +288,18 @@ impl Engine {
         Ok(())
     }
 
-    // ── Ponerles nombre ───────────────────────────────────────
+    // ── Naming them ─────────────────────────────────────────────────
 
-    /// Cuántos archivos hay de los que todavía no se conoce la página.
+    /// How many files there are whose page is not yet known.
     pub fn unnamed(&self, id: &str) -> usize {
         let Ok(server) = self.server(id) else { return 0 };
         let asked = server.record().strangers.clone();
         server.state().addons.iter().filter(|a| a.record.is_none() && !asked.contains(&a.file)).count()
     }
 
-    /// Busca por su contenido la página de los archivos que no puso bonfire: a
-    /// Modrinth solo le llegan sus huellas, y los demás se comparan con lo que
-    /// otros launchers instalaron en este PC. Devuelve cuántos encontró.
+    /// Looks up by content the page of the files bonfire did not add: only their fingerprints reach
+    /// Modrinth, and the rest are compared with what other launchers installed on this PC. Returns
+    /// how many it found.
     pub async fn identify(&self, id: &str) -> Result<usize> {
         let server = self.server(id)?;
         let asked = server.record().strangers.clone();
@@ -330,7 +334,7 @@ impl Engine {
                     r.addons.push(one);
                 }
             }
-            // Sin respuesta de internet, los demás se podrán buscar otro día.
+            // Without an answer from the internet, the rest can be looked up another day.
             if answer.is_ok() {
                 let known = |file: &String| r.addons.iter().any(|a| a.file == *file);
                 let unknown: Vec<String> = files.iter().map(|a| a.file.clone()).filter(|f| !known(f)).collect();
@@ -343,7 +347,7 @@ impl Engine {
     }
 }
 
-/// Cómo se escribe cada cargador.
+/// How each loader is written.
 fn loader_name(loader: &str) -> &str {
     match loader {
         "forge" => "Forge",
@@ -355,8 +359,8 @@ fn loader_name(loader: &str) -> &str {
     }
 }
 
-/// Pone lo descargado en el lugar de lo que había. `on` se mira antes de
-/// descargar: el nuevo puede llamarse igual que uno que el usuario apagó.
+/// Puts what was downloaded in the place of what there was. `on` is checked before downloading: the
+/// new one may have the same name as one the user turned off.
 fn swap(server: &Server, dir: &Path, old: &Installed, picks: Vec<Pick>, on: bool) -> Result<()> {
     let mut picks = picks.into_iter().map(|p| p.record);
     let new = match picks.next() {
@@ -373,7 +377,7 @@ fn swap(server: &Server, dir: &Path, old: &Installed, picks: Vec<Pick>, on: bool
     })
 }
 
-/// Pregunta a todos los sitios a la vez y devuelve lo que diga cada uno.
+/// Asks all the sites at once and returns what each one says.
 async fn all<T, F: Future<Output = Result<T>>>(sites: &[Provider], ask: impl Fn(Provider) -> F) -> Vec<(Provider, Result<T>)> {
     let mut waiting: Vec<_> = sites.iter().map(|s| (*s, Box::pin(ask(*s)))).collect();
     let mut out = vec![];
@@ -392,8 +396,8 @@ async fn all<T, F: Future<Output = Result<T>>>(sites: &[Provider], ask: impl Fn(
     out
 }
 
-/// Uno de cada sitio por turnos, sin repetir los que están en varios. Lo que se
-/// puede comparar entre sitios, que son las cifras y las fechas, va en su orden.
+/// One from each site in turns, without repeating those on several. What can be compared across
+/// sites, which is figures and dates, goes in its own order.
 fn merge(lists: Vec<Vec<Project>>, sort: Sort) -> Vec<Project> {
     let mut out: Vec<Project> = vec![];
     let longest = lists.iter().map(Vec::len).max().unwrap_or_default();

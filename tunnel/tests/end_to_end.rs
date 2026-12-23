@@ -1,4 +1,4 @@
-//! Dos extremos reales en este PC, con servidores de eco haciendo de juego.
+//! Two real endpoints on this PC, with echo servers acting as the game.
 
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
@@ -9,10 +9,10 @@ use tunnel::{Host, JoinError, Joined, Network, Port, Proto, SecretKey, Status, S
 
 const LIMIT: Duration = Duration::from_secs(20);
 
-// Los servidores de mentira solo escuchan dentro de este PC: si lo hicieran en
-// la red, Windows preguntaría al usuario en cada prueba.
+// The fake servers only listen inside this PC: if they did so on the network, Windows would ask the
+// user on every test.
 
-/// Contesta primero con la IP del cliente y luego repite lo que llegue.
+/// First answers with the client's IP and then repeats whatever arrives.
 async fn tcp_server() -> Port {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let number = listener.local_addr().unwrap().port();
@@ -55,7 +55,7 @@ async fn connect(port: u16) -> (TcpStream, [u8; 4]) {
     (stream, ip)
 }
 
-/// Reintenta, porque UDP puede perder paquetes sin que sea un fallo.
+/// Retries, because UDP can lose packets without it being a failure.
 async fn udp_echo(port: u16, payload: &[u8]) -> bool {
     let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     socket.connect(("127.0.0.1", port)).await.unwrap();
@@ -70,11 +70,11 @@ async fn udp_echo(port: u16, payload: &[u8]) -> bool {
 }
 
 #[tokio::test]
-async fn tcp_y_udp_llegan_enteros() {
+async fn tcp_and_udp_arrive_whole() {
     let (tcp, udp) = (tcp_server().await, udp_server().await);
-    let host = Host::start("Prueba", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Test", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
     let ana = enter(&host, "Ana").await;
-    assert_eq!(ana.game, "Prueba");
+    assert_eq!(ana.game, "Test");
     assert_ne!(ana.ports[0].local, tcp.number);
     assert_ne!(ana.ports[1].local, udp.number);
 
@@ -88,23 +88,23 @@ async fn tcp_y_udp_llegan_enteros() {
     });
     let mut got = vec![];
     timeout(LIMIT, r.read_to_end(&mut got)).await.unwrap().unwrap();
-    assert!(got == data, "llegaron {} de {} bytes", got.len(), data.len());
+    assert!(got == data, "{} of {} bytes arrived", got.len(), data.len());
 
     for size in [0, 1, 1100, 1400, 4000, 20_000] {
         let payload: Vec<u8> = (0..size).map(|i| (i % 249) as u8).collect();
-        assert!(udp_echo(ana.ports[1].local, &payload).await, "UDP de {size} bytes");
+        assert!(udp_echo(ana.ports[1].local, &payload).await, "UDP of {size} bytes");
     }
 }
 
-/// Para no cortarle la partida a quien cierra la ventana sin pensar.
+/// So as not to cut the game off for someone who closes the window without thinking.
 #[tokio::test]
-async fn se_sabe_si_el_juego_esta_abierto() {
+async fn it_is_known_whether_the_game_is_open() {
     let (tcp, udp) = (tcp_server().await, udp_server().await);
-    let host = Host::start("Prueba", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Test", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
     let ana = enter(&host, "Ana").await;
     assert!(!ana.playing());
-    // El chat de voz no es el juego.
-    assert!(udp_echo(ana.ports[1].local, b"hola").await);
+    // Voice chat is not the game.
+    assert!(udp_echo(ana.ports[1].local, b"hello").await);
     assert!(!ana.playing());
 
     let (game, _) = connect(ana.ports[0].local).await;
@@ -118,37 +118,37 @@ async fn se_sabe_si_el_juego_esta_abierto() {
     .await
     .unwrap();
 
-    let host = Host::start("Por UDP", vec![udp], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Over UDP", vec![udp], Store::in_memory(), Network::Local).await.unwrap();
     let ana = enter(&host, "Ana").await;
     assert!(!ana.playing());
-    assert!(udp_echo(ana.ports[0].local, b"hola").await);
+    assert!(udp_echo(ana.ports[0].local, b"hello").await);
     assert!(ana.playing());
 }
 
-/// Con el servidor apagado, en su puerto puede haber otra cosa.
+/// With the server off, there may be something else on its port.
 #[tokio::test]
-async fn cerrada_no_deja_pasar_a_nadie() {
+async fn closed_it_lets_nobody_through() {
     let (tcp, udp) = (tcp_server().await, udp_server().await);
-    let host = Host::start("Prueba", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Test", vec![tcp, udp], Store::in_memory(), Network::Local).await.unwrap();
     let ana = enter(&host, "Ana").await;
     host.set_open(false);
     let mut stream = TcpStream::connect(("127.0.0.1", ana.ports[0].local)).await.unwrap();
     let mut said = [0; 4];
-    assert!(timeout(LIMIT, stream.read_exact(&mut said)).await.unwrap().is_err(), "nadie contesta");
+    assert!(timeout(LIMIT, stream.read_exact(&mut said)).await.unwrap().is_err(), "nobody answers");
     let voice = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    voice.send_to(b"hola", ("127.0.0.1", ana.ports[1].local)).await.unwrap();
+    voice.send_to(b"hello", ("127.0.0.1", ana.ports[1].local)).await.unwrap();
     assert!(timeout(Duration::from_millis(500), voice.recv_from(&mut said)).await.is_err());
-    // No hace falta volver a entrar.
+    // No need to rejoin.
     host.set_open(true);
     connect(ana.ports[0].local).await;
-    assert!(udp_echo(ana.ports[1].local, b"hola").await);
+    assert!(udp_echo(ana.ports[1].local, b"hello").await);
     assert_eq!(*ana.status.borrow(), Status::Online);
 }
 
 #[tokio::test]
-async fn cada_amigo_tiene_su_ip() {
+async fn each_friend_has_their_own_ip() {
     let tcp = tcp_server().await;
-    let host = Host::start("Prueba", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Test", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
     let ana = enter(&host, "Ana").await;
     let luis = enter(&host, "Luis").await;
     let (_a, ip_ana) = connect(ana.ports[0].local).await;
@@ -160,63 +160,63 @@ async fn cada_amigo_tiene_su_ip() {
     assert_eq!(host.friends().iter().filter(|f| f.online).count(), 2);
 }
 
-/// El amigo ve el estado en vivo y puede pedir cosas; cada uno, lo suyo.
+/// The friend sees the status live and can ask for things; each one, their own.
 #[tokio::test]
-async fn las_noticias_y_los_pedidos_llegan() {
+async fn news_and_requests_arrive() {
     let port = tcp_server().await;
-    let mut host = Host::start("Prueba", vec![port], Store::in_memory(), Network::Local).await.unwrap();
+    let mut host = Host::start("Test", vec![port], Store::in_memory(), Network::Local).await.unwrap();
     let mut requests = host.take_requests().unwrap();
     assert!(host.take_requests().is_none());
     host.invite("Ana").unwrap();
-    host.announce(|name| format!("apagado para {name}"));
+    host.announce(|name| format!("off for {name}"));
 
     let mut ana = enter(&host, "Ana").await;
     let news = async |joined: &mut Joined, expected: &str| {
         timeout(LIMIT, joined.news.wait_for(|n| n.as_deref() == Some(expected))).await.unwrap().unwrap();
     };
-    news(&mut ana, "apagado para Ana").await;
-    host.announce(|name| format!("encendido para {name}"));
-    news(&mut ana, "encendido para Ana").await;
+    news(&mut ana, "off for Ana").await;
+    host.announce(|name| format!("on for {name}"));
+    news(&mut ana, "on for Ana").await;
 
-    let asked = tokio::spawn(ana.ask("encender".into()));
+    let asked = tokio::spawn(ana.ask("turn on".into()));
     let request = timeout(LIMIT, requests.recv()).await.unwrap().unwrap();
-    assert_eq!((request.friend.as_str(), request.text.as_str()), ("Ana", "encender"));
-    request.answer.send("voy".into()).unwrap();
-    assert_eq!(asked.await.unwrap().unwrap(), "voy");
+    assert_eq!((request.friend.as_str(), request.text.as_str()), ("Ana", "turn on"));
+    request.answer.send("coming".into()).unwrap();
+    assert_eq!(asked.await.unwrap().unwrap(), "coming");
 
-    // Y el juego sigue pasando por el mismo túnel.
+    // And the game keeps going through the same tunnel.
     let (_, ip) = connect(ana.ports[0].local).await;
     assert_eq!(std::net::Ipv4Addr::from(ip), host.friends()[0].ip);
 }
 
 #[tokio::test]
-async fn la_invitacion_es_de_un_solo_pc() {
+async fn the_invite_is_for_a_single_pc() {
     let tcp = tcp_server().await;
-    let host = Host::start("Prueba", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Test", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
     let code = host.invite("Ana").unwrap();
     let key = SecretKey::generate();
     let first = join(&code, key.clone(), Network::Local, Some(host.addr()), &[], &[]).await.unwrap();
 
     let other = join(&code, SecretKey::generate(), Network::Local, Some(host.addr()), &[], &[]).await;
-    assert!(matches!(other, Err(JoinError::Denied(r)) if r.contains("otro PC")));
+    assert!(matches!(other, Err(JoinError::Denied(r)) if r.contains("Another PC")));
     assert_eq!(*first.status.borrow(), Status::Online);
 
-    // El mismo PC sí puede volver.
+    // The same PC can come back.
     first.leave().await;
     join(&code, key, Network::Local, Some(host.addr()), &[], &[]).await.unwrap();
 }
 
 #[tokio::test]
-async fn quitar_el_acceso_corta_en_el_acto() {
+async fn removing_access_cuts_off_at_once() {
     let tcp = tcp_server().await;
-    let host = Host::start("Prueba", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Test", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
     let code = host.invite("Ana").unwrap();
     let key = SecretKey::generate();
     let mut ana = join(&code, key.clone(), Network::Local, Some(host.addr()), &[], &[]).await.unwrap();
     let (mut stream, _) = connect(ana.ports[0].local).await;
 
     assert!(host.revoke("Ana").unwrap());
-    timeout(LIMIT, ana.status.wait_for(|s| matches!(s, Status::Ended(r) if r.contains("quitó")))).await.unwrap().unwrap();
+    timeout(LIMIT, ana.status.wait_for(|s| matches!(s, Status::Ended(r) if r.contains("took away")))).await.unwrap().unwrap();
     let mut buf = [0u8; 1];
     let read = timeout(LIMIT, stream.read(&mut buf)).await.unwrap();
     assert!(matches!(read, Ok(0) | Err(_)));
@@ -225,16 +225,16 @@ async fn quitar_el_acceso_corta_en_el_acto() {
     assert!(matches!(again, Err(JoinError::Denied(_))));
 }
 
-/// Un mod abre otro puerto con el servidor ya encendido.
+/// A mod opens another port with the server already on.
 #[tokio::test]
-async fn los_puertos_cambian_sin_pedir_otro_codigo() {
+async fn ports_change_without_asking_for_another_code() {
     let (tcp, udp) = (tcp_server().await, udp_server().await);
-    let host = Host::start("Prueba", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Test", vec![tcp], Store::in_memory(), Network::Local).await.unwrap();
     let (code, key) = (host.invite("Ana").unwrap(), SecretKey::generate());
     let mut ana = join(&code, key.clone(), Network::Local, Some(host.addr()), &[], &[]).await.unwrap();
     let before = ana.ports.clone();
     host.set_ports(vec![tcp]).unwrap();
-    assert_eq!(*ana.status.borrow(), Status::Online, "si no cambia nada, no se corta a nadie");
+    assert_eq!(*ana.status.borrow(), Status::Online, "if nothing changes, nobody is cut off");
 
     let clock = Instant::now();
     host.set_ports(vec![tcp, udp]).unwrap();
@@ -242,28 +242,27 @@ async fn los_puertos_cambian_sin_pedir_otro_codigo() {
     ana.leave().await;
     let ana = join(&code, key, Network::Local, Some(host.addr()), &before, &[]).await.unwrap();
     assert_eq!(ana.ports.iter().map(|p| p.shared).collect::<Vec<_>>(), [tcp, udp]);
-    assert_eq!(ana.ports[0], before[0], "la dirección del juego no cambia");
+    assert_eq!(ana.ports[0], before[0], "the address of the game does not change");
     connect(ana.ports[0].local).await;
-    assert!(udp_echo(ana.ports[1].local, b"hola").await);
-    assert!(clock.elapsed() < Duration::from_secs(5), "tardó {:?}", clock.elapsed());
+    assert!(udp_echo(ana.ports[1].local, b"hello").await);
+    assert!(clock.elapsed() < Duration::from_secs(5), "it took {:?}", clock.elapsed());
 }
 
-/// Un servidor de este PC necesita un puerto que estaba puesto para el de un
-/// amigo.
+/// A server on this PC needs a port that was set up for a friend's.
 #[tokio::test]
-async fn un_puerto_se_suelta_y_se_recupera_sin_salir() {
+async fn a_port_is_released_and_recovered_without_leaving() {
     let (tcp, page) = (tcp_server().await, tcp_server().await);
-    // En un solo PC, el número de la voz ya lo tendría el servidor de eco. Tiene
-    // que ser de los que Windows no reparte, o se lo lleva otra prueba.
+    // On a single PC, the echo server would already have the voice number. It has to be one of
+    // those Windows does not hand out, or another test takes it.
     let free = (20_000..30_000).find(|port| std::net::UdpSocket::bind(("127.0.0.1", *port)).is_ok()).unwrap();
     let voice = Port { proto: Proto::Udp, number: free };
-    let host = Host::start("Prueba", vec![tcp, voice, page], Store::in_memory(), Network::Local).await.unwrap();
+    let host = Host::start("Test", vec![tcp, voice, page], Store::in_memory(), Network::Local).await.unwrap();
     let mut ana = enter(&host, "Ana").await;
     let before = ana.ports.clone();
     assert_eq!(before[1].local, free);
     let (mut playing, _) = connect(before[0].local).await;
 
-    assert!(!ana.release(before[0].local), "el del juego no se suelta");
+    assert!(!ana.release(before[0].local), "the one of the game is not let go");
     assert!(ana.release(free) && ana.release(before[2].local));
     let mine = timeout(LIMIT, async {
         loop {
@@ -275,33 +274,33 @@ async fn un_puerto_se_suelta_y_se_recupera_sin_salir() {
     });
     let mine = mine.await.unwrap();
 
-    // La página se abre en otro sitio; la voz espera a que quede libre el suyo.
+    // The page opens somewhere else; voice waits for its own to be free.
     assert!(ana.reclaim(&[before[2].local]).await);
     assert_eq!(ana.ports[1].local, 0);
     assert_ne!(ana.ports[2].local, before[2].local);
     connect(ana.ports[2].local).await;
     drop(mine);
-    assert!(!ana.reclaim(&[free]).await, "todavía es de otro");
+    assert!(!ana.reclaim(&[free]).await, "it still belongs to another");
     assert!(ana.reclaim(&[]).await);
     assert_eq!(ana.ports[1], before[1]);
 
-    // Mientras tanto, la partida siguió.
-    let mut heard = [0; 4];
-    playing.write_all(b"sigo").await.unwrap();
+    // Meanwhile, the game went on.
+    let mut heard = [0; 5];
+    playing.write_all(b"going").await.unwrap();
     timeout(LIMIT, playing.read_exact(&mut heard)).await.unwrap().unwrap();
-    assert_eq!((&heard, &*ana.status.borrow()), (b"sigo", &Status::Online));
+    assert_eq!((&heard, &*ana.status.borrow()), (b"going", &Status::Online));
 }
 
-/// Usa internet y los servidores públicos de iroh: `cargo test -- --ignored`
+/// Uses the internet and iroh's public servers: `cargo test -- --ignored`
 async fn over_internet(network: Network) {
-    let dir = std::env::temp_dir().join(format!("tunel-prueba-{}-{network:?}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("tunnel-test-{}-{network:?}", std::process::id()));
     let file = dir.join("anfitrion.json");
     let (tcp, udp) = (tcp_server().await, udp_server().await);
     let ports = vec![tcp, udp];
-    let host = Host::start("Prueba", ports.clone(), Store::open(&file).unwrap(), network).await.unwrap();
-    assert!(host.online(LIMIT).await, "sin conexión con los servidores de iroh");
+    let host = Host::start("Test", ports.clone(), Store::open(&file).unwrap(), network).await.unwrap();
+    assert!(host.online(LIMIT).await, "no connection with the iroh servers");
 
-    // Solo con el código, como lo haría un amigo de verdad.
+    // With just the code, as a real friend would.
     let code = host.invite("Ana").unwrap().to_string().parse().unwrap();
     let mut ana = join(&code, SecretKey::generate(), network, None, &[], &[]).await.unwrap();
     connect(ana.ports[0].local).await;
@@ -309,10 +308,10 @@ async fn over_internet(network: Network) {
     sleep(Duration::from_secs(3)).await;
     println!("{network:?}: {:?}", ana.link());
 
-    // El anfitrión reinicia la app: el mismo código tiene que seguir valiendo.
+    // The host restarts the app: the same code has to keep working.
     host.shutdown().await;
     timeout(LIMIT, ana.status.wait_for(|s| *s == Status::Reconnecting)).await.unwrap().unwrap();
-    let _host = Host::start("Prueba", ports, Store::open(&file).unwrap(), network).await.unwrap();
+    let _host = Host::start("Test", ports, Store::open(&file).unwrap(), network).await.unwrap();
     timeout(LIMIT * 3, ana.status.wait_for(|s| *s == Status::Online)).await.unwrap().unwrap();
     connect(ana.ports[0].local).await;
     assert!(udp_echo(ana.ports[1].local, &[6; 1400]).await);
@@ -321,20 +320,20 @@ async fn over_internet(network: Network) {
 
 #[tokio::test]
 #[ignore]
-async fn internet_directa() {
+async fn internet_direct() {
     over_internet(Network::Internet).await;
 }
 
 #[tokio::test]
 #[ignore]
-async fn internet_por_intermediario() {
+async fn internet_via_relay() {
     over_internet(Network::RelayOnly).await;
 }
 
-/// Tráfico parecido al de un juego: 30 paquetes por segundo durante 20 s.
+/// Traffic like a game's: 30 packets per second for 20 s.
 async fn measure(network: Network) {
     let udp = udp_server().await;
-    let host = Host::start("Prueba", vec![udp], Store::in_memory(), network).await.unwrap();
+    let host = Host::start("Test", vec![udp], Store::in_memory(), network).await.unwrap();
     assert!(host.online(LIMIT).await);
     let code = host.invite("Ana").unwrap();
     let ana = join(&code, SecretKey::generate(), network, None, &[], &[]).await.unwrap();
@@ -369,7 +368,7 @@ async fn measure(network: Network) {
     times.sort();
     let at = |p: usize| times[(times.len() - 1) * p / 100].as_millis();
     println!(
-        "{network:?}: enviados {sent}, perdidos {}, ida y vuelta ms: mediana {}, p95 {}, máx {} | iroh: {:?}",
+        "{network:?}: sent {sent}, lost {}, round trip ms: median {}, p95 {}, max {} | iroh: {:?}",
         sent as usize - times.len(),
         at(50),
         at(95),
@@ -380,12 +379,12 @@ async fn measure(network: Network) {
 
 #[tokio::test]
 #[ignore]
-async fn medir_directa() {
+async fn measure_direct() {
     measure(Network::Internet).await;
 }
 
 #[tokio::test]
 #[ignore]
-async fn medir_intermediario() {
+async fn measure_relay() {
     measure(Network::RelayOnly).await;
 }

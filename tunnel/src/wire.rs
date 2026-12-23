@@ -1,8 +1,8 @@
-//! Lo que viaja entre los dos PC.
+//! What travels between the two PCs.
 //!
-//! TCP va en un flujo por conexión. UDP va en datagramas sin garantía, que es
-//! lo que los juegos esperan: reenviar un paquete viejo solo añade retraso.
-//! Un datagrama tiene tamaño máximo, así que los paquetes grandes se trocean.
+//! TCP goes in one stream per connection. UDP goes in datagrams with no guarantee, which is what
+//! games expect: resending an old packet only adds lag. A datagram has a maximum size, so large
+//! packets are split.
 
 use anyhow::{Context, Result, bail};
 use bytes::{BufMut, Bytes, BytesMut};
@@ -18,11 +18,11 @@ pub(crate) const ALPN: &[u8] = b"tunel-juegos/1";
 pub(crate) const CLOSE_REVOKED: u32 = 1;
 pub(crate) const CLOSE_REPLACED: u32 = 2;
 pub(crate) const CLOSE_HOST_OFF: u32 = 3;
-/// El amigo vuelve a entrar y se entera de los puertos nuevos.
+/// The friend rejoins and finds out about the new ports.
 pub(crate) const CLOSE_NEW_PORTS: u32 = 4;
 
-/// Número de puerto reservado: el flujo no va al juego, es un pedido al
-/// anfitrión. Las versiones viejas lo rechazan como «no compartido».
+/// Reserved port number: the stream does not go to the game, it is a request to the host. Old
+/// versions reject it as "not shared".
 pub(crate) const REQUEST_PORT: u16 = 0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -52,15 +52,15 @@ impl FromStr for Port {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self> {
-        let (proto, number) = s.split_once(':').context("Escribe el puerto como tcp:25565 o udp:8211")?;
+        let (proto, number) = s.split_once(':').context("write the port as tcp:25565 or udp:8211")?;
         let proto = match proto {
             "tcp" => Proto::Tcp,
             "udp" => Proto::Udp,
-            _ => bail!("«{proto}» no es tcp ni udp"),
+            _ => bail!("{proto:?} is neither tcp nor udp"),
         };
         match number.parse() {
             Ok(number) if number > 0 => Ok(Port { proto, number }),
-            _ => bail!("«{number}» no es un puerto válido"),
+            _ => bail!("{number:?} is not a valid port"),
         }
     }
 }
@@ -73,7 +73,7 @@ pub(crate) enum Reply {
 
 pub(crate) async fn write_msg<T: Serialize>(send: &mut SendStream, msg: &T) -> Result<()> {
     let body = serde_json::to_vec(msg)?;
-    let len = u16::try_from(body.len()).context("mensaje demasiado largo")?;
+    let len = u16::try_from(body.len()).context("that message is too long")?;
     send.write_all(&len.to_be_bytes()).await?;
     send.write_all(&body).await?;
     Ok(())
@@ -93,13 +93,13 @@ pub(crate) async fn read_msg<T: DeserializeOwned>(recv: &mut RecvStream) -> Resu
     Ok(serde_json::from_slice(&body)?)
 }
 
-// puerto(1) sesión(2) mensaje(2) trozo(1) total(1)
+// port(1) session(2) message(2) chunk(1) total(1)
 const HEADER: usize = 7;
 const MAX_PENDING: usize = 256;
 const MAX_PENDING_BYTES: usize = 2 * 1024 * 1024;
 const PENDING_TTL: Duration = Duration::from_secs(2);
 
-/// Trocea un paquete UDP. Vacío si no cabe ni con 255 trozos.
+/// Splits a UDP packet. Empty if it does not fit even with 255 chunks.
 pub(crate) fn split(port: u8, session: u16, id: u16, payload: &[u8], max: usize) -> Vec<Bytes> {
     let room = max.saturating_sub(HEADER);
     if room == 0 {
@@ -130,7 +130,7 @@ pub(crate) fn send_packet(conn: &Connection, port: u8, session: u16, id: u16, pa
         return;
     };
     for chunk in split(port, session, id, payload, max) {
-        // Si falla se pierde el paquete, igual que en cualquier red UDP.
+        // If it fails the packet is lost, as on any UDP network.
         if conn.send_datagram(chunk).is_err() {
             return;
         }
@@ -147,12 +147,12 @@ struct Partial {
 #[derive(Default)]
 pub(crate) struct Reassembler {
     pending: HashMap<(u8, u16, u16), Partial>,
-    /// Lo que ocupan entre todos los que están a medias.
+    /// What all the half-done ones take up together.
     bytes: usize,
 }
 
 impl Reassembler {
-    /// Devuelve (puerto, sesión, paquete) cuando ya están todos los trozos.
+    /// Returns (port, session, packet) once all the chunks are there.
     pub(crate) fn push(&mut self, datagram: Bytes) -> Option<(u8, u16, Bytes)> {
         if datagram.len() < HEADER {
             return None;
@@ -168,11 +168,11 @@ impl Reassembler {
             return Some((port, session, datagram.slice(HEADER..)));
         }
 
-        // Copiado, porque un trozo pequeño retiene entero el paquete en que vino.
+        // Copied, because a small chunk keeps the whole packet it came in alive.
         let chunk = Bytes::copy_from_slice(&datagram[HEADER..]);
         self.make_room(chunk.len());
         let key = (port, session, id);
-        // El contador dio la vuelta y quedaba un resto de un paquete viejo.
+        // The counter wrapped around and there was a leftover from an old packet.
         if self.pending.get(&key).is_some_and(|p| p.chunks.len() != count || p.chunks[index].is_some()) {
             self.forget(&key);
         }
@@ -199,8 +199,8 @@ impl Reassembler {
         Some(gone)
     }
 
-    /// Sitio para un trozo más. Cuando aprieta se van los más viejos: a esos ya se
-    /// les perdió algún trozo.
+    /// Room for one more chunk. When it gets tight the oldest go: those have already lost some
+    /// chunk.
     fn make_room(&mut self, bytes: usize) {
         let full = |r: &Self| r.pending.len() >= MAX_PENDING || r.bytes + bytes > MAX_PENDING_BYTES;
         if !full(self) {
@@ -221,7 +221,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trocea_y_recompone_en_cualquier_orden() {
+    fn splits_and_reassembles_in_any_order() {
         for size in [0, 1, 1193, 1194, 5000, 65_507] {
             let payload: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
             let mut chunks = split(3, 500, 9, &payload, 1200);
@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn la_memoria_no_crece_si_se_pierden_trozos() {
+    fn memory_does_not_grow_if_chunks_are_lost() {
         let mut r = Reassembler::default();
         for id in 0..5000u16 {
             let chunks = split(0, 0, id, &[0; 3000], 1200);
@@ -251,7 +251,7 @@ mod tests {
         }
         assert!(r.pending.len() <= MAX_PENDING);
 
-        // Paquetes enormes a los que siempre les falta el último trozo.
+        // Huge packets that are always missing the last chunk.
         let mut r = Reassembler::default();
         for id in 0..200u16 {
             let chunks = split(0, 0, id, &[0; 65_000], 1200);
@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn ignora_datagramas_corruptos() {
+    fn ignores_corrupt_datagrams() {
         let mut r = Reassembler::default();
         for bad in [&[][..], &[1, 2, 3], &[0, 0, 0, 0, 0, 5, 2, 9], &[0, 0, 0, 0, 0, 0, 0]] {
             assert_eq!(r.push(Bytes::copy_from_slice(bad)), None);
@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn puertos() {
+    fn ports() {
         assert_eq!("udp:8211".parse::<Port>().unwrap().to_string(), "udp:8211");
         for bad in ["8211", "udp:0", "udp:99999", "icmp:1"] {
             assert!(bad.parse::<Port>().is_err(), "{bad}");

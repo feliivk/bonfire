@@ -1,35 +1,36 @@
-//! Los paisajes donde acampa cada servidor, en píxeles. El campamento es siempre
-//! el mismo, de noche y con el fuego en el mismo sitio: cambia lo que lo rodea.
+//! The landscapes where each server camps, in pixels. The camp is always the same, at night and
+//! with the fire in the same spot: what surrounds it changes.
 
 use crate::art::{FLAME, Flame, Rgb, flame_sheet, hash, logs, mix, noise, put, rgb};
+use i18n::t;
 use image::{RgbaImage, imageops};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
 
-/// Dónde acampa cada servidor.
+/// Where each server camps.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 pub enum Land {
     #[default]
-    Bosque,
-    Nieve,
-    Desierto,
-    Costa,
-    Cerezos,
-    Cueva,
+    Forest,
+    Snow,
+    Desert,
+    Coast,
+    Blossom,
+    Cave,
 }
 
 impl Land {
-    pub const ALL: [Land; 6] = [Land::Bosque, Land::Nieve, Land::Desierto, Land::Costa, Land::Cerezos, Land::Cueva];
+    pub const ALL: [Land; 6] = [Land::Forest, Land::Snow, Land::Desert, Land::Coast, Land::Blossom, Land::Cave];
 
     pub fn id(self) -> &'static str {
         match self {
-            Land::Bosque => "bosque",
-            Land::Nieve => "nieve",
-            Land::Desierto => "desierto",
-            Land::Costa => "costa",
-            Land::Cerezos => "cerezos",
-            Land::Cueva => "cueva",
+            Land::Forest => "bosque",
+            Land::Snow => "nieve",
+            Land::Desert => "desierto",
+            Land::Coast => "costa",
+            Land::Blossom => "cerezos",
+            Land::Cave => "cueva",
         }
     }
 
@@ -39,17 +40,17 @@ impl Land {
 
     pub fn label(self) -> &'static str {
         match self {
-            Land::Bosque => "Bosque",
-            Land::Nieve => "Nieve",
-            Land::Desierto => "Desierto",
-            Land::Costa => "Costa",
-            Land::Cerezos => "Cerezos",
-            Land::Cueva => "Cueva",
+            Land::Forest => t!("Forest"),
+            Land::Snow => t!("Snow"),
+            Land::Desert => t!("Desert"),
+            Land::Coast => t!("Coast"),
+            Land::Blossom => t!("Cherry trees"),
+            Land::Cave => t!("Cave"),
         }
     }
 }
 
-/// Uno que no se conoce es de un bonfire más nuevo: se acampa en el bosque.
+/// One that is not known is from a newer bonfire: it camps in the forest.
 impl From<String> for Land {
     fn from(id: String) -> Land {
         Land::from_id(&id).unwrap_or_default()
@@ -65,27 +66,27 @@ impl From<Land> for String {
 pub const SCENE: (u32, u32) = (960, 84);
 const W: i32 = SCENE.0 as i32;
 const H: i32 = SCENE.1 as i32;
-/// Dónde se apoyan los leños en la escena.
+/// Where the logs rest in the scene.
 pub const HEARTH: (i32, i32) = (480, 67);
-/// Lo del centro se coloca contando desde aquí. Los lados, que solo se ven en
-/// una ventana ancha, se alargan sin moverlo.
+/// What is in the center is placed counting from here. The sides, which only show in a wide window,
+/// stretch without moving it.
 const EDGE: i32 = 240;
-/// El ancho de cada tramo donde se reparte lo que cae al azar.
+/// The width of each stretch where what falls at random is spread.
 const STRETCH: i32 = 480;
-/// El fondo de la ventana. Abajo del todo, el suelo acaba siempre en él.
+/// The window background. At the very bottom, the ground always ends in it.
 const PAGE: Rgb = rgb(0x0f2023);
 const MOON: [Rgb; 2] = [rgb(0xf2edcf), rgb(0xc9cfae)];
 
-/// El sitio, de noche. `light` es el fuego que lo ilumina, si está encendido.
+/// The place, at night. `light` is the fire that lights it, if it is on.
 pub fn scene(land: Land, light: Option<Flame>) -> RgbaImage {
     let mut img = RgbaImage::new(SCENE.0, SCENE.1);
     match land {
-        Land::Bosque => forest(&mut img),
-        Land::Nieve => snow(&mut img),
-        Land::Desierto => desert(&mut img),
-        Land::Costa => coast(&mut img),
-        Land::Cerezos => cherries(&mut img),
-        Land::Cueva => cave(&mut img),
+        Land::Forest => forest(&mut img),
+        Land::Snow => snow(&mut img),
+        Land::Desert => desert(&mut img),
+        Land::Coast => coast(&mut img),
+        Land::Blossom => cherries(&mut img),
+        Land::Cave => cave(&mut img),
     }
     if let Some(light) = light {
         glow(&mut img, light);
@@ -94,19 +95,19 @@ pub fn scene(land: Land, light: Option<Flame>) -> RgbaImage {
     img
 }
 
-/// Lo que cae por delante de todo, si cae algo: una hoja transparente que se
-/// repite hacia los cuatro lados.
+/// What falls in front of everything, if anything does: a transparent sheet that repeats in all
+/// four directions.
 pub fn air(land: Land) -> Option<RgbaImage> {
     let mut img = RgbaImage::new(SCENE.0, SCENE.1);
     let (each, near, far, dim) = match land {
-        Land::Nieve => (95, rgb(0xc4dade), rgb(0x6d8f9d), rgb(0x2b4553)),
-        Land::Cerezos => (34, rgb(0xc58ba2), rgb(0x9a6680), rgb(0x4a3a4e)),
+        Land::Snow => (95, rgb(0xc4dade), rgb(0x6d8f9d), rgb(0x2b4553)),
+        Land::Blossom => (34, rgb(0xc58ba2), rgb(0x9a6680), rgb(0x4a3a4e)),
         _ => return None,
     };
     for (i, start, salt) in scattered(each) {
         let x = (EDGE + start + (hash(i, 8, 83 + salt) * STRETCH as f32) as i32).rem_euclid(W);
         let y = (hash(i, 9, 83 + salt) * H as f32) as i32;
-        // Por delante del nombre del servidor, apenas se ven.
+        // In front of the server name, they are barely visible.
         let tone = if x < HEARTH.0 - 25 {
             dim
         } else if hash(i, 10, 83 + salt) > 0.7 {
@@ -115,15 +116,15 @@ pub fn air(land: Land) -> Option<RgbaImage> {
             far
         };
         put(&mut img, x, y, tone);
-        if land == Land::Cerezos {
+        if land == Land::Blossom {
             put(&mut img, (x + 1) % W, (y + i % 2) % H, tone);
         }
     }
     Some(img)
 }
 
-/// Un paisaje en pequeño, para elegirlo. Empieza en el fuego y sigue hacia la
-/// luna, que es donde cada uno se reconoce aunque se corte por la derecha.
+/// A landscape in small, for choosing it. It starts at the fire and carries on toward the moon,
+/// which is where each one is recognized even if cut off on the right.
 pub fn postcard(land: Land, light: Flame) -> RgbaImage {
     const BEFORE: i32 = 18;
     let mut img = scene(land, Some(light));
@@ -133,27 +134,27 @@ pub fn postcard(land: Land, light: Flame) -> RgbaImage {
     imageops::crop_imm(&img, (HEARTH.0 - BEFORE) as u32, 0, 240, SCENE.1).to_image()
 }
 
-// ── Piezas comunes ─────────────────────────────────────────────
+// ── Common pieces ───────────────────────────────────────────────
 
-/// Reparte `each` cosas en cada tramo: cuál es, dónde empieza su tramo y qué
-/// sumar al azar para que no salgan todos iguales.
+/// Spreads `each` things over every stretch: which one it is, where its stretch starts and what to
+/// add randomly so they do not all come out the same.
 fn scattered(each: i32) -> impl Iterator<Item = (i32, i32, u32)> {
     [(0, 0), (-STRETCH, 500), (STRETCH, 900)].into_iter().flat_map(move |(start, salt)| (0..each).map(move |i| (i, start, salt)))
 }
 
-/// Convierte un nivel con decimales en uno entero con una trama de puntos.
+/// Turns a level with decimals into a whole one with a dot pattern.
 fn dither(level: f32, x: i32, y: i32) -> usize {
     const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
     let limit = (f32::from(BAYER[y.rem_euclid(4) as usize][x.rem_euclid(4) as usize]) + 0.5) / 16.0;
     level.floor() as usize + usize::from(level.fract() > limit)
 }
 
-/// El tono que toca a esa altura de una escala, con su trama.
+/// The tone for that height on a scale, with its pattern.
 fn shade(tones: &[Rgb], level: f32, x: i32, y: i32) -> Rgb {
     tones[dither(level.max(0.0), x, y).min(tones.len() - 1)]
 }
 
-/// Tiñe lo que ya hay en un punto.
+/// Tints what is already at a point.
 fn tint(img: &mut RgbaImage, x: i32, y: i32, tone: Rgb, amount: f32) {
     if (0..W).contains(&x) && (0..H).contains(&y) {
         let [r, g, b, _] = img.get_pixel(x as u32, y as u32).0;
@@ -161,7 +162,7 @@ fn tint(img: &mut RgbaImage, x: i32, y: i32, tone: Rgb, amount: f32) {
     }
 }
 
-/// Todo lo que queda por debajo de una línea. `paint` recibe también su altura.
+/// Everything below a line. `paint` also receives its height.
 fn fill(img: &mut RgbaImage, top: impl Fn(i32) -> i32, paint: impl Fn(i32, i32, i32) -> Rgb) {
     for x in 0..W {
         let top = top(x);
@@ -177,12 +178,12 @@ fn sky(img: &mut RgbaImage, tones: &[Rgb; 5]) {
     }
 }
 
-/// `tones`: la que casi no se ve, la que brilla y la de siempre.
+/// `tones`: the barely visible one, the shining one and the usual one.
 fn stars(img: &mut RgbaImage, each: i32, tones: [Rgb; 3]) {
     for (i, start, salt) in scattered(each) {
         let (x, y) =
             (EDGE + start + (hash(i, 1, 41 + salt) * STRETCH as f32) as i32, (hash(i, 2, 41 + salt).powf(1.3) * 40.0) as i32);
-        // Sobre la izquierda va el nombre del servidor: ahí, apenas se ven.
+        // The server name goes on the left: there, they are barely visible.
         let tone = if x < HEARTH.0 - 25 && y < 30 {
             tones[0]
         } else if hash(i, 3, 41 + salt) > 0.75 {
@@ -194,7 +195,7 @@ fn stars(img: &mut RgbaImage, each: i32, tones: [Rgb; 3]) {
     }
 }
 
-/// Una luna creciente a la derecha del fuego.
+/// A crescent moon to the right of the fire.
 fn crescent(img: &mut RgbaImage) {
     for y in -6..=6i32 {
         for x in -6..=6i32 {
@@ -206,12 +207,12 @@ fn crescent(img: &mut RgbaImage) {
     }
 }
 
-/// Dónde empieza el suelo en cada columna.
+/// Where the ground starts in each column.
 fn shore(x: i32) -> i32 {
     60 - (noise((x - EDGE) as f32 * 0.05, 0.5, 9, 71) * 4.0) as i32
 }
 
-/// El suelo, del tono más cercano al más lejano.
+/// The ground, from the nearest tone to the farthest.
 fn ground(img: &mut RgbaImage, tones: &[Rgb]) {
     let reach = tones.len() as f32 - 1.3;
     fill(img, shore, |x, y, edge| {
@@ -221,7 +222,7 @@ fn ground(img: &mut RgbaImage, tones: &[Rgb]) {
     });
 }
 
-/// Lo que hay suelto por el suelo.
+/// What lies loose on the ground.
 fn litter(img: &mut RgbaImage, each: i32, mut lay: impl FnMut(&mut RgbaImage, i32, i32, i32)) {
     for (i, start, salt) in scattered(each) {
         let x = EDGE + start + (hash(i, 6, 73 + salt) * STRETCH as f32) as i32;
@@ -229,7 +230,7 @@ fn litter(img: &mut RgbaImage, each: i32, mut lay: impl FnMut(&mut RgbaImage, i3
     }
 }
 
-/// Un punto de cada `step`, movido al azar, si deja libre el claro.
+/// One dot out of every `step`, moved randomly, if it leaves the clearing free.
 fn planted(step: i32, gap: i32, seed: u32) -> impl Iterator<Item = (i32, i32, i32)> {
     (-EDGE / step - 1..=(W - EDGE) / step).filter_map(move |i| {
         let x = EDGE + i * step + (hash(i, 4, seed) * step as f32) as i32;
@@ -248,7 +249,7 @@ fn tent(img: &mut RgbaImage, x: i32, foot: i32) {
         for dx in i / 3..=i / 3 + 13 - i / 5 {
             put(img, x + dx, y, shade);
         }
-        // La entrada mira al fuego.
+        // The entrance faces the fire.
         for dx in -(i * 2 / 3)..=-(i / 4) {
             if i > 5 {
                 put(img, x + dx, y, dark);
@@ -259,7 +260,7 @@ fn tent(img: &mut RgbaImage, x: i32, foot: i32) {
     put(img, x + 13, foot - 18, pole);
 }
 
-/// Sobre la izquierda va el nombre del servidor: ahí el dibujo se apaga un poco.
+/// The server name goes on the left: there the drawing dims a bit.
 fn hush(img: &mut RgbaImage) {
     for x in 0..HEARTH.0 - 60 {
         let amount = ((HEARTH.0 - 60 - x) as f32 / 50.0).min(1.0) * 0.42;
@@ -269,7 +270,7 @@ fn hush(img: &mut RgbaImage) {
     }
 }
 
-/// Ilumina lo que ya está dibujado, más cuanto más cerca del fuego.
+/// Lights up what is already drawn, more the closer to the fire.
 fn glow(img: &mut RgbaImage, light: Flame) {
     let [_, body, heart, _] = light.tones();
     for (px, py, pixel) in img.enumerate_pixels_mut() {
@@ -278,7 +279,7 @@ fn glow(img: &mut RgbaImage, light: Flame) {
         let floor = y >= 60;
         let far =
             if floor { (dx / 92.0).hypot((y - HEARTH.1 - 2) as f32 / 17.0) } else { (dx / 120.0).hypot((y - 52) as f32 / 44.0) };
-        // Anillos planos con el borde punteado: con trama entera, el suelo vibra.
+        // Flat rings with a dotted edge: with a full pattern, the ground shimmers.
         let level = ((1.0 - far) * if floor { 4.0 } else { 2.2 }).max(0.0);
         let level = dither(level.floor() + ((level.fract() - 0.32) / 0.36).clamp(0.0, 1.0), x, y);
         let [r, g, b, _] = pixel.0;
@@ -292,13 +293,13 @@ fn glow(img: &mut RgbaImage, light: Flame) {
     }
 }
 
-// ── Bosque ─────────────────────────────────────────────────────
+// ── Forest ──────────────────────────────────────────────────────
 
 fn forest(img: &mut RgbaImage) {
     sky(img, &[0x0d1821, 0x101f29, 0x142831, 0x193339, 0x1f3f42].map(rgb));
     stars(img, 110, [0x263d46, 0xdfe9d8, 0x56737a].map(rgb));
     crescent(img);
-    // De lejos a cerca: cada fila es más alta, más oscura y deja más hueco.
+    // From far to near: each row is taller, darker and leaves more room.
     let rows = [
         (rgb(0x1a3437), 5, 7.0, 6.0, 47, 0, 61),
         (rgb(0x142a2e), 8, 14.0, 9.0, 54, 26, 62),
@@ -321,16 +322,16 @@ fn forest(img: &mut RgbaImage) {
     tent(img, HEARTH.0 + 118, 67);
 }
 
-/// Los del borde del claro son más bajos, para que respire.
+/// Those at the edge of the clearing are shorter, so it can breathe.
 fn grown(tall: f32, away: i32) -> i32 {
     (tall * ((away as f32 / 60.0).min(1.0) * 0.4 + 0.6)) as i32
 }
 
-/// `white` es la nieve que se queda en las ramas, a la sombra y a la luna.
+/// `white` is the snow that stays on the branches, in shade and in moonlight.
 fn pine(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, tone: Rgb, white: Option<[Rgb; 2]>) {
     let mut above = -1;
     for i in 0..tall {
-        // Las ramas se abren y se recogen en pisos.
+        // The branches spread out and draw in by tiers.
         let half = if i < 2 { 0 } else { (i as f32 * 0.24 + ((i % 5) as f32 - 2.0) * 0.55).max(1.0) as i32 };
         for dx in -half..=half {
             let bare = dx.abs() > above;
@@ -341,7 +342,7 @@ fn pine(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, tone: Rgb, white: Opt
     }
 }
 
-// ── Nieve ──────────────────────────────────────────────────────
+// ── Snow ────────────────────────────────────────────────────────
 
 fn snow(img: &mut RgbaImage) {
     sky(img, &[0x0b1722, 0x0e1f2d, 0x122939, 0x183547, 0x1f4254].map(rgb));
@@ -372,11 +373,11 @@ fn snow(img: &mut RgbaImage) {
     hush(img);
 }
 
-/// Cortinas de luz detrás de las montañas.
+/// Curtains of light behind the mountains.
 fn aurora(img: &mut RgbaImage) {
     for x in 0..W {
         let along = x as f32;
-        // Sobre el nombre del servidor, apenas un reflejo.
+        // Over the server name, barely a glimmer.
         let side = ((x - HEARTH.0 + 90) as f32 / 90.0).clamp(0.25, 1.0);
         for k in 0..2 {
             let turn = k as f32;
@@ -393,7 +394,7 @@ fn aurora(img: &mut RgbaImage) {
     }
 }
 
-/// Una sierra. `tones`: la roca y la nieve, a la sombra y a la luna.
+/// A mountain range. `tones`: the rock and the snow, in shade and in moonlight.
 fn peaks(img: &mut RgbaImage, step: i32, tall: f32, foot: i32, seed: u32, tones: [Rgb; 4]) {
     let tops: Vec<(i32, f32)> = (-1..=W / step + 1)
         .map(|i| (i * step + (hash(i, 1, seed) * step as f32 * 0.7) as i32, tall * (0.55 + 0.45 * hash(i, 2, seed))))
@@ -411,12 +412,12 @@ fn peaks(img: &mut RgbaImage, step: i32, tall: f32, foot: i32, seed: u32, tones:
     }
 }
 
-// ── Desierto ───────────────────────────────────────────────────
+// ── Desert ──────────────────────────────────────────────────────
 
 fn desert(img: &mut RgbaImage) {
     sky(img, &[0x0e1822, 0x161d2e, 0x212539, 0x302e43, 0x44394a].map(rgb));
     stars(img, 150, [0x2c3447, 0xf0e8d8, 0x6d7084].map(rgb));
-    // La Vía Láctea cruza por encima del fuego.
+    // The Milky Way crosses above the fire.
     for i in 0..620 {
         let along = hash(i, 1, 55);
         let off = (hash(i, 2, 55) + hash(i, 3, 55) + hash(i, 4, 55) - 1.5) * 15.0;
@@ -448,7 +449,7 @@ fn desert(img: &mut RgbaImage) {
     dunes(img, 164, 10.0, 62, 0.8, [rgb(0x2a2a2d), rgb(0x3d3734)]);
     ground(img, &[PAGE, rgb(0x1c2627), rgb(0x2c2d2a), rgb(0x3d362f), rgb(0x4e4337)]);
     litter(img, 120, |img, x, y, i| {
-        // Las ondas que deja el viento.
+        // The ripples the wind leaves.
         (0..4 + i % 6).for_each(|dx| tint(img, x + dx, y + dx / 4, rgb(0xb39a78), 0.16));
     });
     for (dx, foot, tall) in [
@@ -469,11 +470,11 @@ fn desert(img: &mut RgbaImage) {
     hush(img);
 }
 
-/// Un cerro de paredes rectas y cima plana. `tones`: a la sombra y a la luna.
+/// A butte with straight walls and a flat top. `tones`: in shade and in moonlight.
 fn mesa(img: &mut RgbaImage, x: i32, half: i32, tall: i32, foot: i32, tones: [Rgb; 2]) {
     for i in 0..tall + 10 {
         let y = foot - tall + i;
-        // Las paredes caen a plomo hasta media altura y ahí empieza el derrumbe.
+        // The walls drop sheer to mid height and the rubble slope starts there.
         let slope = (i - tall * 11 / 20).max(0);
         let bite = |side: i32| if i < 2 { 1 } else { (hash(y / 3, side, 57 + x as u32) * 2.0) as i32 };
         let (from, to) = (x - half - slope * 3 / 2 + bite(1), x + half + slope * 3 / 2 - bite(2));
@@ -486,7 +487,7 @@ fn mesa(img: &mut RgbaImage, x: i32, half: i32, tall: i32, foot: i32, tones: [Rg
     }
 }
 
-/// Dunas: suben despacio y caen de golpe del lado de la luna.
+/// Dunes: they rise slowly and drop sharply on the moon's side.
 fn dunes(img: &mut RgbaImage, wide: i32, tall: f32, foot: i32, phase: f32, tones: [Rgb; 2]) {
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let wave = |x: i32| {
@@ -500,7 +501,7 @@ fn dunes(img: &mut RgbaImage, wide: i32, tall: f32, foot: i32, phase: f32, tones
     for x in 0..W {
         let top = foot - height(x) as i32;
         for y in top..H {
-            // La cresta corre hacia la izquierda según baja.
+            // The crest runs to the left as it descends.
             let lit = wave(x) > 0.68 - (y - top) as f32 * 0.012;
             let edge = y == top && lit;
             put(img, x, y, if edge { mix(tones[1], rgb(0xb39a78), 0.25) } else { tones[usize::from(lit)] });
@@ -534,7 +535,7 @@ fn cactus(img: &mut RgbaImage, x: i32, foot: i32, tall: i32) {
     let wide = if tall > 24 { 5 } else { 4 };
     post(x, foot, foot - tall, wide);
     let (low, high) = (foot - tall * 2 / 5, foot - tall * 11 / 20);
-    // Un brazo a cada lado, a distinta altura.
+    // One arm on each side, at different heights.
     post(x + wide, low, low - 1, 3);
     post(x + wide + 2, low - 2, low - tall / 3, 3);
     if tall > 17 {
@@ -543,9 +544,9 @@ fn cactus(img: &mut RgbaImage, x: i32, foot: i32, tall: i32) {
     }
 }
 
-// ── Costa ──────────────────────────────────────────────────────
+// ── Coast ───────────────────────────────────────────────────────
 
-/// Hasta dónde llega el cielo.
+/// How far down the sky goes.
 const SEA: i32 = 43;
 
 fn coast(img: &mut RgbaImage) {
@@ -576,7 +577,7 @@ fn coast(img: &mut RgbaImage) {
         let x = EDGE + start + (hash(i, 11, 96 + salt) * STRETCH as f32) as i32;
         (0..1 + (y - SEA) / 3 + i % 3).for_each(|dx| tint(img, x + dx, y, rgb(0x6fa0a8), 0.28));
     }
-    // El camino de la luna sobre el agua.
+    // The moon's path on the water.
     for y in SEA..62 {
         let half = 3 + (y - SEA) / 2;
         for dx in -half..=half {
@@ -588,7 +589,7 @@ fn coast(img: &mut RgbaImage) {
     }
     ground(img, &[PAGE, rgb(0x1b2a2a), rgb(0x2b312d), rgb(0x3d3c33), rgb(0x504a3b)]);
     for x in 0..W {
-        // La espuma, en lo que alcanza cada ola.
+        // The foam, as far as each wave reaches.
         let edge = shore(x);
         let foam = noise(x as f32 * 0.16, 0.5, 9, 98);
         if foam > 0.3 {
@@ -618,7 +619,7 @@ fn coast(img: &mut RgbaImage) {
     hush(img);
 }
 
-/// Tierra a lo lejos, con un faro encendido.
+/// Land in the distance, with a lighthouse on.
 fn islands(img: &mut RgbaImage) {
     let land = rgb(0x19343f);
     for (dx, half, tall) in [(-252, 74, 9.0), (-30, 40, 4.0), (222, 52, 10.0), (420, 80, 10.0)] {
@@ -637,7 +638,7 @@ fn islands(img: &mut RgbaImage) {
         }
     }
     let lamp = foot - 14;
-    // Un halo, y el haz que barre el mar.
+    // A halo, and the beam that sweeps the sea.
     for dy in -7..=7i32 {
         for dx in -34..=7i32 {
             let near = 1.0 - (dx as f32).hypot(dy as f32) / 8.0;
@@ -667,7 +668,7 @@ fn palm(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, lean: i32) {
     }
     let (cx, cy) = (at(1.0), foot - tall);
     let long = tall as f32 * 0.42;
-    // Las hojas suben un poco y se doblan con su peso.
+    // The leaves rise a little and bend under their weight.
     for (side, lift, drop, part) in [
         (-1.0, 5.0, 12.0, 0.85),
         (1.0, 5.0, 12.0, 0.85),
@@ -684,7 +685,7 @@ fn palm(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, lean: i32) {
             let px = cx as f32 + side * long * part * u;
             let py = cy as f32 - lift * (u * PI * 0.62).sin() * 0.8 + drop * u * u;
             put(img, px as i32, py as i32, if side > 0.0 && lift > 4.0 { vein } else { leaf });
-            // Los flecos cuelgan más hacia la mitad de la hoja.
+            // The fringes hang more toward the middle of the leaf.
             let fringe = ((u * PI).sin() * 3.4) as i32;
             for d in 1..=fringe {
                 if (px as i32 + d) % 2 == 0 || d == 1 {
@@ -698,7 +699,7 @@ fn palm(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, lean: i32) {
     }
 }
 
-// ── Cerezos ────────────────────────────────────────────────────
+// ── Cherry trees ────────────────────────────────────────────────
 
 fn cherries(img: &mut RgbaImage) {
     sky(img, &[0x0d1822, 0x151f2f, 0x20273b, 0x2e2f47, 0x413a55].map(rgb));
@@ -737,7 +738,7 @@ fn cherries(img: &mut RgbaImage) {
     hush(img);
 }
 
-/// `tones`: las flores, de la sombra a la luna.
+/// `tones`: the blossoms, from shade to moonlight.
 fn cherry(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, tones: [Rgb; 3], bark: Rgb, seed: u32) {
     let size = tall as f32;
     let (wide, crown) = (size * 0.5, foot as f32 - size * 0.66);
@@ -746,7 +747,7 @@ fn cherry(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, tones: [Rgb; 3], ba
         let thick = if up < 0.08 { 2 } else { i32::from(tall > 24) };
         let bend = ((up * 5.0 + seed as f32).sin() * size * 0.05) as i32;
         (-thick / 2..=(thick + 1) / 2).for_each(|dx| put(img, x + bend + dx, foot - i, bark));
-        // Las ramas salen a media altura.
+        // The branches come out at mid height.
         if up > 0.3 {
             let away = ((up - 0.3) * size * 0.7) as i32;
             put(img, x + bend - away, foot - i, bark);
@@ -772,7 +773,7 @@ fn cherry(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, tones: [Rgb; 3], ba
             if far + (hash(px, py, seed) - 0.5) * 0.4 > 1.0 {
                 continue;
             }
-            // La copa entera también tiene un lado oscuro, abajo.
+            // The whole crown also has a dark side, underneath.
             let low = (py as f32 - crown) / (size * 0.4);
             let level = 1.05 + light * 0.95 - low * 0.55 + (hash(px / 2, py, seed + 1) - 0.5) * 0.7;
             put(img, px, py, shade(&tones, level, px, py));
@@ -780,7 +781,7 @@ fn cherry(img: &mut RgbaImage, x: i32, foot: i32, tall: i32, tones: [Rgb; 3], ba
     }
 }
 
-// ── Cueva ──────────────────────────────────────────────────────
+// ── Cave ────────────────────────────────────────────────────────
 
 fn cave(img: &mut RgbaImage) {
     let rock = [0x09131a, 0x0d1b24, 0x12252f, 0x182f3a, 0x1f3b46].map(rgb);
@@ -788,7 +789,7 @@ fn cave(img: &mut RgbaImage) {
         for x in 0..W {
             let deep = 1.0 - (y as f32 - 40.0).abs() / 44.0;
             let (block, edge, slant) = boulder(x, y);
-            // Cada bloque recibe la luna en la cara de arriba a la derecha.
+            // Each block gets the moon on its top right face.
             let level = 0.3 + deep * 1.3 + block * 0.9 + slant * 0.55 - if edge { 1.1 } else { 0.0 };
             put(img, x, y, shade(&rock, level, x, y));
         }
@@ -804,7 +805,7 @@ fn cave(img: &mut RgbaImage) {
             }
         }
     }
-    // Gusanos de luz colgando del techo.
+    // Glowworms hanging from the ceiling.
     for (i, start, salt) in scattered(46) {
         let (x, y) = (
             EDGE + start + (hash(i, 1, 115 + salt) * STRETCH as f32) as i32,
@@ -843,7 +844,7 @@ fn cave(img: &mut RgbaImage) {
     hush(img);
 }
 
-/// En qué bloque de roca cae un punto: su tono, si es una grieta y hacia dónde mira.
+/// Which rock block a point falls in: its tone, whether it is a crack and which way it faces.
 fn boulder(x: i32, y: i32) -> (f32, bool, f32) {
     let (wide, high) = (30, 17);
     let mut near = [(f32::MAX, 0, 0, 0.0); 2];
@@ -863,11 +864,11 @@ fn boulder(x: i32, y: i32) -> (f32, bool, f32) {
     (hash(cx, cy, 113), second - first < 0.045, slant)
 }
 
-/// Un agujero en el techo por donde se ve la noche y entra la luna.
+/// A hole in the ceiling through which the night shows and the moon comes in.
 fn mouth(img: &mut RgbaImage) {
     let (cx, night) = (HEARTH.0 + 56, [0x101f2b, 0x182f3d, 0x234453].map(rgb));
     for y in 0..60 {
-        // La luz cae inclinada hacia la tienda.
+        // The light falls slanted toward the tent.
         let (from, to) = (cx - 17 + y / 4, cx + 15 + y * 3 / 5);
         for x in from..=to {
             let edge = (x - from).min(to - x) as f32 / 7.0;
@@ -898,7 +899,7 @@ fn mouth(img: &mut RgbaImage) {
     }
 }
 
-/// Una punta de roca que cuelga (`way` 1) o que sube (`way` -1).
+/// A point of rock that hangs (`way` 1) or rises (`way` -1).
 fn spike(img: &mut RgbaImage, x: i32, from: i32, way: i32, long: i32, wide: i32, tones: [Rgb; 2]) {
     for i in 0..long {
         let half = ((1.0 - i as f32 / long as f32).powf(0.75) * wide as f32).round() as i32;
@@ -908,7 +909,7 @@ fn spike(img: &mut RgbaImage, x: i32, from: i32, way: i32, long: i32, wide: i32,
     }
 }
 
-/// Un ramo de cristales. `tones`: la cara oscura, la clara y el filo.
+/// A cluster of crystals. `tones`: the dark face, the light one and the edge.
 fn crystals(img: &mut RgbaImage, x: i32, foot: i32, size: i32, tones: [Rgb; 3]) {
     let halo = size as f32 * 1.35;
     for y in foot - size * 3 / 2..=foot + 3 {
@@ -919,13 +920,13 @@ fn crystals(img: &mut RgbaImage, x: i32, foot: i32, size: i32, tones: [Rgb; 3]) 
         }
     }
     let thick = size / 5 + 1;
-    // Primero los de atrás; el más alto, delante de todos.
+    // The back ones first; the tallest, in front of all.
     for (side, part, lean) in [(-2, 0.42, 0.55), (2, 0.5, 0.5), (-1, 0.68, 0.24), (1, 0.6, 0.28), (0, 1.0, 0.04)] {
         let long = (size as f32 * part) as i32 + (hash(side, x, 118) * 3.0) as i32;
         let wide = if side == 0 { thick + 1 } else { thick };
         for i in 0..long {
             let middle = (x + side * thick * 3 / 4) as f32 + i as f32 * lean * side.signum() as f32;
-            // La punta se afila por los dos lados.
+            // The tip is sharpened on both sides.
             let half = (wide as f32 / 2.0).min((long - i) as f32 * 0.6);
             let (from, to) = ((middle - half).round() as i32, (middle + half).round() as i32);
             for px in from..to.max(from + 1) {
@@ -956,8 +957,8 @@ mod tests {
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
-    /// El peor contraste de esa zona con la letra del estado, en `--color-ink-2`.
-    /// `shade` es cuánto la tapa el color del cielo.
+    /// The worst contrast of that area with the status text, in `--color-ink-2`. `shade` is how
+    /// much the sky color covers it.
     fn worst(img: &RgbaImage, xs: Range<u32>, ys: Range<u32>, shade: f32) -> (f32, u32, u32) {
         let seen = |x: u32, y: u32| {
             let [r, g, b, _] = img.get_pixel(x, y).0;
@@ -967,7 +968,7 @@ mod tests {
         let ink = light([0xbc, 0xcd, 0xc3, 255]) + 0.05;
         xs.flat_map(|x| ys.clone().map(move |y| (x, y)))
             .map(|(x, y)| {
-                // Una estrella suelta no estorba: cuenta la mancha de alrededor.
+                // A single star does not get in the way: what counts is the patch around it.
                 let near = (0..16).map(|i| seen(x + i % 4, y + i / 4)).sum::<f32>() / 16.0;
                 (ink / (near + 0.05), x, y)
             })
@@ -976,12 +977,12 @@ mod tests {
     }
 
     #[test]
-    fn el_nombre_del_servidor_se_lee_en_cualquier_paisaje() {
+    fn the_server_name_is_readable_on_any_landscape() {
         let left = HEARTH.0 as u32;
         for land in Land::ALL {
-            for lit in [None, Some(Flame::Sol)] {
+            for lit in [None, Some(Flame::Sun)] {
                 let img = scene(land, lit);
-                // En grande va sobre el cielo; en la tira baja, sobre el suelo y con sombra.
+                // Large, it goes over the sky; in the low strip, over the ground and with a shadow.
                 for seen in [worst(&img, 0..left - 90, 6..46, 0.0), worst(&img, 0..left - 72, 28..66, 0.6)] {
                     assert!(seen.0 >= 4.5, "{}: {seen:?}", land.id());
                 }
@@ -990,29 +991,29 @@ mod tests {
     }
 
     #[test]
-    fn el_suelo_acaba_en_el_color_de_la_ventana() {
+    fn the_ground_ends_in_the_window_color() {
         for land in Land::ALL {
-            let img = scene(land, Some(Flame::Sol));
+            let img = scene(land, Some(Flame::Sun));
             let same = (0..SCENE.0).filter(|&x| img.get_pixel(x, SCENE.1 - 1).0[..3] == PAGE).count();
-            assert!(same * 4 > SCENE.0 as usize * 3, "{}: solo {same}", land.id());
+            assert!(same * 4 > SCENE.0 as usize * 3, "{}: only {same}", land.id());
         }
     }
 
     #[test]
-    fn un_paisaje_que_no_se_conoce_es_el_bosque() {
+    fn an_unknown_landscape_is_the_forest() {
         let read = |text: &str| serde_json::from_str::<Land>(text).unwrap();
-        assert_eq!((read("\"cueva\""), read("\"luna\"")), (Land::Cueva, Land::Bosque));
+        assert_eq!((read("\"cueva\""), read("\"moon\"")), (Land::Cave, Land::Forest));
         for land in Land::ALL {
             assert_eq!(read(&serde_json::to_string(&land).unwrap()), land);
         }
     }
 
     #[test]
-    fn la_postal_lleva_el_fuego_y_lo_que_cae_es_transparente() {
-        let card = postcard(Land::Costa, Flame::Alma);
-        let without = scene(Land::Costa, Some(Flame::Alma));
-        assert_eq!(card.get_pixel(76, 18), without.get_pixel(HEARTH.0 as u32 + 58, 18), "la luna");
-        assert_ne!(card.get_pixel(18, 55), without.get_pixel(HEARTH.0 as u32, 55), "la llama");
+    fn the_postcard_has_the_fire_and_what_falls_is_transparent() {
+        let card = postcard(Land::Coast, Flame::Soul);
+        let without = scene(Land::Coast, Some(Flame::Soul));
+        assert_eq!(card.get_pixel(76, 18), without.get_pixel(HEARTH.0 as u32 + 58, 18), "the moon");
+        assert_ne!(card.get_pixel(18, 55), without.get_pixel(HEARTH.0 as u32, 55), "the flame");
         for land in Land::ALL {
             let clear = air(land).map(|a| a.pixels().filter(|p| p[3] == 0).count() * 100 / a.pixels().len());
             assert!(clear.is_none_or(|c| (90..100).contains(&c)), "{}: {clear:?}", land.id());

@@ -1,19 +1,20 @@
-//! Las preferencias del programa, que no son de ningún servidor.
+//! The program's preferences, which belong to no server.
 
 use crate::engine::Engine;
-use crate::files;
+use crate::files::{self, Dirs};
 use anyhow::Result;
+use i18n::Language;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// Qué pasa al cerrar la ventana con algo en marcha.
+/// What happens on closing the window with something running.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OnClose {
     #[default]
     Ask,
-    /// Se esconde junto al reloj y todo sigue.
+    /// It hides next to the clock and everything carries on.
     Hide,
     Leave,
 }
@@ -21,21 +22,24 @@ pub enum OnClose {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    /// Los grupos que se dejaron cerrados en la portada.
+    /// Empty until bonfire is opened for the first time.
+    pub language: String,
+    /// The groups that were left collapsed on the home page.
     pub folded: BTreeSet<String>,
     pub on_close: OnClose,
-    /// Al minimizarla se va junto al reloj, y no a la barra de tareas.
+    /// On minimizing it goes next to the clock, and not to the taskbar.
     pub minimize_to_tray: bool,
-    /// El tamaño de todo, en tanto por ciento.
+    /// The size of everything, in percent.
     pub zoom: u16,
     pub fire_moves: bool,
-    /// El PC no se duerme solo con un servidor encendido.
+    /// The PC does not go to sleep on its own with a server on.
     pub stay_awake: bool,
 }
 
 impl Default for Prefs {
     fn default() -> Prefs {
         Prefs {
+            language: String::new(),
             folded: BTreeSet::new(),
             on_close: OnClose::Ask,
             minimize_to_tray: false,
@@ -56,12 +60,24 @@ impl Prefs {
     }
 }
 
+/// The language to speak, before opening anything: the one that was chosen or the one of
+/// this computer. Where there was a bonfire already it is Spanish, the only one until 0.3.9.
+pub fn language_of(folder: &Path) -> Language {
+    let dirs = Dirs { root: folder.into() };
+    let mine = Language::of_this_computer();
+    Language::read(&Prefs::load(&dirs.prefs()).language).unwrap_or(match mine {
+        Language::Spanish => mine,
+        _ if dirs.servers().exists() => Language::LatinSpanish,
+        _ => mine,
+    })
+}
+
 impl Engine {
     pub fn prefs(&self) -> Prefs {
         self.0.prefs.lock().unwrap().clone()
     }
 
-    /// Si no se pueden guardar, se quedan como estaban.
+    /// If they cannot be saved, they stay as they were.
     pub fn set_prefs(&self, change: impl FnOnce(&mut Prefs)) -> Result<()> {
         let mut prefs = self.0.prefs.lock().unwrap();
         let mut new = prefs.clone();
@@ -89,10 +105,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unas_preferencias_danadas_no_impiden_abrir() {
-        let path = std::env::temp_dir().join(format!("bonfire-ajustes-{}.json", std::process::id()));
+    fn damaged_preferences_do_not_prevent_opening() {
+        let path = std::env::temp_dir().join(format!("bonfire-settings-{}.json", std::process::id()));
         let prefs = Prefs {
-            folded: ["Con amigos".to_string()].into(),
+            language: "pt-BR".into(),
+            folded: ["With friends".to_string()].into(),
             on_close: OnClose::Hide,
             minimize_to_tray: true,
             zoom: 125,
@@ -101,11 +118,11 @@ mod tests {
         };
         prefs.save(&path).unwrap();
         assert_eq!(Prefs::load(&path), prefs);
-        // Las de otra versión pueden traer cosas que ya no existen, o no traer
-        // las de esta.
-        std::fs::write(&path, "{\"curseforge\":\"zz11\",\"folded\":[\"Con amigos\"]}").unwrap();
+        // Those from another version may have things that no longer exist, or lack those of this
+        // one.
+        std::fs::write(&path, "{\"curseforge\":\"zz11\",\"folded\":[\"With friends\"]}").unwrap();
         assert_eq!(Prefs::load(&path), Prefs { folded: prefs.folded, ..Prefs::default() });
-        std::fs::write(&path, "esto no es json").unwrap();
+        std::fs::write(&path, "this is not json").unwrap();
         assert_eq!(Prefs::load(&path), Prefs::default());
         std::fs::remove_file(&path).unwrap();
     }

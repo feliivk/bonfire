@@ -1,5 +1,5 @@
-//! Lo que llega a la carpeta de Descargas. Hay páginas que no dejan descargar a
-//! los programas: el usuario lo baja con su navegador y aquí se reconoce.
+//! What arrives in the Downloads folder. Some pages do not let programs download: the user
+//! downloads it with their browser and here it is recognized.
 
 use crate::detect::{self, Found};
 use crate::engine::Engine;
@@ -7,22 +7,23 @@ use crate::jar::{self, JarInfo};
 use crate::packs::OnlyList;
 use crate::worlds::{self, World};
 use anyhow::{Context, Result, bail};
+use i18n::t;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-/// Cómo acaban los archivos que un navegador todavía está bajando.
+/// How the names of files a browser is still downloading end.
 const HALF: [&str; 4] = ["crdownload", "part", "download", "opdownload"];
-/// Una descarga a medias que nadie toca desde hace esto ya no va a terminar.
+/// A half-finished download that nobody has touched for this long is not going to finish.
 const STALE: Duration = Duration::from_secs(60 * 60);
-/// Un mod de otro día será para otra cosa.
+/// A mod from another day is probably for something else.
 const FRESH: Duration = Duration::from_secs(24 * 60 * 60);
-/// Cuántos archivos se abren, de los más nuevos, y cuántos se enseñan.
+/// How many files are opened, newest first, and how many are shown.
 const LOOK: usize = 40;
 const SHOWN: usize = 8;
 
-/// Algo descargado que sirve.
+/// Something downloaded that is useful.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Arrival {
     pub path: PathBuf,
@@ -31,38 +32,38 @@ pub struct Arrival {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Arrived {
-    /// Con esto ya se puede crear un servidor.
+    /// With this a server can already be created.
     Server(Box<Found>),
-    /// Un modpack de los de jugar: el nombre, y nada que instalar.
+    /// A modpack of the playing kind: the name, and nothing to install.
     OnlyList(String),
-    /// Un mapa: un mundo que hizo otra persona.
+    /// A map: a world made by someone else.
     World(Box<World>),
-    /// Un mod, y el archivo al que pondría al día si ya había otra versión.
+    /// A mod, and the file it would bring up to date if there was already another version.
     Addon(Arc<JarInfo>, Option<String>),
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Arrivals {
     pub list: Vec<Arrival>,
-    /// El navegador sigue bajando algo.
+    /// The browser is still downloading something.
     pub busy: bool,
 }
 
-/// Lo que se supo de cada archivo, para no abrirlo otra vez si no cambió.
+/// What was learned about each file, so it is not opened again if it did not change.
 pub(crate) type Seen = HashMap<PathBuf, (u64, SystemTime, Option<Arrived>)>;
 
 fn ending(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
-/// Lo que sirve de una carpeta, de lo más nuevo a lo más viejo.
+/// What is useful in a folder, from newest to oldest.
 fn gather(dir: &Path, ends: &[&str], age: Duration, seen: &Mutex<Seen>, read: &dyn Fn(&Path) -> Option<Arrived>) -> Arrivals {
     let mut out = Arrivals::default();
     let mut files = vec![];
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let Some(info) = entry.metadata().ok().filter(|m| m.is_file()) else { continue };
         let (path, changed) = (entry.path(), info.modified().unwrap_or(SystemTime::UNIX_EPOCH));
-        // Un reloj cambiado puede dejar archivos del futuro: cuentan como de ahora.
+        // A changed clock can leave files from the future: they count as from now.
         let old = changed.elapsed().unwrap_or_default();
         let end = ending(&path);
         out.busy |= HALF.contains(&end.as_str()) && old < STALE;
@@ -74,7 +75,7 @@ fn gather(dir: &Path, ends: &[&str], age: Duration, seen: &Mutex<Seen>, read: &d
     for (changed, size, path) in files.into_iter().take(LOOK) {
         let same = |(s, c, _): &&(u64, SystemTime, _)| (*s, *c) == (size, changed);
         let known = seen.lock().unwrap().get(&path).filter(same).map(|(_, _, what)| what.clone());
-        // Leer uno grande tarda, y mientras hay quien quiere mirar los demás.
+        // Reading a large one takes a while, and meanwhile someone wants to see the rest.
         let what = known.unwrap_or_else(|| read(&path));
         seen.lock().unwrap().insert(path.clone(), (size, changed, what.clone()));
         out.list.extend(what.map(|what| Arrival { path, what }));
@@ -92,24 +93,24 @@ impl Engine {
         let Some(dir) = self.0.places.downloads.clone() else { return Arrivals::default() };
         let engine = self.clone();
         let look = move || {
-            // De uno en uno: dos a la vez abrirían los mismos.
+            // One at a time: two at once would open the same ones.
             let _one = engine.0.gathering.lock();
             gather(&dir, ends, age, &engine.0.arrived, &read)
         };
         tokio::task::spawn_blocking(look).await.unwrap_or_default()
     }
 
-    /// Los servidores y modpacks que hay en Descargas.
+    /// The servers and modpacks in Downloads.
     pub async fn arrivals(&self, game: &str) -> Arrivals {
         self.unzipped(game, |what| !matches!(what, Arrived::World(_))).await
     }
 
-    /// Los mapas que hay en Descargas.
+    /// The maps in Downloads.
     pub async fn arrived_worlds(&self, game: &str) -> Arrivals {
         self.unzipped(game, |what| matches!(what, Arrived::World(_))).await
     }
 
-    /// Cada archivo se abre una vez y se sabe qué es, lo pida quien lo pida.
+    /// Each file is opened once and it is known what it is, whoever asks.
     async fn unzipped(&self, game: &str, wanted: fn(&Arrived) -> bool) -> Arrivals {
         let Ok(game) = self.game(game).cloned() else { return Arrivals::default() };
         let homes = self.0.places.launchers.clone();
@@ -126,15 +127,15 @@ impl Engine {
         out
     }
 
-    /// El dibujo de un mod recién descargado, por el nombre de su archivo.
+    /// The drawing of a just downloaded mod, by its file name.
     pub fn arrived_picture(&self, file: &str) -> Result<Vec<u8>> {
-        let path = self.0.places.downloads.as_ref().context("No se mira ninguna carpeta.")?.join(file);
+        let path = self.0.places.downloads.as_ref().context(t!("No folder is being watched."))?.join(file);
         let known = self.0.arrived.lock().unwrap().get(&path).and_then(|(_, _, what)| what.clone());
-        let Some(Arrived::Addon(info, _)) = known else { bail!("Ya no está.") };
-        jar::picture_of(&path, info.icon.as_ref().context("No trae dibujo.")?)
+        let Some(Arrived::Addon(info, _)) = known else { bail!(t!("It's no longer there.")) };
+        jar::picture_of(&path, info.icon.as_ref().context(t!("It has no picture."))?)
     }
 
-    /// Los mods recién descargados que le sirven a un servidor y no tiene.
+    /// The just downloaded mods that work for a server and that it does not have.
     pub async fn arrived_addons(&self, id: &str) -> Arrivals {
         let Ok(server) = self.server(id) else { return Arrivals::default() };
         let Ok(loaders) = self.loaders_of(&server.record()) else { return Arrivals::default() };
@@ -147,8 +148,8 @@ impl Engine {
             let name = one.path.file_name().unwrap_or_default().to_string_lossy();
             let same = here.iter().find(|a| a.info.same(info));
             let useful = !info.loaders.is_empty() && info.fits(&loaders);
-            // De cada uno cuenta lo último que se bajó, aunque ya esté puesto: si
-            // no, se ofrecería volver a uno más viejo.
+            // For each one the last thing downloaded counts, even if already installed: otherwise,
+            // going back to an older one would be offered.
             if !useful || seen.iter().any(|s| s.same(info)) {
                 return false;
             }
@@ -168,12 +169,12 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
-    fn mira_lo_descargado_una_sola_vez() {
+    fn looks_at_downloads_only_once() {
         let (dir, seen, reads) = (temp("descargas"), Mutex::new(Seen::new()), Cell::new(0));
         let read = |path: &Path| {
             reads.set(reads.get() + 1);
             let name = path.file_stem()?.to_string_lossy().into_owned();
-            (name != "fotos").then_some(Arrived::OnlyList(name))
+            (name != "photos").then_some(Arrived::OnlyList(name))
         };
         let look = |ends: &[&str], age| {
             let found = gather(&dir, ends, age, &seen, &read);
@@ -185,23 +186,23 @@ mod tests {
             let file = std::fs::File::options().write(true).open(dir.join(file)).unwrap();
             file.set_modified(SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
         };
-        at("viejo.zip", 90);
-        at("fotos.zip", 2);
-        at("nuevo.ZIP", 1);
+        at("old.zip", 90);
+        at("photos.zip", 2);
+        at("new.ZIP", 1);
         at("mod.jar", 1);
-        put(&dir, "vacio.zip", "");
-        put(&dir, "dentro/otro.zip", "123");
-        assert_eq!(look(&["zip"], Duration::MAX), (vec!["nuevo.ZIP".into(), "viejo.zip".into()], false));
-        assert_eq!(look(&["zip"], FRESH).0, ["nuevo.ZIP"]);
-        assert_eq!(reads.get(), 3, "lo que no cambió no se vuelve a abrir");
-        at("nuevo.ZIP", 3);
+        put(&dir, "empty.zip", "");
+        put(&dir, "inside/another.zip", "123");
+        assert_eq!(look(&["zip"], Duration::MAX), (vec!["new.ZIP".into(), "old.zip".into()], false));
+        assert_eq!(look(&["zip"], FRESH).0, ["new.ZIP"]);
+        assert_eq!(reads.get(), 3, "what did not change is not opened again");
+        at("new.ZIP", 3);
         at("pack.zip.crdownload", 0);
-        assert_eq!(look(&["zip", "jar"], FRESH), (vec!["mod.jar".into(), "nuevo.ZIP".into()], true));
+        assert_eq!(look(&["zip", "jar"], FRESH), (vec!["mod.jar".into(), "new.ZIP".into()], true));
         assert_eq!(reads.get(), 5);
-        // La que nadie toca desde hace horas ya no va a terminar.
+        // One that nobody has touched for hours is not going to finish.
         at("pack.zip.crdownload", 5);
         assert!(!look(&["zip"], FRESH).1);
-        assert_eq!(gather(&dir.join("no existe"), &["zip"], FRESH, &seen, &read), Arrivals::default());
+        assert_eq!(gather(&dir.join("does not exist"), &["zip"], FRESH, &seen, &read), Arrivals::default());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

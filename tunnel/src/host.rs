@@ -1,5 +1,5 @@
-//! El lado del anfitrión: comprueba invitaciones y lleva el tráfico de cada
-//! amigo hasta el servidor del juego, que corre en este mismo PC.
+//! The host's side: it checks invites and carries each friend's traffic to the game server, which
+//! runs on this same PC.
 
 use crate::code::{InviteCode, Token};
 use crate::keep;
@@ -10,6 +10,7 @@ use crate::wire::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use bytes::Bytes;
+use i18n::{mark, t};
 use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
@@ -28,10 +29,10 @@ use tokio::time::timeout;
 const UDP_IDLE: Duration = Duration::from_secs(120);
 const MAX_UDP_SESSIONS: usize = 64;
 const HANDSHAKE: Duration = Duration::from_secs(10);
-/// Visitas que pueden estar a la vez sin haber enseñado su invitación.
+/// Visitors that can be there at once without having shown their invite.
 const AT_THE_DOOR: usize = 64;
-/// Conexiones nuevas por segundo de un amigo, y cuántas seguidas de golpe. Cada
-/// una gasta un puerto de este PC durante un rato.
+/// New connections per second from one friend, and how many in a row in one go. Each one uses a
+/// port of this PC for a while.
 const NEW_PER_SECOND: f32 = 20.0;
 const NEW_AT_ONCE: f32 = 60.0;
 
@@ -39,13 +40,13 @@ const NEW_AT_ONCE: f32 = 60.0;
 struct Invite {
     name: String,
     token: Token,
-    /// Último número de la IP local con la que este amigo llega al servidor.
+    /// Last number of the local IP this friend reaches the server with.
     slot: u8,
-    /// El primer PC que usa la invitación se la queda.
+    /// The first PC that uses the invite keeps it.
     device: Option<EndpointId>,
 }
 
-/// Identidad del anfitrión y sus invitaciones. Contiene claves: no compartir.
+/// The host's identity and their invites. Contains keys: do not share.
 #[derive(Serialize, Deserialize)]
 pub struct Store {
     secret: SecretKey,
@@ -61,12 +62,12 @@ impl Store {
 
     pub fn open(path: &Path) -> Result<Self> {
         let mut store = match std::fs::read(path) {
-            Ok(raw) => serde_json::from_slice(&raw).with_context(|| format!("{} está dañado", path.display()))?,
+            Ok(raw) => serde_json::from_slice(&raw).with_context(|| t!("{path} is damaged", path = path.display()))?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Store::in_memory(),
-            Err(e) => return Err(e).with_context(|| format!("No se pudo leer {}", path.display())),
+            Err(e) => return Err(e).with_context(|| t!("Couldn't read {path}", path = path.display())),
         };
         store.path = Some(path.to_path_buf());
-        // Solo si es nuevo: lo que ya está escrito no se toca sin motivo.
+        // Only if it is new: what is already written is not touched without reason.
         if !path.exists() {
             store.save()?;
         }
@@ -85,10 +86,11 @@ impl Store {
         if let Some(existing) = self.invites.iter().find(|i| i.name == name) {
             return Ok(existing.clone());
         }
-        let slot =
-            (1..=254u8).find(|n| self.invites.iter().all(|i| i.slot != *n)).context("Ya hay 254 invitaciones. Quita alguna.")?;
+        let slot = (1..=254u8)
+            .find(|n| self.invites.iter().all(|i| i.slot != *n))
+            .context(t!("There are already 254 invitations. Remove one."))?;
         let mut token = Token::default();
-        getrandom::fill(&mut token).map_err(|e| anyhow!("sin números aleatorios: {e}"))?;
+        getrandom::fill(&mut token).map_err(|e| anyhow!("no random numbers: {e}"))?;
         let invite = Invite { name: name.to_string(), token, slot, device: None };
         self.invites.push(invite.clone());
         if let Err(e) = self.save() {
@@ -99,20 +101,20 @@ impl Store {
     }
 
     fn authenticate(&mut self, token: &Token, device: EndpointId) -> Result<Invite, String> {
-        // Se recorren todos los bytes para no dar pistas por el tiempo.
+        // All the bytes are gone through so as not to give clues by timing.
         let same = |t: &Token| t.iter().zip(token).fold(0, |acc, (a, b)| acc | (a ^ b)) == 0;
         let Some(at) = self.invites.iter().position(|i| same(&i.token)) else {
-            return Err(REFUSALS[0].into());
+            return Err(REFUSALS[0].0.into());
         };
         match self.invites[at].device {
             Some(known) if known == device => {}
-            Some(_) => return Err(REFUSALS[1].into()),
+            Some(_) => return Err(REFUSALS[1].0.into()),
             None => {
                 self.invites[at].device = Some(device);
                 if self.save().is_err() {
-                    // Sin guardar, al reiniciar quedaría libre para cualquiera.
+                    // Without saving, on restart it would be free for anyone.
                     self.invites[at].device = None;
-                    return Err(REFUSALS[2].into());
+                    return Err(REFUSALS[2].0.into());
                 }
             }
         }
@@ -120,14 +122,22 @@ impl Store {
     }
 }
 
-/// Lo que se le contesta a quien no puede entrar.
-pub(crate) const REFUSALS: [&str; 3] = [
-    "Esta invitación no existe o la retiraron.",
-    "Esta invitación ya la usa otro PC. Pide una nueva.",
-    "El PC de tu amigo no pudo guardar tu acceso. Puede que no le quede sitio en el disco.",
+/// What someone who cannot come in is answered: how it travels, and how it is told.
+///
+/// The first one never changes, not even to translate it. It is what every version
+/// recognizes, and each PC tells it in its own language.
+pub type Refusal = (&'static str, &'static str);
+
+pub(crate) const REFUSALS: [Refusal; 3] = [
+    ("Esta invitación no existe o la retiraron.", mark!("This invitation doesn't exist, or it was withdrawn.")),
+    ("Esta invitación ya la usa otro PC. Pide una nueva.", mark!("Another PC already uses this invitation. Ask for a new one.")),
+    (
+        "El PC de tu amigo no pudo guardar tu acceso. Puede que no le quede sitio en el disco.",
+        mark!("Your friend's PC couldn't save your access. It may be out of disk space."),
+    ),
 ];
 
-/// Algo que pide un amigo, por ejemplo encender el servidor.
+/// Something a friend asks for, for example turning on the server.
 pub struct Request {
     pub friend: String,
     pub text: String,
@@ -137,15 +147,15 @@ pub struct Request {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Friend {
     pub name: String,
-    /// La IP con la que el servidor del juego ve llegar a este amigo.
+    /// The IP the game server sees this friend arrive from.
     pub ip: Ipv4Addr,
-    /// Ya entró alguna vez con su invitación.
+    /// Has already joined once with their invite.
     pub joined_before: bool,
     pub online: bool,
     pub link: Option<Link>,
 }
 
-/// Quienes todavía no enseñaron su invitación, del que más lleva al que menos.
+/// Those who have not yet shown their invite, from longest waiting to shortest.
 #[derive(Default)]
 struct Door {
     last: u64,
@@ -153,8 +163,8 @@ struct Door {
 }
 
 impl Door {
-    /// El número de quien llega. Si no cabe, se va quien más lleva esperando: con la
-    /// invitación en la mano se tarda un momento.
+    /// The number of whoever arrives. If there is no room, the longest waiting one leaves: with the
+    /// invite in hand it takes a moment.
     fn room(&mut self) -> u64 {
         if self.waiting.len() >= AT_THE_DOOR
             && let Some((_, oldest)) = self.waiting.pop_front()
@@ -165,7 +175,7 @@ impl Door {
         self.last
     }
 
-    /// Da `false` si ya se le había echado.
+    /// Returns `false` if they had already been kicked.
     fn leave(&mut self, visitor: u64) -> bool {
         let before = self.waiting.len();
         self.waiting.retain(|(one, _)| *one != visitor);
@@ -180,10 +190,10 @@ struct Inner {
     store: Mutex<Store>,
     door: Mutex<Door>,
     live: Mutex<HashMap<String, Connection>>,
-    /// Lo último que se le cuenta a cada amigo, por nombre.
+    /// The last thing each friend is told, by name.
     news: watch::Sender<HashMap<String, String>>,
     requests: mpsc::Sender<Request>,
-    /// Si lo que piden los amigos llega a los puertos.
+    /// Whether what friends ask for reaches the ports.
     open: AtomicBool,
 }
 
@@ -213,12 +223,12 @@ impl Host {
             let inner = inner.clone();
             async move {
                 while let Some(incoming) = inner.endpoint.accept().await {
-                    // Cerrada hasta apuntarlo: si no, podría irse antes.
+                    // Closed until it is noted down: otherwise, it could leave first.
                     let mut door = inner.door.lock().unwrap();
                     let visitor = door.room();
                     let inner = inner.clone();
                     let visit = tokio::spawn(async move {
-                        // Un fallo aquí es de un solo visitante; el resto sigue.
+                        // A failure here belongs to a single visitor; the rest carry on.
                         let _ = inner.serve(incoming, visitor).await;
                         inner.door.lock().unwrap().leave(visitor);
                     });
@@ -229,14 +239,13 @@ impl Host {
         Ok(Host { inner, accept, inbox: Some(inbox) })
     }
 
-    /// Los pedidos de los amigos. Solo se puede recoger una vez.
+    /// The friends' requests. It can only be taken once.
     pub fn take_requests(&mut self) -> Option<mpsc::Receiver<Request>> {
         self.inbox.take()
     }
 
-    /// Le cuenta a cada amigo cómo está el servidor. `text` recibe su nombre
-    /// porque no todos tienen los mismos permisos. Quien entre después también
-    /// lo recibe.
+    /// Tells each friend how the server is. `text` takes their name because not everyone has the
+    /// same permissions. Whoever joins later receives it too.
     pub fn announce(&self, text: impl Fn(&str) -> String) {
         let news = {
             let store = self.inner.store.lock().unwrap();
@@ -249,7 +258,7 @@ impl Host {
         });
     }
 
-    /// Espera a estar localizable desde internet. `false` si no lo logra.
+    /// Waits until it can be located from the internet. `false` if it does not manage to.
     pub fn online(&self, limit: Duration) -> impl Future<Output = bool> + Send + use<> {
         let endpoint = self.inner.endpoint.clone();
         async move { timeout(limit, endpoint.online()).await.is_ok() }
@@ -259,23 +268,23 @@ impl Host {
         self.inner.endpoint.addr()
     }
 
-    /// Crea la invitación de un amigo, o devuelve la que ya tenía.
+    /// Creates a friend's invite, or returns the one they already had.
     pub fn invite(&self, name: &str) -> Result<InviteCode> {
         let name = name.trim();
         if name.is_empty() {
-            bail!("La invitación necesita un nombre");
+            bail!("an invitation needs a name");
         }
         let invite = self.inner.store.lock().unwrap().invite(name)?;
         Ok(InviteCode { host: self.inner.endpoint.id(), token: invite.token })
     }
 
-    /// Cambia lo que se comparte. Si es distinto, los amigos que estén dentro
-    /// vuelven a entrar solos con los puertos nuevos.
+    /// Changes what is shared. If it is different, the friends who are inside rejoin by themselves
+    /// with the new ports.
     pub fn set_ports(&self, ports: Vec<Port>) -> Result<()> {
         count(&ports)?;
         let old = std::mem::replace(&mut *self.inner.ports.lock().unwrap(), ports.clone());
         if old != ports {
-            // Quien entre desde aquí ya recibe los nuevos.
+            // Whoever joins from here on already gets the new ones.
             for conn in self.inner.live.lock().unwrap().values() {
                 conn.close(CLOSE_NEW_PORTS.into(), b"");
             }
@@ -283,19 +292,19 @@ impl Host {
         Ok(())
     }
 
-    /// Con el servidor apagado, en su puerto puede haber otro programa que no es
-    /// para los amigos. Siguen conectados, pero nada de lo suyo pasa de aquí.
+    /// With the server off, there may be another program on its port that is not for friends. They
+    /// stay connected, but nothing of theirs gets past here.
     pub fn set_open(&self, open: bool) {
         self.inner.open.store(open, Ordering::Relaxed);
     }
 
-    /// Retira el acceso y corta la conexión si estaba dentro.
+    /// Removes the access and cuts the connection if they were inside.
     pub fn revoke(&self, name: &str) -> Result<bool> {
         let mut store = self.inner.store.lock().unwrap();
         let before = store.invites.len();
         store.invites.retain(|i| i.name != name);
         let found = store.invites.len() != before;
-        // Se corta antes de guardar: si el disco falla, al menos queda fuera.
+        // It is cut before saving: if the disk fails, at least they are left out.
         if let Some(conn) = self.inner.live.lock().unwrap().remove(name) {
             conn.close(CLOSE_REVOKED.into(), b"");
         }
@@ -339,8 +348,8 @@ impl Inner {
         let (conn, mut send, token) = timeout(HANDSHAKE, greet).await??;
 
         let invite = {
-            // Registrar y comprobar bajo el mismo cerrojo que usa `revoke`:
-            // así no se cuela nadie justo mientras le quitan el acceso.
+            // Register and check under the same lock `revoke` uses: that way nobody slips in just
+            // as their access is being removed.
             let mut store = self.store.lock().unwrap();
             let checked = store.authenticate(&token, conn.remote_id());
             if let Ok(invite) = &checked {
@@ -359,7 +368,7 @@ impl Inner {
             Err(reason) => {
                 write_msg(&mut send, &Reply::Denied { reason }).await?;
                 let _ = send.finish();
-                // Cerrar ya se comería la respuesta: que cierre el otro lado.
+                // Closing now would eat the reply: let the other side close.
                 let _ = timeout(HANDSHAKE, conn.closed()).await;
                 conn.close(CLOSE_REVOKED.into(), b"");
                 return Ok(());
@@ -381,8 +390,8 @@ impl Inner {
         write_msg(control, &welcome).await?;
         control.finish()?;
 
-        // En su propia tarea: un amigo con la versión vieja nunca lee esto y
-        // no debe frenar el juego.
+        // In its own task: a friend with the old version never reads this and must not slow down
+        // the game.
         let news = tokio::spawn(tell_news(conn.clone(), invite.name.clone(), self.news.subscribe()));
         let _stop_news = AbortOnDrop(news);
 
@@ -391,8 +400,8 @@ impl Inner {
             let mut pace = Pace::new(Instant::now());
             loop {
                 let (send, recv) = conn.accept_bi().await?;
-                // Mientras se espera no se aceptan más, así que las siguientes hacen
-                // cola en el PC de quien las abre.
+                // While waiting no more are accepted, so the next ones queue on the PC of whoever
+                // opens them.
                 tokio::time::sleep(pace.wait(Instant::now())).await;
                 let ports = if self.open.load(Ordering::Relaxed) { ports.clone() } else { vec![] };
                 let ask = Ask { friend: invite.name.clone(), requests: self.requests.clone() };
@@ -412,7 +421,7 @@ impl Inner {
                             && let Some(Port { proto: Proto::Udp, number }) = ports.get(usize::from(port))
                             && self.open.load(Ordering::Relaxed)
                         {
-                            // Si el juego está apagado, el paquete se pierde y ya.
+                            // If the game is off, the packet is lost and that is that.
                             let _ = udp.deliver(port, *number, session, data).await;
                         }
                     }
@@ -427,7 +436,7 @@ impl Inner {
     }
 }
 
-/// Reparte las conexiones nuevas en el tiempo.
+/// Spreads new connections over time.
 struct Pace {
     left: f32,
     last: Instant,
@@ -438,7 +447,7 @@ impl Pace {
         Pace { left: NEW_AT_ONCE, last: now }
     }
 
-    /// Cuánto hay que esperar antes de atender la siguiente.
+    /// How long to wait before serving the next one.
     fn wait(&mut self, now: Instant) -> Duration {
         let since = now.saturating_duration_since(self.last).as_secs_f32();
         self.last = now;
@@ -449,13 +458,13 @@ impl Pace {
 
 fn count(ports: &[Port]) -> Result<()> {
     if ports.is_empty() || ports.len() > 32 {
-        bail!("Hay que compartir entre 1 y 32 puertos");
+        bail!("between 1 and 32 ports can be shared");
     }
     Ok(())
 }
 
 fn source_ip(slot: u8) -> Ipv4Addr {
-    // En macOS solo existe 127.0.0.1; ahí todos comparten IP.
+    // On macOS only 127.0.0.1 exists; there they all share the IP.
     if cfg!(target_os = "macos") { Ipv4Addr::LOCALHOST } else { Ipv4Addr::new(127, 77, 0, slot) }
 }
 
@@ -504,8 +513,8 @@ impl Ask {
     }
 }
 
-/// Abre un zócalo que sale desde la IP local de este amigo. Si no se puede, no se
-/// abre: desde 127.0.0.1 el servidor lo tomaría por quien usa este PC.
+/// Opens a socket that goes out from this friend's local IP. If that cannot be done, it is not
+/// opened: from 127.0.0.1 the server would take them for whoever is using this PC.
 fn tcp_from(source: Ipv4Addr) -> io::Result<TcpSocket> {
     let socket = TcpSocket::new_v4()?;
     socket.bind((source, 0).into())?;
@@ -519,17 +528,17 @@ async fn forward_tcp(ports: &[Port], source: Ipv4Addr, ask: Ask, mut send: SendS
     if port.number == REQUEST_PORT {
         return ask.serve(&mut send, &mut recv).await;
     }
-    // Sin esta comprobación un amigo podría llegar a cualquier cosa del PC.
+    // Without this check a friend could reach anything on the PC.
     if !ports.contains(&port) {
         let _ = send.reset(CLOSE_HOST_OFF.into());
-        bail!("puerto no compartido");
+        bail!("that port is not shared");
     }
     let target = (Ipv4Addr::LOCALHOST, port.number).into();
     let mut game = match timeout(HANDSHAKE, tcp_from(source)?.connect(target)).await {
         Ok(Ok(stream)) => stream,
         _ => {
             let _ = send.reset(CLOSE_HOST_OFF.into());
-            bail!("el servidor del juego no responde");
+            bail!("the game server does not answer");
         }
     };
     game.set_nodelay(true)?;
@@ -595,7 +604,7 @@ impl UdpSessions {
                             let id = next_id.fetch_add(1, Ordering::Relaxed);
                             send_packet(&conn, port, session, id, &buf[..n]);
                         }
-                        // Windows avisa así de que el puerto estaba cerrado.
+                        // This is how Windows reports that the port was closed.
                         Err(e) if is_port_closed(&e) => continue,
                         Err(_) => return,
                     }
@@ -618,27 +627,27 @@ pub(crate) fn is_port_closed(e: &io::Error) -> bool {
 mod tests {
     use super::*;
 
-    /// Si no, el servidor lo vería llegar como a quien usa este PC.
+    /// Otherwise, the server would see them arrive like whoever is using this PC.
     #[test]
-    fn sin_su_direccion_un_amigo_no_entra() {
-        // Es de las que se reservan para los ejemplos: ningún PC la tiene.
+    fn without_their_address_a_friend_does_not_get_in() {
+        // It is one of those reserved for examples: no PC has it.
         assert!(tcp_from(Ipv4Addr::new(192, 0, 2, 7)).is_err());
         assert!(tcp_from(source_ip(7)).is_ok());
     }
 
     #[tokio::test]
-    async fn quien_se_queda_en_la_puerta_no_tapa_a_los_demas() {
+    async fn whoever_stays_at_the_door_does_not_block_the_others() {
         let ports = vec![Port { proto: Proto::Tcp, number: 9 }];
-        let host = Host::start("Prueba", ports, Store::in_memory(), Network::Local).await.unwrap();
+        let host = Host::start("Test", ports, Store::in_memory(), Network::Local).await.unwrap();
         let crowd = net::bind(SecretKey::generate(), Network::Local).await.unwrap();
-        // Llegan, y no dicen nada.
+        // They arrive, and say nothing.
         let mut waiting = vec![];
         for _ in 0..AT_THE_DOOR {
             waiting.push(crowd.connect(host.addr(), crate::wire::ALPN).await.unwrap());
         }
         let code = host.invite("Ana").unwrap();
         let ana = crate::join(&code, SecretKey::generate(), Network::Local, Some(host.addr()), &[], &[]).await.unwrap();
-        // Una vez dentro, ya no es de quienes esperan.
+        // Once inside, they are no longer among those waiting.
         for _ in 0..AT_THE_DOOR + 5 {
             waiting.push(crowd.connect(host.addr(), crate::wire::ALPN).await.unwrap());
         }
@@ -650,25 +659,25 @@ mod tests {
         host.shutdown().await;
     }
 
-    /// Vacía el sitio en el disco de quien guarda ahí, o lo estorba.
+    /// Empties the place on disk of whoever saves there, or gets in its way.
     fn block(file: &Path, blocked: bool) {
         let _ = std::fs::remove_file(file);
         let _ = std::fs::remove_dir_all(file);
         if blocked {
-            std::fs::create_dir_all(file.join("estorbo")).unwrap();
+            std::fs::create_dir_all(file.join("nuisance")).unwrap();
         }
     }
 
     #[tokio::test]
-    async fn si_no_se_pudo_guardar_se_prueba_mas_tarde() {
-        let dir = std::env::temp_dir().join(format!("tunel-tarde-{}", std::process::id()));
+    async fn if_it_could_not_be_saved_it_tries_again_later() {
+        let dir = std::env::temp_dir().join(format!("tunnel-late-{}", std::process::id()));
         let (ports, store) = (vec![Port { proto: Proto::Tcp, number: 9 }], Store::open(&dir.join("amigos.json")).unwrap());
-        let host = Host::start("Prueba", ports, store, Network::Local).await.unwrap();
+        let host = Host::start("Test", ports, store, Network::Local).await.unwrap();
         let (code, key) = (host.invite("Ana").unwrap(), SecretKey::generate());
         let enter = async || crate::join(&code, key.clone(), Network::Local, Some(host.addr()), &[], &[]).await;
         block(&dir.join("amigos.json"), true);
         let later = enter().await.err().map(|e| (matches!(e, crate::JoinError::Later(_)), e.to_string()));
-        assert_eq!(later, Some((true, REFUSALS[2].into())));
+        assert_eq!(later, Some((true, REFUSALS[2].1.into())));
         block(&dir.join("amigos.json"), false);
         enter().await.unwrap().leave().await;
         host.shutdown().await;
@@ -676,25 +685,25 @@ mod tests {
     }
 
     #[test]
-    fn muchas_conexiones_de_golpe_hacen_cola() {
+    fn many_connections_at_once_queue_up() {
         let start = Instant::now();
         let mut pace = Pace::new(start);
         let waits: Vec<Duration> = (0..100).map(|_| pace.wait(start)).collect();
         assert!(waits[..60].iter().all(Duration::is_zero));
         assert_eq!(waits[99].as_millis(), 2000);
-        // Al rato vuelve a haber sitio para otras tantas.
+        // After a while there is room again for as many more.
         assert!(pace.wait(start + Duration::from_secs(60)).is_zero());
     }
 
-    /// Con el disco lleno, la invitación tiene que seguir siendo de quien la guarde.
+    /// With the disk full, the invite still has to belong to whoever saves it.
     #[test]
-    fn si_no_se_puede_guardar_nadie_se_queda_la_invitacion() {
-        let dir = std::env::temp_dir().join(format!("tunel-lleno-{}", std::process::id()));
+    fn if_it_cannot_be_saved_nobody_keeps_the_invite() {
+        let dir = std::env::temp_dir().join(format!("tunnel-full-{}", std::process::id()));
         let mut store = Store::open(&dir.join("amigos.json")).unwrap();
         let invite = store.invite("Ana").unwrap();
-        // Donde iría el archivo hay una carpeta: guardar falla siempre.
+        // There is a folder where the file would go: saving always fails.
         std::fs::remove_file(dir.join("amigos.json")).unwrap();
-        std::fs::create_dir_all(dir.join("amigos.json").join("estorbo")).unwrap();
+        std::fs::create_dir_all(dir.join("amigos.json").join("nuisance")).unwrap();
         let device = SecretKey::generate().public();
         assert!(store.authenticate(&invite.token, device).is_err());
         assert!(store.invites[0].device.is_none());

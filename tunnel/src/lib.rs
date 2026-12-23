@@ -1,5 +1,5 @@
-//! Comparte los puertos de un servidor de juegos con amigos, sin tocar el
-//! router. El anfitrión usa [`Host`]; el amigo, [`join`].
+//! Shares a game server's ports with friends, without touching the router. The host uses [`Host`];
+//! the friend, [`join`].
 
 mod code;
 mod host;
@@ -10,7 +10,7 @@ mod ports;
 mod wire;
 
 pub use code::InviteCode;
-pub use host::{Friend, Host, Request, Store};
+pub use host::{Friend, Host, Refusal, Request, Store};
 pub use iroh::{EndpointAddr, SecretKey};
 pub use join::{JoinError, Joined, LocalPort, Status, answered, join, load_or_create_key, tidy};
 pub use net::{Link, Network};

@@ -1,5 +1,5 @@
-//! Lo que solo hace falta tocar a veces: la orden con la que se enciende y las
-//! líneas de `server.properties`.
+//! What only needs touching now and then: the command it is turned on with and the lines of
+//! `server.properties`.
 
 use crate::settings::Control;
 use crate::shop::SearchField;
@@ -8,8 +8,9 @@ use crate::{engine, pick};
 use dioxus::prelude::*;
 use engine::profile::Input;
 use engine::{ServerView, Startup};
+use i18n::t;
 
-/// Un cambio en el arranque: `None` si no se aceptó.
+/// A change to the startup: `None` if it was not accepted.
 type Save = Callback<Startup, bool>;
 
 #[component]
@@ -26,7 +27,7 @@ pub fn Launch(view: ServerView) -> Element {
             let now = now.clone();
             async move {
                 let endings: &[&str] = if cfg!(windows) { &["exe"] } else { &[] };
-                if let Some(path) = pick::file("Elige el programa java", "Java", endings).await {
+                if let Some(path) = pick::file(t!("Choose the java program"), "Java", endings).await {
                     save.call(Startup { java: path.display().to_string(), ..now });
                 }
             }
@@ -34,30 +35,30 @@ pub fn Launch(view: ServerView) -> Element {
     };
     rsx! {
         div {
-            p { class: "small muted settings-lead", "Lo que dejes vacío lo decide bonfire. Los cambios se aplican al volver a encender." }
-            Setting { label: "Java", help: "El programa que abre el servidor.", r#for: "arranque-java",
+            p { class: "small muted settings-lead", {t!("What you leave empty is decided by bonfire. Changes apply the next time it turns on.")} }
+            Setting { label: "Java", help: t!("The program that opens the server."), r#for: "startup-java",
                 div { class: "order",
-                    Words { id: "arranque-java", value: now.java.clone(), usual: usual.java, onsave: { let now = now.clone(); move |java| save.call(Startup { java, ..now.clone() }) } }
-                    button { r#type: "button", class: "btn", onclick: browse, Icon { svg: icon::FOLDER } "Elegir" }
+                    Words { id: "startup-java", value: now.java.clone(), usual: usual.java, onsave: { let now = now.clone(); move |java| save.call(Startup { java, ..now.clone() }) } }
+                    button { r#type: "button", class: "btn", onclick: browse, Icon { svg: icon::FOLDER } {t!("Choose")} }
                 }
             }
-            Setting { wide: true, label: "Opciones de Java", help: "La memoria no va aquí: se cambia en General.", r#for: "arranque-jvm",
-                Words { id: "arranque-jvm", tall: true, value: now.jvm.clone(), usual: usual.jvm, onsave: { let now = now.clone(); move |jvm| save.call(Startup { jvm, ..now.clone() }) } }
+            Setting { wide: true, label: t!("Java options"), help: t!("Memory doesn't go here: it's changed in General."), r#for: "startup-jvm",
+                Words { id: "startup-jvm", tall: true, value: now.jvm.clone(), usual: usual.jvm, onsave: { let now = now.clone(); move |jvm| save.call(Startup { jvm, ..now.clone() }) } }
             }
-            Setting { wide: true, label: "Qué se enciende", help: "El archivo .jar, o la clase y sus archivos de opciones.", r#for: "arranque-que",
-                Words { id: "arranque-que", value: now.start.clone(), usual: usual.start, onsave: { let now = now.clone(); move |start| save.call(Startup { start, ..now.clone() }) } }
+            Setting { wide: true, label: t!("What is turned on"), help: t!("The .jar file, or the class and its option files."), r#for: "startup-what",
+                Words { id: "startup-what", value: now.start.clone(), usual: usual.start, onsave: { let now = now.clone(); move |start| save.call(Startup { start, ..now.clone() }) } }
             }
-            Setting { wide: true, label: "Argumentos del servidor", help: "Van al final de la orden.", r#for: "arranque-args",
-                Words { id: "arranque-args", value: now.args.clone(), usual: "Ninguno", onsave: { let now = now.clone(); move |args| save.call(Startup { args, ..now.clone() }) } }
+            Setting { wide: true, label: t!("Server arguments"), help: t!("They go at the end of the command."), r#for: "startup-args",
+                Words { id: "startup-args", value: now.args.clone(), usual: t!("None"), onsave: { let now = now.clone(); move |args| save.call(Startup { args, ..now.clone() }) } }
             }
             section { class: "stack command",
-                h3 { "La orden completa" }
+                h3 { {t!("The whole command")} }
                 code { class: "code", "{command}" }
                 div { class: "row",
-                    CopyButton { label: "Copiar", text: move |()| command.clone() }
+                    CopyButton { label: t!("Copy"), text: move |()| command.clone() }
                     button { r#type: "button", class: "btn btn-quiet", disabled: !own, onclick: move |_| _ = save.call(Startup::default()),
                         Icon { svg: icon::UNDO }
-                        "Volver a lo recomendado"
+                        {t!("Go back to the recommended")}
                     }
                 }
             }
@@ -65,8 +66,8 @@ pub fn Launch(view: ServerView) -> Element {
     }
 }
 
-/// Un trozo de la orden. Se guarda al salir del campo; si no sirve, vuelve lo
-/// que había.
+/// A piece of the command. Saved on leaving the field; if it is no good, the previous value comes
+/// back.
 #[component]
 fn Words(
     id: String,
@@ -111,7 +112,7 @@ fn Words(
     }
 }
 
-/// Primero los interruptores, que son lo que casi siempre se busca.
+/// Switches first, which are what people are almost always after.
 fn rank(input: &Input) -> usize {
     match input {
         Input::Toggle => 0,
@@ -137,14 +138,14 @@ pub fn Properties(view: ServerView) -> Element {
     list.sort_by_key(|p| rank(&p.input));
     rsx! {
         div {
-            p { class: "small muted settings-lead", "Todo lo que hay en server.properties, sin abrir el archivo." }
+            p { class: "small muted settings-lead", {t!("Everything in server.properties, without opening the file.")} }
             if any {
-                SearchField { id: "filtrar", label: "Filtrar las propiedades", placeholder: "Filtrar: vuelo, pvp, distancia", value: text }
+                SearchField { id: "filter", label: t!("Filter the properties"), placeholder: t!("Filter: flight, pvp, distance"), value: text }
             } else {
-                p { class: "muted", "Aparecen cuando el servidor termina de instalarse." }
+                p { class: "muted", {t!("They show up when the server finishes installing.")} }
             }
             if any && list.is_empty() {
-                p { class: "muted settings-lead", "Ninguna coincide con «{text}»." }
+                p { class: "muted settings-lead", {t!("No properties match “{text}”.")} }
             }
             for one in list {
                 Control {

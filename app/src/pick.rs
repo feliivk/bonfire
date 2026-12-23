@@ -1,10 +1,10 @@
-//! Las ventanas del sistema para elegir carpetas y archivos.
+//! The system windows for picking folders and files.
 
 use rfd::AsyncFileDialog;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-/// En los ensayos contesta esto, porque no hay nadie que elija.
+/// In rehearsals this answers, because there is nobody to choose.
 pub static ANSWER: OnceLock<fn() -> Option<PathBuf>> = OnceLock::new();
 
 fn dialog(title: &str) -> AsyncFileDialog {
@@ -22,7 +22,7 @@ pub async fn folder(title: &str) -> Option<PathBuf> {
     ask(dialog(title).pick_folder()).await
 }
 
-/// `what` es cómo se llaman esos archivos, y `endings` cómo terminan.
+/// `what` is what those files are called, and `endings` how their names end.
 pub async fn file(title: &str, what: &str, endings: &[&str]) -> Option<PathBuf> {
     ask(dialog(title).add_filter(what, endings).pick_file()).await
 }

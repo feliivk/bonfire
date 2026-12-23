@@ -1,4 +1,4 @@
-// Sin la ventana negra de consola detrás.
+// Without the black console window behind it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {

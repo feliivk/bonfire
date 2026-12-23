@@ -1,8 +1,8 @@
-//! El lado del amigo: abre los mismos puertos en su PC, de modo que el juego
-//! se conecta a `localhost` como si el servidor estuviera allí.
+//! The friend's side: it opens the same ports on their PC, so the game connects to `localhost` as
+//! if the server were there.
 
 use crate::code::{InviteCode, Token};
-use crate::host::{REFUSALS, is_port_closed};
+use crate::host::{REFUSALS, Refusal, is_port_closed};
 use crate::keep;
 use crate::net::{self, Link, Network};
 use crate::ports::{port_is_free, tcp_taken, udp_taken};
@@ -10,6 +10,7 @@ use crate::wire::{
     ALPN, CLOSE_REPLACED, CLOSE_REVOKED, Port, Proto, REQUEST_PORT, Reassembler, Reply, read_msg, send_packet, write_msg,
 };
 use anyhow::{Context, Result, anyhow};
+use i18n::{t, tr};
 use iroh::endpoint::{Connection, ConnectionError};
 use iroh::{Endpoint, EndpointAddr, SecretKey};
 use serde::{Deserialize, Serialize};
@@ -27,22 +28,22 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 
 const MAX_LOCAL_SESSIONS: usize = 64;
-/// Los números de los puertos los elige el otro PC. Se le abren pocos, y ninguno
-/// de los que Windows reserva para lo suyo.
+/// The port numbers are chosen by the other PC. Few are opened for it, and none of those Windows
+/// reserves for its own use.
 const MAX_PORTS: usize = 8;
 const FIRST_PORT: u16 = 1024;
-/// Quien entra y sale al momento no está dentro: se espera antes de insistir.
+/// Whoever joins and leaves at once is not inside: it waits before insisting.
 const SETTLED: Duration = Duration::from_secs(20);
-/// Un juego por UDP no avisa al cerrarse: si calla este tiempo, ya no está.
+/// A game over UDP does not say when it closes: if it is silent this long, it is gone.
 const QUIET: Duration = Duration::from_secs(10);
 
 #[derive(Debug)]
 pub enum JoinError {
-    /// El anfitrión contestó que no.
+    /// The host said no.
     Denied(String),
-    /// Ahora no puede, pero más tarde quizá sí.
+    /// Not now, but maybe later.
     Later(String),
-    /// No se llegó al otro PC.
+    /// The other PC was not reached.
     Unreachable,
     Other(anyhow::Error),
 }
@@ -51,9 +52,9 @@ impl fmt::Display for JoinError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             JoinError::Denied(reason) | JoinError::Later(reason) => f.write_str(reason),
-            JoinError::Unreachable => f.write_str(
-                "No se pudo llegar al PC de tu amigo. Comprueba que tiene la app abierta y que los dos tienen internet.",
-            ),
+            JoinError::Unreachable => f.write_str(t!(
+                "Couldn't reach your friend's PC. Check that they have the app open and that you both have internet."
+            )),
             JoinError::Other(e) => write!(f, "{e:#}"),
         }
     }
@@ -65,17 +66,17 @@ impl std::error::Error for JoinError {}
 pub enum Status {
     Online,
     Reconnecting,
-    /// El anfitrión cambió los puertos: hay que volver a llamar a [`join`].
+    /// The host changed the ports: [`join`] has to be called again.
     PortsChanged,
-    /// No se va a reintentar; el texto explica por qué.
+    /// It will not be retried; the text explains why.
     Ended(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct LocalPort {
     pub shared: Port,
-    /// Suele ser el mismo; cambia si ya estaba ocupado en este PC. Es cero
-    /// mientras está suelto (ver [`Joined::release`]).
+    /// Usually the same; it changes if it was already taken on this PC. It is zero while released
+    /// (see [`Joined::release`]).
     pub local: u16,
 }
 
@@ -83,21 +84,21 @@ pub struct Joined {
     pub game: String,
     pub ports: Vec<LocalPort>,
     pub status: watch::Receiver<Status>,
-    /// Lo que el anfitrión cuenta del servidor. Vacío si su versión es vieja.
+    /// What the host says about the server. Empty if their version is old.
     pub news: watch::Receiver<Option<String>>,
     endpoint: Endpoint,
     conn: watch::Receiver<Option<Connection>>,
-    /// Lo que atiende cada puerto, en el orden de `ports`.
+    /// What serves each port, in the order of `ports`.
     doors: Arc<Mutex<Vec<Door>>>,
     tasks: JoinSet<()>,
 }
 
-/// Un puerto abierto en este PC.
+/// A port open on this PC.
 struct Door {
     task: AbortHandle,
     udp: Option<Arc<LocalUdp>>,
-    /// Hay una copia por conexión abierta, además de esta y de la que guarda
-    /// quien las atiende.
+    /// There is one copy per open connection, besides this one and the one kept by whoever serves
+    /// them.
     flows: Arc<()>,
 }
 
@@ -106,7 +107,7 @@ impl Joined {
         self.conn.borrow().as_ref().and_then(net::link)
     }
 
-    /// Si el juego está usando ahora mismo su puerto, que es el primero.
+    /// Whether the game is using its port right now, which is the first.
     pub fn playing(&self) -> bool {
         let doors = self.doors.lock().unwrap();
         let Some(game) = doors.first() else { return false };
@@ -116,11 +117,11 @@ impl Joined {
         }
     }
 
-    /// Pide algo al anfitrión y espera su respuesta.
+    /// Asks the host for something and waits for the answer.
     pub fn ask(&self, text: String) -> impl Future<Output = Result<String>> + Send + use<> {
         let conn = self.conn.borrow().clone();
         async move {
-            let conn = conn.context("Ahora mismo no hay conexión con tu amigo.")?;
+            let conn = conn.context(t!("There is no connection to your friend right now."))?;
             let exchange = async {
                 let (mut send, mut recv) = conn.open_bi().await?;
                 send.write_all(&REQUEST_PORT.to_be_bytes()).await?;
@@ -130,7 +131,7 @@ impl Joined {
             };
             match timeout(Duration::from_secs(10), exchange).await {
                 Ok(Ok(answer)) => Ok(answer),
-                _ => Err(anyhow!("El PC de tu amigo no contestó al pedido. Puede que tenga una versión anterior.")),
+                _ => Err(anyhow!(t!("Your friend's PC didn't answer the request. It may have an older version."))),
             }
         }
     }
@@ -160,8 +161,8 @@ impl Joined {
         }
     }
 
-    /// Suelta un puerto de este PC que hace falta para otra cosa, sin cortar la
-    /// partida. El primero es el del juego y no se suelta.
+    /// Releases a port of this PC that is needed for something else, without cutting the game. The
+    /// first is the game's and is not released.
     pub fn release(&mut self, number: u16) -> bool {
         let Some(at) = (1..self.ports.len()).find(|i| self.ports[*i].local == number) else { return false };
         let door = &mut self.doors.lock().unwrap()[at];
@@ -171,16 +172,16 @@ impl Joined {
         true
     }
 
-    /// Vuelve a abrir los que se soltaron o no encontraron libre su número. Dice
-    /// si cambió alguno.
+    /// Reopens the ones that were released or did not find their number free. Says whether any
+    /// changed.
     pub async fn reclaim(&mut self, avoid: &[u16]) -> bool {
         let mut any = false;
         for at in 1..self.ports.len() {
             let LocalPort { shared, local } = self.ports[at];
             let ready = match shared.proto {
-                // Una página se abre en cualquiera.
+                // A page opens on any.
                 Proto::Tcp => local == 0,
-                // La voz la busca el juego en ese número y en ningún otro.
+                // The game looks for voice on that number and no other.
                 Proto::Udp => {
                     local != shared.number
                         && wanted(at, shared) == shared.number
@@ -198,22 +199,22 @@ impl Joined {
     }
 }
 
-/// La identidad de este PC. El anfitrión liga la invitación a ella.
+/// This PC's identity. The host ties the invite to it.
 pub fn load_or_create_key(path: &Path) -> Result<SecretKey> {
     match std::fs::read(path) {
-        Ok(raw) => serde_json::from_slice(&raw).with_context(|| format!("{} está dañado", path.display())),
+        Ok(raw) => serde_json::from_slice(&raw).with_context(|| t!("{path} is damaged", path = path.display())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let key = SecretKey::generate();
             keep::save(path, &serde_json::to_vec(&key)?)?;
             Ok(key)
         }
-        Err(e) => Err(e).with_context(|| format!("No se pudo leer {}", path.display())),
+        Err(e) => Err(e).with_context(|| t!("Couldn't read {path}", path = path.display())),
     }
 }
 
-/// `addr` solo hace falta sin internet; si no, basta con el código. Con
-/// `previous`, los puertos de la última vez, la dirección del juego no cambia.
-/// Los de `avoid` no se tocan: son de otros programas que ahora están apagados.
+/// `addr` is only needed without internet; otherwise, the code is enough. With `previous`, last
+/// time's ports, the game address does not change. Those in `avoid` are not touched: they belong to
+/// other programs that are off right now.
 pub async fn join(
     code: &InviteCode,
     key: SecretKey,
@@ -245,26 +246,29 @@ pub async fn join(
     Ok(joined)
 }
 
-/// Con qué número se abre en este PC. Cero es cualquiera que esté libre.
+/// Which number it is opened with on this PC. Zero is any that is free.
 fn wanted(index: usize, shared: Port) -> u16 {
     match shared.proto {
-        // Es una página, y se abre desde un botón: con su número podría ocupar el
-        // sitio de otro programa de este PC.
+        // It is a page, and it opens from a button: with its number it could take the place of
+        // another program on this PC.
         Proto::Tcp if index > 0 => 0,
-        // El juego se escribe a mano, y la voz se busca por su número.
+        // The game's is typed by hand, and voice is looked for by its number.
         _ if shared.number >= FIRST_PORT => shared.number,
         _ => 0,
     }
 }
 
-/// Lo que contestó el otro PC. Si no es una frase de este programa, se dice que
-/// son palabras suyas: podría poner cualquier cosa.
-pub fn answered(text: &str, ours: &[&str]) -> String {
-    if ours.contains(&text) { text.into() } else { format!("El PC de tu amigo contestó: «{}»", tidy(text, 200)) }
+/// What the other PC answered. If it is not a sentence from this program, it is said that these are
+/// their words: they could put anything.
+pub fn answered(text: &str, ours: &[Refusal]) -> String {
+    match ours.iter().find(|(sent, _)| *sent == text) {
+        Some((_, told)) => tr(told).into(),
+        None => t!("Your friend's PC answered: “{answer}”", answer = tidy(text, 200)),
+    }
 }
 
-/// Un texto que manda el otro PC y se va a enseñar en este: sin saltos de línea
-/// ni letras invisibles, que pueden darle la vuelta a lo que se lee.
+/// A text the other PC sends and that is going to be shown on this one: without line breaks or
+/// invisible letters, which can turn around what is read.
 pub fn tidy(text: &str, most: usize) -> String {
     let unseen = |c: char| {
         matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
@@ -288,8 +292,9 @@ async fn dial(endpoint: &Endpoint, target: &EndpointAddr, token: &Token) -> Resu
         Ok(Ok(Reply::Welcome { game, ports })) => Ok((conn, tidy(&game, 60), ports)),
         Ok(Ok(Reply::Denied { reason })) => {
             conn.close(0u32.into(), b"");
+            let later = reason == REFUSALS[2].0;
             let reason = answered(&reason, &REFUSALS);
-            Err(if reason == REFUSALS[2] { JoinError::Later(reason) } else { JoinError::Denied(reason) })
+            Err(if later { JoinError::Later(reason) } else { JoinError::Denied(reason) })
         }
         Ok(Err(e)) => Err(JoinError::Other(e)),
         Err(_) => Err(JoinError::Unreachable),
@@ -304,12 +309,12 @@ async fn listen_news(mut conn: watch::Receiver<Option<Connection>>, news: watch:
                 if let Ok(mut recv) = now.accept_uni().await {
                     while let Ok(text) = read_msg::<String>(&mut recv).await {
                         news.send_replace(Some(text));
-                        // Cada una se enseña en la ventana: las que vengan a
-                        // montones esperan en el PC de quien las manda.
+                        // Each one is shown in the window: the ones that come in droves wait on the
+                        // sender's PC.
                         sleep(Duration::from_millis(200)).await;
                     }
                 }
-                // Con la conexión caída, lo último que contó ya no vale.
+                // With the connection down, the last thing they said no longer holds.
                 now.closed().await;
                 news.send_replace(None);
             }
@@ -347,9 +352,9 @@ async fn supervise(
         if let ConnectionError::ApplicationClosed(close) = &why {
             let code = u64::from(close.error_code);
             let reason = if code == u64::from(CLOSE_REVOKED) {
-                Some("El anfitrión te quitó el acceso.")
+                Some(t!("The host took away your access."))
             } else if code == u64::from(CLOSE_REPLACED) {
-                Some("Entraste con esta invitación desde otra ventana.")
+                Some(t!("You joined with this invitation from another window."))
             } else {
                 None
             };
@@ -386,7 +391,7 @@ async fn supervise(
     }
 }
 
-/// El puerto pedido, los siguientes y, si nada va, el que diga el sistema.
+/// The requested port, the following ones and, if none works, whatever the system says.
 fn candidates(port: u16, avoid: &[u16]) -> impl Iterator<Item = u16> {
     (port..=port.saturating_add(20)).filter(|p| !avoid.contains(p)).chain([0])
 }
@@ -420,7 +425,7 @@ async fn accept_tcp(listener: TcpListener, shared: u16, conn: watch::Receiver<Op
             continue;
         };
         let Some(conn) = conn.borrow().clone() else {
-            continue; // Sin conexión: se cierra y el juego muestra su error.
+            continue; // No connection: it closes and the game shows its error.
         };
         let open = flows.clone();
         tokio::spawn(async move {
@@ -439,7 +444,7 @@ struct LocalUdp {
     table: Mutex<Table>,
 }
 
-/// Qué programa de este PC corresponde a cada sesión.
+/// Which program on this PC each session belongs to.
 #[derive(Default)]
 struct Table {
     by_addr: HashMap<SocketAddr, (u16, Instant)>,
@@ -508,14 +513,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn respeta_los_puertos_de_otros() {
+    fn respects_others_ports() {
         let list: Vec<u16> = candidates(25565, &[25565, 25567]).take(3).collect();
         assert_eq!(list, [25566, 25568, 25569]);
     }
 
-    /// Quien invita elige los números, y no tiene por qué ser de fiar.
+    /// Whoever invites chooses the numbers, and need not be trustworthy.
     #[test]
-    fn el_otro_pc_no_elige_cualquier_puerto_de_este() {
+    fn the_other_pc_does_not_choose_any_port_of_this_one() {
         let port = |s: &str| s.parse().unwrap();
         assert_eq!(wanted(0, port("tcp:25565")), 25565);
         assert_eq!(wanted(1, port("udp:24454")), 24454);
@@ -523,19 +528,19 @@ mod tests {
         for low in ["tcp:80", "udp:53"] {
             assert_eq!(wanted(0, port(low)), 0);
         }
-        assert_eq!(tidy("No\n\u{1b}[2J puedes", 200), "No[2J puedes");
+        assert_eq!(tidy("You\n\u{1b}[2J cannot", 200), "You[2J cannot");
         assert_eq!(tidy(&"a".repeat(5000), 200).len(), 200);
     }
 
     use crate::host::{Host, Store};
     use tokio::io::AsyncReadExt;
 
-    /// Un amigo con un programa modificado pide un puerto que no se comparte.
+    /// A friend with a modified program asks for a port that is not shared.
     #[tokio::test]
-    async fn no_se_llega_a_puertos_sin_compartir() {
+    async fn unshared_ports_cannot_be_reached() {
         let private = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let shared = Port { proto: Proto::Tcp, number: 25565 };
-        let host = Host::start("Prueba", vec![shared], Store::in_memory(), Network::Local).await.unwrap();
+        let host = Host::start("Test", vec![shared], Store::in_memory(), Network::Local).await.unwrap();
         let code = host.invite("Ana").unwrap();
 
         let endpoint = net::bind(SecretKey::generate(), Network::Local).await.unwrap();
@@ -550,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn las_sesiones_viejas_dejan_sitio() {
+    fn old_sessions_make_room() {
         let mut table = Table::default();
         let addr = |p: u16| SocketAddr::from((Ipv4Addr::LOCALHOST, p));
         let first = table.session(addr(1000));
@@ -563,9 +568,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn la_clave_se_conserva() {
-        let dir = std::env::temp_dir().join(format!("tunel-clave-{}", std::process::id()));
-        let path = dir.join("amigo.json");
+    async fn the_key_is_kept() {
+        let dir = std::env::temp_dir().join(format!("tunnel-key-{}", std::process::id()));
+        let path = dir.join("friend.json");
         let key = load_or_create_key(&path).unwrap();
         assert_eq!(load_or_create_key(&path).unwrap().public(), key.public());
         std::fs::remove_dir_all(dir).unwrap();

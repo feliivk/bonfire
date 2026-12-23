@@ -1,6 +1,6 @@
-//! Un servidor con un modpack: se elige de la lista y se instala la versión
-//! publicada por su autor. CurseForge solo se deja mirar desde un navegador, así
-//! que lo suyo se descarga allí y aquí se reconoce.
+//! A server with a modpack: it is picked from the list and the version published by its author is
+//! installed. CurseForge can only be viewed from a browser, so its files are downloaded there and
+//! recognized here.
 
 use crate::create::{Basics, Draft, Extras, Summary};
 use crate::import::{Downloads, Here, Instances};
@@ -11,15 +11,16 @@ use dioxus::prelude::*;
 use engine::providers::{PAGE, Project, Provider, Query, Sort, Upload, best, curseforge_packs};
 use engine::version::Version;
 use engine::{Found, NewWay, Results};
+use i18n::t;
 
-/// Los sitios que publican modpacks.
+/// The sites that publish modpacks.
 const SITES: [Provider; 2] = [Provider::CurseForge, Provider::Modrinth];
 
 #[component]
 pub fn Pack(draft: Draft, here: Here, onpick: EventHandler<Found>) -> Element {
     let mut site = use_signal(|| SITES[0]);
     let mut chosen = use_signal(|| None::<Project>);
-    // Aquí para que sigan puestos al volver de uno o al cambiar de sitio.
+    // Here so they stay set when coming back from one or switching sites.
     let (text, sort) = (use_signal(String::new), use_signal(Sort::default));
     if let Some(project) = chosen() {
         return rsx! { Chosen { draft, project, onback: move |_| chosen.set(None) } };
@@ -47,7 +48,7 @@ pub fn Pack(draft: Draft, here: Here, onpick: EventHandler<Found>) -> Element {
     }
 }
 
-/// Buscar en un sitio que contesta a los programas.
+/// Searching a site that answers programs.
 #[component]
 fn Published(
     draft: Draft,
@@ -70,19 +71,19 @@ fn Published(
     );
     rsx! {
         div { class: "toolbar",
-            SearchField { id: "buscar", label: "Buscar un modpack", placeholder: "Nombre del modpack", value: text }
+            SearchField { id: "search", label: t!("Search for a modpack"), placeholder: t!("Name of the modpack"), value: text }
             SortBy { value: sort }
         }
         Hits {
             finding,
-            nothing: "Ningún modpack se llama así. Prueba con otra palabra o en el otro sitio.",
+            nothing: t!("No modpack is called that. Try another word, or the other site."),
             have: |_| false,
             onpick,
         }
     }
 }
 
-/// Buscar en CurseForge con el navegador.
+/// Searching CurseForge with the browser.
 #[component]
 fn Outside(text: Signal<String>, sort: Signal<Sort>) -> Element {
     rsx! {
@@ -92,28 +93,28 @@ fn Outside(text: Signal<String>, sort: Signal<Sort>) -> Element {
                 e.prevent_default();
                 browse(&curseforge_packs(&text.peek(), *sort.peek()));
             },
-            SearchField { id: "buscar", label: "Buscar un modpack", placeholder: "Nombre del modpack", value: text }
+            SearchField { id: "search", label: t!("Search for a modpack"), placeholder: t!("Name of the modpack"), value: text }
             div { class: "row",
                 SortBy { value: sort }
-                button { r#type: "submit", class: "btn btn-main", "Buscar en CurseForge" Icon { svg: icon::LINK } }
+                button { r#type: "submit", class: "btn btn-main", {t!("Search on CurseForge")} Icon { svg: icon::LINK } }
             }
         }
         p { class: "muted",
-            "Se abre en tu navegador. En la página del modpack entra en Files, baja hasta Additional Files y descarga su «Server Pack»: aparecerá aquí."
+            {t!("Opens in your browser. On the modpack's page go to Files, scroll down to Additional Files and download its “Server Pack”: it will show up here.")}
         }
     }
 }
 
-/// Para qué Minecraft es. Si vale para varios, se usa el más nuevo.
+/// Which Minecraft it is for. If it works with several, the newest is used.
 pub fn plays_on(upload: &Upload) -> Option<&String> {
     upload.games.iter().max_by_key(|v| Version::parse(v))
 }
 
-/// Lo que se ve en la lista de versiones: «4.2.0, para la 1.20.1».
+/// What is seen in the version list: "4.2.0, for 1.20.1".
 pub fn upload_label(upload: &Upload) -> String {
-    let game = plays_on(upload).map(|g| format!(", para la {g}")).unwrap_or_default();
-    let testing = if upload.testing { " (de prueba)" } else { "" };
-    format!("{}{game}{testing}", upload.name)
+    let name = &upload.name;
+    let label = plays_on(upload).map_or(name.clone(), |game| t!("{name}, for {game}"));
+    if upload.testing { words::testing(&label) } else { label }
 }
 
 #[component]
@@ -142,25 +143,25 @@ fn Chosen(draft: Draft, project: ReadSignal<Project>, onback: EventHandler<()>) 
                     Picked {
                         src: about.icon.clone().unwrap_or_default(),
                         title: about.title.clone(),
-                        about: "De {about.author}, en {about.provider.name()}",
-                        button { r#type: "button", class: "btn btn-s", onclick: move |_| onback.call(()), "Elegir otro" }
+                        about: t!("By {author}, on {name}", author = about.author, name = about.provider.name()),
+                        button { r#type: "button", class: "btn btn-s", onclick: move |_| onback.call(()), {t!("Choose another")} }
                     }
                     div { class: "field",
-                        label { r#for: "version", "Versión del modpack" }
+                        label { r#for: "version", {t!("Modpack version")} }
                         select {
                             id: "version",
                             class: "select",
-                            aria_describedby: "version-ayuda",
+                            aria_describedby: "version-help",
                             disabled: list.is_empty(),
                             onchange: move |e| picked.set(Some(e.value())),
                             if list.is_empty() {
                                 option {
                                     if failed {
-                                        "No se pudieron consultar"
+                                        {t!("Couldn't look them up")}
                                     } else if uploads().is_none() {
-                                        "Buscando versiones"
+                                        {t!("Looking for versions")}
                                     } else {
-                                        "No hay ninguna que se pueda instalar"
+                                        {t!("There are none that can be installed")}
                                     }
                                 }
                             }
@@ -170,31 +171,31 @@ fn Chosen(draft: Draft, project: ReadSignal<Project>, onback: EventHandler<()>) 
                                 }
                             }
                         }
-                        p { id: "version-ayuda", class: "help", "Tus amigos tienen que jugar con la misma." }
+                        p { id: "version-help", class: "help", {t!("Your friends have to play with the same one.")} }
                         if failed {
-                            Retry { text: "Revisa tu conexión a internet.", onretry: move |()| again(uploads) }
+                            Retry { text: t!("Check your internet connection."), onretry: move |()| again(uploads) }
                         }
                     }
                 }
                 Basics { draft }
                 Extras { draft, heavy: true }
                 section { class: "stack",
-                    h2 { "Qué trae" }
+                    h2 { {t!("What it has")} }
                     About { project }
                 }
             }
-            Summary { draft, title: "{about.title}", heavy: true, action: "Crear servidor", locked: now.is_none(),
+            Summary { draft, title: "{about.title}", heavy: true, action: t!("Create server"), locked: now.is_none(),
                 if let Some(upload) = &now {
                     if let Some(game) = plays_on(upload) {
                         dt { "{draft.game.name}" }
                         dd { "{game}" }
                     }
                     if let Some(date) = upload.date {
-                        dt { "Publicado" }
+                        dt { {t!("Published")} }
                         dd { {words::date(date)} }
                     }
                 } else if uploads().is_none() {
-                    dt { "Versión" }
+                    dt { {t!("Version")} }
                     dd { Wait {} }
                 }
             }

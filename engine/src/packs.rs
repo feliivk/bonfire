@@ -1,5 +1,4 @@
-//! Modpacks: la lista de mods que trae cada formato y cómo se montan en un
-//! servidor.
+//! Modpacks: the list of mods each format carries and how they are set up on a server.
 
 use crate::addons;
 use crate::detect::{Found, Shape, jars, pretty};
@@ -12,6 +11,7 @@ use crate::setup::Place;
 use crate::tree::Tree;
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
+use i18n::t;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,43 +19,40 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Con qué se juega algo: el tipo de servidor, el Minecraft y la versión del
-/// cargador de mods.
+/// What something is played with: the server type, the Minecraft and the mod loader version.
 pub(crate) type Target = (Source, String, Option<String>);
 
-/// Un modpack ya leído.
+/// A modpack already read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pack {
     title: String,
     version: String,
     source: Source,
     loader: Option<String>,
-    /// Dónde va cada archivo y de dónde sale.
+    /// Where each file goes and where it comes from.
     files: Vec<(String, Download)>,
 }
 
-/// Lo que se copia encima, en orden.
+/// What is copied on top, in order.
 const OVERRIDES: [&str; 2] = ["overrides", "server-overrides"];
 
-/// Un modpack de CurseForge de los de jugar. No trae los mods, solo sus
-/// números, y para descargarlos hace falta una clave que bonfire no pide.
+/// A CurseForge modpack of the playing kind. It does not bring the mods, only their numbers, and
+/// downloading them takes a key bonfire does not ask for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OnlyList(pub String);
 
 impl fmt::Display for OnlyList {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "Ese archivo de {} es para jugar y no trae los mods. Descarga su «Server Pack» o, si ya lo tienes en tu launcher, elige esa instancia.",
-            self.0
-        )
+        f.write_str(&t!(
+            "That {name} file is for playing and doesn't include the mods. Download its “Server Pack” or, if it's already in your launcher, choose that instance.",
+            name = self.0
+        ))
     }
 }
 
 impl std::error::Error for OnlyList {}
 
-/// Los sitios de donde un modpack de Modrinth puede traer archivos, según su
-/// propia norma.
+/// The sites a Modrinth modpack can bring files from, according to its own rule.
 const HOSTS: [&str; 4] = ["cdn.modrinth.com", "github.com", "raw.githubusercontent.com", "gitlab.com"];
 
 #[derive(Deserialize)]
@@ -97,7 +94,7 @@ struct Manifest {
     manifest_type: String,
     #[serde(default)]
     name: String,
-    /// Solo importa si hay alguno.
+    /// It only matters whether there is any.
     #[serde(default)]
     files: Vec<IgnoredAny>,
 }
@@ -120,22 +117,22 @@ struct ManifestLoader {
 const LOADERS: [(&str, Source); 4] =
     [("neoforge", Source::NeoForge), ("forge", Source::Forge), ("fabric-loader", Source::Fabric), ("fabric", Source::Fabric)];
 
-/// Cómo dice un modpack de Modrinth con qué se juega.
+/// How a Modrinth modpack says what it is played with.
 pub(crate) fn dependencies(source: Source, version: &str, loader: &str) -> Result<BTreeMap<String, String>> {
-    let (id, _) = LOADERS.iter().find(|(_, s)| *s == source).context("Ese servidor no lleva mods.")?;
+    let (id, _) = LOADERS.iter().find(|(_, s)| *s == source).context(t!("That server has no mods."))?;
     Ok([("minecraft", version), (id, loader)].map(|(k, v)| (k.to_string(), v.to_string())).into())
 }
 
 fn no_quilt<'a>(mut names: impl Iterator<Item = &'a str>) -> Result<()> {
-    ensure!(!names.any(|n| n.starts_with("quilt")), "Ese modpack usa Quilt, y bonfire todavía no sabe montarlo.");
+    ensure!(!names.any(|n| n.starts_with("quilt")), t!("That modpack uses Quilt, and bonfire can't set it up yet."));
     Ok(())
 }
 
 impl Index {
     fn target(&self) -> Result<Target> {
-        ensure!(self.game == "minecraft", "Ese modpack no es de Minecraft.");
+        ensure!(self.game == "minecraft", t!("That modpack is not for Minecraft."));
         no_quilt(self.dependencies.keys().map(String::as_str))?;
-        let version = self.dependencies.get("minecraft").context("El modpack no dice para qué Minecraft es.")?;
+        let version = self.dependencies.get("minecraft").context(t!("The modpack doesn't say which Minecraft it is for."))?;
         let found = LOADERS.iter().find_map(|(id, source)| Some((*source, self.dependencies.get(*id)?.clone())));
         Ok(match found {
             Some((source, loader)) => (source, version.clone(), Some(loader)),
@@ -156,25 +153,23 @@ impl Manifest {
     }
 }
 
-/// Lo que significa `forge-47.4.0`. A veces lleva también el Minecraft, delante
-/// (`neoforge-1.20.1-47.1.106`) o detrás (`fabric-0.16.10-1.21.1`).
+/// What `forge-47.4.0` means. Sometimes it also carries the Minecraft, in front
+/// (`neoforge-1.20.1-47.1.106`) or behind (`fabric-0.16.10-1.21.1`).
 pub(crate) fn loader(id: &str, version: &str) -> Result<(Source, Option<String>)> {
     no_quilt([id].into_iter())?;
     let found = LOADERS.iter().find_map(|(name, source)| Some((*source, id.strip_prefix(name)?.strip_prefix('-')?)));
-    let (source, loader) = found.with_context(|| format!("Usa un cargador de mods que bonfire no conoce: «{id}»."))?;
+    let (source, loader) = found.with_context(|| t!("It uses a mod loader that bonfire doesn't know: “{id}”."))?;
     let loader = loader.strip_prefix(&format!("{version}-")).unwrap_or(loader);
     Ok((source, Some(loader.strip_suffix(&format!("-{version}")).unwrap_or(loader).into())))
 }
 
-/// El tipo de servidor que monta eso, si bonfire llega a esa versión.
+/// The server type that sets that up, if bonfire reaches that version.
 pub(crate) fn kind_for<'a>(game: &'a Profile, source: Source, version: &str) -> Result<&'a Kind> {
     let kind = game.kinds.iter().find(|k| k.source == source && !k.hidden);
-    let kind = kind.with_context(|| format!("Ese tipo de servidor de {} no se puede montar con bonfire.", game.name))?;
+    let kind = kind.with_context(|| t!("That type of {name} server can't be set up with bonfire.", name = game.name))?;
     ensure!(
         Version::parse(version).is_some_and(|v| v.within(Some(&kind.oldest), None)),
-        "Es para Minecraft {version}, y con {} bonfire empieza en la {}.",
-        kind.name,
-        kind.oldest
+        t!("It's for Minecraft {version}, and with {name} bonfire starts at {oldest}.", name = kind.name, oldest = kind.oldest)
     );
     Ok(kind)
 }
@@ -184,17 +179,17 @@ const MANIFEST: &str = "manifest.json";
 
 fn index(tree: &Tree) -> Result<Option<Index>> {
     let Some(raw) = tree.bytes(INDEX, 32 << 20) else { return Ok(None) };
-    serde_json::from_slice(&raw).map(Some).context("La lista de mods de ese modpack está dañada.")
+    serde_json::from_slice(&raw).map(Some).context(t!("The mod list of that modpack is damaged."))
 }
 
-/// Muchos programas llaman `manifest.json` a otras cosas.
+/// Many programs call other things `manifest.json`.
 fn manifest(tree: &Tree) -> Option<Manifest> {
     let found: Manifest = serde_json::from_slice(&tree.bytes(MANIFEST, 32 << 20)?).ok()?;
     (found.manifest_type == "minecraftModpack" || !found.files.is_empty()).then_some(found)
 }
 
-/// Un servidor ya montado puede conservar la lista del modpack del que salió:
-/// sirve para saber sus versiones, no para montarlo otra vez.
+/// A server already set up may keep the list of the modpack it came from: it serves to know its
+/// versions, not to set it up again.
 pub(crate) fn told(tree: &Tree) -> Option<Target> {
     match index(tree) {
         Ok(Some(index)) => index.target().ok(),
@@ -224,12 +219,12 @@ pub(crate) fn read(tree: &Tree) -> Result<Option<Pack>> {
 }
 
 impl Pack {
-    /// Lo que hay que descargar.
+    /// What has to be downloaded.
     fn outside(&self) -> u64 {
         self.files.iter().filter_map(|(_, file)| file.size).fold(0, u64::saturating_add)
     }
 
-    /// Dónde acaba cada archivo de los que trae dentro.
+    /// Where each of the files it carries inside ends up.
     fn place(&self, name: &str) -> Option<String> {
         let rest = OVERRIDES.iter().find_map(|folder| name.strip_prefix(folder)?.strip_prefix('/'))?;
         Shape::Server.place(rest)
@@ -239,7 +234,7 @@ impl Pack {
         let kind = kind_for(game, self.source, &self.version)?;
         let folder = kind.addons.as_ref().map_or("mods", |a| &a.folder);
         let brought: BTreeSet<String> = OVERRIDES.iter().flat_map(|from| jars(tree, &format!("{from}/{folder}"))).collect();
-        // Una lista también puede mandar a la página de cualquiera.
+        // A list may also point to anyone's page.
         let elsewhere = self.files.iter().filter(|(_, file)| site(&file.url) != HOSTS[0]).count();
         let inside = tree.weigh(&|name| self.place(name).is_some());
         let name = if self.title.trim().is_empty() { pretty(path) } else { self.title.trim().chars().take(32).collect() };
@@ -277,52 +272,51 @@ impl Pack {
 }
 
 impl Engine {
-    /// Descarga los mods de un modpack y copia encima su configuración.
+    /// Downloads a modpack's mods and copies its configuration on top.
     pub(crate) async fn unpack(&self, server: &Arc<Server>, tree: Tree, pack: Pack, place: Place) -> Result<()> {
         let Place { root, mods, loaders } = place;
-        let folder = mods.context("Ese modpack necesita un servidor con mods.")?;
+        let folder = mods.context(t!("That modpack needs a server with mods."))?;
         let mut items = vec![];
-        // Las pruebas ponen los archivos en su propio sitio.
+        // Tests put the files on a site of their own.
         let own = site(&self.0.sources.at.modrinth);
         for (path, download) in &pack.files {
             let host = site(&download.url);
             ensure!(
                 host == own || HOSTS.contains(&host) && download.url.starts_with("https://"),
-                "El modpack quiere descargar algo de {host}, y eso no está permitido."
+                t!("The modpack wants to download something from {host}, and that is not allowed.")
             );
-            let path = inside(path).with_context(|| format!("El modpack trae una ruta que no es segura: {path}"))?;
+            let path = inside(path).with_context(|| t!("The modpack comes with a path that is not safe: {path}"))?;
             items.push((download.clone(), root.join(path)));
         }
         check_room(&root, pack.outside().saturating_add(tree.weigh(&|name| pack.place(name).is_some())))?;
-        let progress = self.progress(server, &format!("Descargando {} mods", items.len()));
+        let progress = self.progress(server, &t!("Downloading {n} mods", n = items.len()));
         self.0.sources.http.download_all(items, &progress).await?;
 
         let (engine, one) = (self.clone(), server.clone());
         tokio::task::spawn_blocking(move || -> Result<()> {
-            let _working = engine.work(&one, "Copiando la configuración del modpack");
+            let _working = engine.work(&one, t!("Copying the configuration of the modpack"));
             one.left_out(&tree.copy(&root, &|name| pack.place(name), &|_| {})?);
-            // Los que son solo para quien juega impiden que un servidor abra.
+            // Those only for the player keep a server from opening.
             let all = addons::list(&folder, &[], &[]);
             addons::only_for_players(&all, &loaders, &|_| false).iter().try_for_each(|file| addons::enable(&folder, file, false))
         })
         .await?
     }
 
-    /// Descarga una versión de un modpack y devuelve el archivo.
+    /// Downloads a version of a modpack and returns the file.
     pub(crate) async fn fetch_pack(&self, server: &Arc<Server>, info: &PackInfo) -> Result<PathBuf> {
-        let _working = self.work(server, "Buscando el modpack");
+        let _working = self.work(server, t!("Looking for the modpack"));
         let upload = self.shop().upload(info.provider, &info.project, &info.upload).await?;
-        let file = upload.file.with_context(|| format!("Esa versión de {} no trae ningún archivo.", info.title))?;
+        let file = upload.file.with_context(|| t!("That version of {title} has no files.", title = info.title))?;
         let end = file.name.rsplit('.').next().filter(|e| e.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("zip");
         let target = self.0.dirs.downloads().join(format!("{}-{}.{end}", server.id, slug(&upload.id)));
-        let progress = self.progress(server, &format!("Descargando {}", info.title));
+        let progress = self.progress(server, &t!("Downloading {title}", title = info.title));
         self.0.sources.http.download_all(vec![(file, target.clone())], &progress).await?;
         Ok(target)
     }
 }
 
-/// Qué tipo de servidor le toca a un modpack antes de descargarlo. Al abrirlo se
-/// sabe seguro.
+/// What server type a modpack gets before downloading it. On opening it, it is known for sure.
 pub(crate) fn guess(game: &Profile, loaders: &[String]) -> String {
     let fits = |k: &&crate::profile::Kind| {
         !k.hidden && k.addons.as_ref().is_some_and(|a| a.project_type == "mod" && a.loaders.iter().any(|l| loaders.contains(l)))
@@ -331,7 +325,7 @@ pub(crate) fn guess(game: &Profile, loaders: &[String]) -> String {
     game.kinds.iter().find(fits).or(game.kinds.iter().find(mods)).unwrap_or(&game.kinds[0]).id.clone()
 }
 
-/// Los cargadores con los que se puede montar un modpack, para buscarlos.
+/// The loaders a modpack can be set up with, to search for them.
 pub fn loaders(game: &Profile) -> Vec<String> {
     let kinds = game.kinds.iter().filter(|k| !k.hidden).filter_map(|k| k.addons.as_ref());
     let mut all: Vec<String> = kinds.filter(|a| a.project_type == "mod").flat_map(|a| a.loaders.clone()).collect();
@@ -358,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn lee_un_modpack_de_modrinth() {
+    fn reads_a_modrinth_modpack() {
         let index = r#"{"formatVersion":1,"game":"minecraft","versionId":"6.0","name":"Fabulously Optimized",
             "files":[
               {"path":"mods/lithium.jar","hashes":{"sha1":"a","sha512":"b"},"env":{"client":"required","server":"required"},
@@ -381,11 +375,11 @@ mod tests {
     }
 
     #[test]
-    fn cuenta_los_programas_que_no_salen_de_modrinth() {
-        let index = r#"{"formatVersion":1,"game":"minecraft","versionId":"1","name":"De alguien",
+    fn counts_the_programs_that_do_not_come_from_modrinth() {
+        let index = r#"{"formatVersion":1,"game":"minecraft","versionId":"1","name":"De someone",
             "files":[
               {"path":"mods/a.jar","hashes":{"sha512":"a"},"downloads":["https://cdn.modrinth.com/a.jar"],"fileSize":1},
-              {"path":"mods/b.jar","hashes":{"sha512":"b"},"downloads":["https://github.com/alguien/b.jar"],"fileSize":1}],
+              {"path":"mods/b.jar","hashes":{"sha512":"b"},"downloads":["https://github.com/someone/b.jar"],"fileSize":1}],
             "dependencies":{"minecraft":"1.21.1","fabric-loader":"0.16.10"}}"#;
         let inside =
             ["overrides/mods/c.jar", "server-overrides/mods/c.jar", "overrides/mods/c.txt", "client-overrides/mods/d.jar"];
@@ -395,19 +389,19 @@ mod tests {
     }
 
     #[test]
-    fn el_de_curseforge_para_jugar_solo_trae_una_lista() {
+    fn the_curseforge_one_for_playing_only_brings_a_list() {
         let manifest = r#"{"minecraft":{"version":"1.20.1","modLoaders":[{"id":"forge-47.4.0","primary":true}]},
             "manifestType":"minecraftModpack","manifestVersion":1,"name":"Cursed Walking","version":"3.3",
             "files":[{"projectID":1,"fileID":11,"required":true},{"projectID":2,"fileID":22,"required":true}],"overrides":"overrides"}"#;
         let only = look(&[(MANIFEST, manifest.as_bytes()), ("overrides/config/a.toml", b"1")]).unwrap_err();
         assert_eq!(only.downcast_ref::<OnlyList>(), Some(&OnlyList("Cursed Walking".into())));
-        // El archivo de otro programa, y un servidor que conserva la lista.
+        // Another program's file, and a server that keeps the list.
         assert!(look(&[(MANIFEST, br#"{"name":"mi web"}"#)]).unwrap().is_none());
         assert!(look(&[(MANIFEST, manifest.as_bytes()), ("mods/a.jar", b"x")]).unwrap().is_none());
     }
 
     #[test]
-    fn entiende_como_se_escribe_cada_cargador() {
+    fn understands_how_each_loader_is_written() {
         let read = |id: &str, version: &str| loader(id, version).map(|(source, loader)| (source, loader.unwrap()));
         assert_eq!(read("forge-47.4.0", "1.20.1").unwrap(), (Source::Forge, "47.4.0".into()));
         assert_eq!(read("neoforge-1.20.1-47.1.106", "1.20.1").unwrap(), (Source::NeoForge, "47.1.106".into()));
@@ -415,6 +409,6 @@ mod tests {
         assert!(read("quilt-0.26.0", "1.21.1").unwrap_err().to_string().contains("Quilt"));
         assert!(read("rift-1", "1.13").is_err());
         let game = &builtin().unwrap()[0];
-        assert!(kind_for(game, Source::Forge, "1.7.10").unwrap_err().to_string().contains("empieza en la 1.12.2"));
+        assert!(kind_for(game, Source::Forge, "1.7.10").unwrap_err().to_string().contains("starts at 1.12.2"));
     }
 }

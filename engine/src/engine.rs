@@ -1,5 +1,5 @@
-//! El motor visto desde la ventana: qué servidores hay, cómo están y las piezas
-//! que comparten las demás partes.
+//! The engine as seen from the window: which servers there are, how they are and the pieces the
+//! other parts share.
 
 use crate::addons::{self, Addon};
 use crate::awake::Awake;
@@ -19,6 +19,7 @@ use crate::sources::{Endpoints, Release, Sources};
 use crate::{detect, launchers, renew, shortcut, tune, worlds};
 use anyhow::{Context, Result, anyhow, ensure};
 use chrono::NaiveDateTime;
+use i18n::{mark, t};
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -30,43 +31,43 @@ use tokio::sync::watch;
 use tunnel::{Link, Network};
 
 const NAME: usize = 32;
-/// Cuánto se espera a que este PC sea localizable antes de dar un código.
+/// How long to wait for this PC to be reachable before giving a code.
 const ONLINE: Duration = Duration::from_secs(10);
-/// Windows no deja cambiar un archivo que alguien tiene abierto.
-pub(crate) const IN_USE: &str = "Apaga el servidor primero: mientras corre tiene abiertos esos archivos.";
+/// Windows does not allow changing a file someone has open.
+pub(crate) const IN_USE: &str = mark!("Turn off the server first: while it runs, it has those files open.");
 
 pub struct Config {
     pub dir: PathBuf,
     pub endpoints: Endpoints,
     pub network: Network,
-    /// Programa que atiende [`crate::interrupt_if_asked`]; suele ser este.
+    /// Program that handles [`crate::interrupt_if_asked`]; usually this one.
     pub helper: PathBuf,
-    /// Aprovechar un Java que ya esté instalado en el PC.
+    /// Make use of a Java already installed on the PC.
     pub system_java: bool,
     pub places: Places,
 }
 
-/// Dónde se mira lo que el usuario ya tiene en el PC. Vacío, no se mira nada:
-/// las pruebas no deben ver sus carpetas.
+/// Where to look at what the user already has on the PC. Empty, nothing is looked at: tests must
+/// not see their folders.
 #[derive(Clone, Debug, Default)]
 pub struct Places {
-    /// Donde puede haber servidores.
+    /// Where there may be servers.
     pub servers: Vec<PathBuf>,
-    /// Donde otros launchers guardan sus instancias.
+    /// Where other launchers keep their instances.
     pub launchers: Vec<PathBuf>,
-    /// Donde el launcher de siempre guarda los mundos.
+    /// Where the usual launcher keeps the worlds.
     pub saves: Option<PathBuf>,
     pub downloads: Option<PathBuf>,
-    /// Donde quedan los accesos directos que se piden.
+    /// Where the requested shortcuts end up.
     pub desktop: Option<PathBuf>,
-    /// Lo que Windows abre al encender el PC.
+    /// What Windows opens when the PC starts.
     pub startup: Option<PathBuf>,
-    /// Los programas instalados, para abrir el launcher.
+    /// The installed programs, to open the launcher.
     pub programs: Option<fn() -> Vec<Program>>,
-    /// A quién se le cuenta que hay un servidor encendido.
+    /// Who gets told that a server is on.
     pub nearby: Nearby,
-    /// Lo que se quita va a la papelera del usuario. En las pruebas se borra: le
-    /// llenarían la suya de cosas de mentira.
+    /// What is removed goes to the user's recycle bin. In tests it is deleted: theirs would fill up
+    /// with fake things.
     pub bin: bool,
 }
 
@@ -91,7 +92,7 @@ pub struct AlreadyOpen;
 
 impl fmt::Display for AlreadyOpen {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Ya está abierto.")
+        f.write_str(t!("It's already open."))
     }
 }
 
@@ -105,27 +106,27 @@ pub(crate) struct Inner {
     pub helper: PathBuf,
     pub system_java: bool,
     pub places: Places,
-    /// Lo que ya se sabe de lo que hay en Descargas.
+    /// What is already known about what is in Downloads.
     pub arrived: Mutex<Seen>,
-    /// Alguien está mirando esa carpeta.
+    /// Someone is looking at that folder.
     pub gathering: Mutex<()>,
     pub java: tokio::sync::Mutex<()>,
     pub temp: OnceLock<PathBuf>,
     pub servers: Mutex<BTreeMap<String, Arc<Server>>>,
     pub guests: Mutex<Vec<Arc<Guest>>>,
-    /// No se pudo leer la lista de antes, así que tampoco se escribe.
+    /// The previous list could not be read, so it is not written either.
     pub guests_kept: AtomicBool,
-    /// Sube con cada cambio, para que la ventana se vuelva a dibujar.
+    /// Goes up with each change, so the window draws itself again.
     pub tick: watch::Sender<u64>,
-    /// Las listas de versiones, con cuándo se pidieron.
+    /// The version lists, with when they were requested.
     pub releases: Mutex<HashMap<Source, (Instant, Vec<Release>)>>,
     pub prefs: Mutex<Prefs>,
-    /// Lo que se le pide a Windows para que no duerma el PC.
+    /// What Windows is asked so it does not put the PC to sleep.
     pub awake: Mutex<Option<Awake>>,
-    /// La ventana se está cerrando: no se empieza nada más.
+    /// The window is closing: nothing else is started.
     pub closing: watch::Sender<bool>,
     warnings: Mutex<Vec<String>>,
-    /// Mientras exista, no se abre otro bonfire sobre la misma carpeta.
+    /// While it exists, no other bonfire opens on the same folder.
     _lock: File,
 }
 
@@ -139,7 +140,7 @@ pub struct FriendView {
     pub joined_before: bool,
     pub online: bool,
     pub link: Option<Link>,
-    /// El nombre con el que está jugando ahora mismo.
+    /// The name they are playing with right now.
     pub playing: Option<String>,
 }
 
@@ -150,19 +151,19 @@ pub struct ServerView {
     pub phase: Phase,
     pub since: Option<NaiveDateTime>,
     pub players: Vec<Player>,
-    /// A quién dejó fuera la lista del juego desde que se encendió.
+    /// Who the game's list has left out since it was turned on.
     pub refused: Vec<Player>,
     pub friends: Vec<FriendView>,
     pub usage: Option<Usage>,
     pub backups: Vec<Backup>,
-    /// Por qué no salió la última copia automática.
+    /// Why the last automatic backup failed.
     pub backup_trouble: Option<String>,
     pub addons: Arc<Vec<Addon>>,
     pub job: Option<Job>,
     pub events: Vec<Event>,
     pub restart_needed: bool,
     pub address: String,
-    /// El chat de voz o el mapa, si algún mod los abre.
+    /// Voice chat or the map, if some mod opens them.
     pub sides: Vec<SideView>,
 }
 
@@ -177,7 +178,7 @@ pub fn address(port: u16) -> String {
     format!("127.0.0.1:{port}")
 }
 
-/// Quita el trabajo en curso al terminar, salga bien o mal.
+/// Removes the job in progress on finishing, whether it goes well or badly.
 pub(crate) struct Working<'a>(&'a Engine, &'a Server);
 
 impl Drop for Working<'_> {
@@ -187,7 +188,7 @@ impl Drop for Working<'_> {
     }
 }
 
-/// Lo mismo, para un trabajo que cuenta su avance desde otro hilo.
+/// The same, for a job that reports its progress from another thread.
 struct Counting(Engine, Arc<Server>);
 
 impl Drop for Counting {
@@ -202,7 +203,7 @@ impl Engine {
         let dirs = Dirs { root: config.dir };
         files::adopt_old(&dirs.root)?;
         std::fs::create_dir_all(dirs.servers())
-            .with_context(|| format!("No se pudo crear la carpeta {}", dirs.root.display()))?;
+            .with_context(|| t!("Couldn't create the folder {path}", path = dirs.root.display()))?;
         let lock = File::create(dirs.root.join("bonfire.lock"))?;
         if lock.try_lock().is_err() {
             return Err(AlreadyOpen.into());
@@ -218,7 +219,7 @@ impl Engine {
                     games.retain(|g| g.id != game.id);
                     games.push(game);
                 }
-                Err(e) => warnings.push(format!("El perfil {file} tiene un error y no se usa. {}", explain(&e))),
+                Err(e) => warnings.push(t!("The profile {file} has a mistake and is not used. {explain}", explain = explain(&e))),
             }
         }
         let mut servers = BTreeMap::new();
@@ -228,25 +229,18 @@ impl Engine {
             match Server::load(id.clone(), entry.path(), &dirs) {
                 Ok(s) => {
                     let Some(game) = games.iter().find(|g| g.id == s.record().game) else {
-                        warnings.push(format!("Falta el perfil del juego de «{}».", s.record().name));
+                        warnings.push(t!("The game profile of “{name}” is missing.", name = s.record().name));
                         continue;
                     };
                     if let Err(e) = renew::settle(&s, game) {
-                        warnings.push(format!(
-                            "En «{}» quedó algo a medias, y se intenta otra vez al encenderlo. {}",
-                            s.record().name,
-                            explain(&e)
-                        ));
+                        warnings.push(t!("Something was left half done in “{name}”, and it will be tried again when it turns on. {explain}", name = s.record().name, explain = explain(&e)));
                     }
                     if let Err(e) = tune::keep_lines(&s, game) {
-                        warnings.push(format!("No se pudieron leer los ajustes de «{}». {}", s.record().name, explain(&e)));
+                        warnings.push(t!("Couldn't read the settings of “{name}”. {explain}", name = s.record().name, explain = explain(&e)));
                     }
                     servers.insert(id, Arc::new(s));
                 }
-                Err(_) => warnings.push(format!(
-                    "No se puede abrir el servidor de la carpeta «{}»: su bonfire.json falta o está dañado. El mundo sigue ahí.",
-                    entry.file_name().to_string_lossy()
-                )),
+                Err(_) => warnings.push(t!("The server in the folder “{name}” can't be opened: its bonfire.json is missing or damaged. The world is still there.", name = entry.file_name().to_string_lossy())),
             }
         }
 
@@ -281,7 +275,7 @@ impl Engine {
         for server in engine.servers() {
             let engine = engine.clone();
             tokio::spawn(async move {
-                // Con doscientos mods tarda un momento, y la ventana ya puede salir.
+                // With two hundred mods it takes a moment, and the window can already come up.
                 let (one, same) = (engine.clone(), server.clone());
                 let look = move || {
                     one.refresh_addons(&same);
@@ -289,7 +283,7 @@ impl Engine {
                     one.changed(&same);
                 };
                 let _ = tokio::task::spawn_blocking(look).await;
-                // Después: los puertos que se abren dependen de sus mods.
+                // Afterwards: the ports that open depend on its mods.
                 if !server.record().friends.is_empty() {
                     engine.host_or_warn(&server).await;
                 }
@@ -299,7 +293,7 @@ impl Engine {
         Ok(engine)
     }
 
-    // ── Lo que ve la ventana ──────────────────────────────────
+    // ── What the window sees ────────────────────────────────────────
 
     pub fn changes(&self) -> watch::Receiver<u64> {
         self.0.tick.subscribe()
@@ -318,7 +312,7 @@ impl Engine {
     }
 
     pub fn game(&self, id: &str) -> Result<&Profile> {
-        self.0.games.iter().find(|g| g.id == id).with_context(|| format!("No hay perfil para el juego «{id}»."))
+        self.0.games.iter().find(|g| g.id == id).with_context(|| t!("There is no profile for the game “{id}”."))
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -338,7 +332,7 @@ impl Engine {
         self.touch();
     }
 
-    /// Las líneas de la consola posteriores a la número `after`.
+    /// The console lines after number `after`.
     pub fn lines(&self, id: &str, after: u64) -> Vec<Line> {
         self.server(id).map_or_else(|_| vec![], |s| s.state().lines.iter().filter(|l| l.number > after).cloned().collect())
     }
@@ -384,7 +378,7 @@ impl Engine {
         }
     }
 
-    /// Con qué se arrancaría ahora mismo.
+    /// What it would start with right now.
     pub(crate) fn launch_facts(&self, state: &State) -> Launched {
         let record = &state.record;
         let facts = Facts { port: record.port, address: if record.lan { "" } else { "127.0.0.1" }, name: &record.name };
@@ -402,27 +396,27 @@ impl Engine {
         }
     }
 
-    // ── Piezas comunes ────────────────────────────────────────
+    // ── Common pieces ───────────────────────────────────────────────
 
     pub(crate) fn servers(&self) -> Vec<Arc<Server>> {
         self.0.servers.lock().unwrap().values().cloned().collect()
     }
 
     pub(crate) fn server(&self, id: &str) -> Result<Arc<Server>> {
-        self.0.servers.lock().unwrap().get(id).cloned().context("Ese servidor ya no existe.")
+        self.0.servers.lock().unwrap().get(id).cloned().context(t!("That server no longer exists."))
     }
 
     pub(crate) fn touch(&self) {
         self.0.tick.send_modify(|n| *n += 1);
     }
 
-    /// Un trabajo largo lo mira cada poco, para no dejar la ventana sin cerrar.
+    /// A long job checks it every so often, so as not to leave the window unable to close.
     pub(crate) fn still_open(&self) -> Result<()> {
-        ensure!(!*self.0.closing.borrow(), "Se está cerrando bonfire.");
+        ensure!(!*self.0.closing.borrow(), t!("bonfire is closing."));
         Ok(())
     }
 
-    /// Avisa a la ventana y a los amigos de que algo cambió.
+    /// Tells the window and the friends that something changed.
     pub(crate) fn changed(&self, server: &Server) {
         if let Some(host) = &*server.host.lock().unwrap() {
             let state = server.state();
@@ -439,8 +433,8 @@ impl Engine {
         Working(self, server)
     }
 
-    /// Cuenta el avance de un trabajo sin redibujar por cada trocito. El trabajo
-    /// termina cuando se suelta lo que devuelve.
+    /// Reports a job's progress without redrawing for every little chunk. The job ends when what it
+    /// returns is dropped.
     pub(crate) fn progress(&self, server: &Arc<Server>, label: &str) -> impl Fn(u64, Option<u64>) + Send + Sync + use<> {
         let (counting, label) = (Counting(self.clone(), server.clone()), label.to_string());
         let shown = AtomicU64::new(u64::MAX);
@@ -461,7 +455,7 @@ impl Engine {
         self.game(&record.game)?.kind(&record.kind)
     }
 
-    /// Vuelve a mirar la carpeta de mods. Solo abre los archivos que cambiaron.
+    /// Looks at the mods folder again. Only opens the files that changed.
     pub(crate) fn refresh_addons(&self, server: &Server) {
         let record = server.record();
         if let Ok(Kind { addons: Some(rules), .. }) = self.kind(&record) {
@@ -474,24 +468,27 @@ impl Engine {
     pub(crate) fn reserve<'a>(&self, server: &'a Server) -> Result<tokio::sync::MutexGuard<'a, ()>> {
         server.busy.try_lock().map_err(|_| {
             let doing = server.state().job.as_ref().map(|j| j.label.to_lowercase());
-            anyhow!("Espera a que termine lo que está haciendo{}.", doing.map(|d| format!(" ({d})")).unwrap_or_default())
+            match doing {
+                Some(doing) => anyhow!(t!("Wait for it to finish what it's doing ({doing}).")),
+                None => anyhow!(t!("Wait for it to finish what it's doing.")),
+            }
         })
     }
 
-    // ── Amigos ────────────────────────────────────────────────
+    // ── Friends ─────────────────────────────────────────────────────
 
-    /// Crea la invitación o devuelve la que ya tenía.
+    /// Creates the invitation or returns the one they already had.
     pub async fn invite(&self, id: &str, friend: &str) -> Result<String> {
         let server = self.server(id)?;
         let friend = check_name(friend)?;
         self.host_ready(&server).await?;
         let (code, online) = {
             let host = server.host.lock().unwrap();
-            let host = host.as_ref().context("No se pudo preparar la conexión.")?;
+            let host = host.as_ref().context(t!("Couldn't get the connection ready."))?;
             (host.invite(&friend)?.to_string(), host.online(ONLINE))
         };
-        // Un código usado antes de que este PC sea localizable falla al primer
-        // intento. Sin internet se entrega igual: servirá cuando vuelva.
+        // A code used before this PC is reachable fails on the first try. Without internet it is
+        // handed out all the same: it will work when it comes back.
         if self.0.network != Network::Local {
             online.await;
         }
@@ -500,16 +497,16 @@ impl Engine {
         Ok(code)
     }
 
-    /// Le quita el acceso. Si está jugando, se corta en el acto.
+    /// Takes away their access. If they are playing, they are cut off on the spot.
     pub async fn revoke(&self, id: &str, friend: &str) -> Result<()> {
         let server = self.server(id)?;
-        // Con la conexión parada, la invitación seguiría viva en su archivo.
+        // With the connection stopped, the invitation would stay alive in its file.
         self.host_ready(&server).await?;
         if let Some(host) = &*server.host.lock().unwrap() {
             host.revoke(friend)?;
         }
         server.edit(|r| {
-            // Aunque el permiso se lo dieran desde el juego, se va con su acceso.
+            // Even if the permission was given from the game, it goes along with their access.
             if let Some(Access { player: Some(player), .. }) = r.friends.remove(friend) {
                 r.demote.push(player);
             }
@@ -529,8 +526,8 @@ impl Engine {
             if let Some(who) = who {
                 let ruled = who.operator;
                 change(who);
-                // Apuntado desde ya: si el servidor se cierra ahora, el juego seguiría
-                // diciendo que lo es.
+                // Recorded right away: if the server closes now, the game would still say they are
+                // one.
                 r.demote.extend(who.player.clone().filter(|_| ruled && !who.operator));
             }
         })?;
@@ -542,22 +539,22 @@ impl Engine {
 
 pub(crate) fn check_name(name: &str) -> Result<String> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    ensure!(!name.is_empty(), "Falta el nombre.");
-    ensure!(name.chars().count() <= NAME, "Ese nombre es muy largo: caben {NAME} letras.");
-    ensure!(!name.contains(char::is_control), "Ese nombre tiene símbolos que no se pueden usar.");
+    ensure!(!name.is_empty(), t!("The name is missing."));
+    ensure!(name.chars().count() <= NAME, t!("That name is too long: up to {n} letters fit.", n = NAME));
+    ensure!(!name.contains(char::is_control), t!("That name has symbols that can't be used."));
     Ok(name)
 }
 
-/// La memoria total del PC, en megas.
+/// The PC's total memory, in megabytes.
 pub fn total_memory() -> u32 {
     let Ok(mut system) = sysinfo::System::new() else { return 8192 };
     system.refresh_memory();
     (system.total_memory() >> 20) as u32
 }
 
-/// Un cuarto de la del PC, entre 1,5 y 4 GB: también hay que jugar en él.
+/// A quarter of the PC's, between 1.5 and 4 GB: the game has to be played on it too.
 ///
-/// Con muchos mods hace falta más: `heavy`.
+/// With many mods more is needed: `heavy`.
 pub fn suggested_memory(total: u32, heavy: bool) -> u32 {
     let (share, most) = if heavy { (3, 8192) } else { (4, 4096) };
     (total / share / 512 * 512).clamp(1536, most)

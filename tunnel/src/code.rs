@@ -1,7 +1,8 @@
-//! El código que el anfitrión le pasa a su amigo.
+//! The code the host passes to their friend.
 
 use anyhow::{Context, Result, bail};
 use data_encoding::BASE32_NOPAD;
+use i18n::t;
 use iroh::EndpointId;
 use std::fmt;
 use std::str::FromStr;
@@ -11,7 +12,7 @@ pub(crate) type Token = [u8; 16];
 const PREFIX: &str = "juego-";
 const VERSION: u8 = 1;
 const BODY: usize = 1 + 32 + 16;
-/// Lo que ocupa detrás del prefijo, a 5 bits por letra.
+/// What it takes up after the prefix, at 5 bits per letter.
 const LETTERS: usize = ((BODY + 2) * 8).div_ceil(5);
 
 #[derive(Clone, PartialEq, Debug)]
@@ -20,7 +21,7 @@ pub struct InviteCode {
     pub(crate) token: Token,
 }
 
-/// Fletcher-16. Detecta códigos mal copiados; no es una medida de seguridad.
+/// Fletcher-16. It detects badly copied codes; it is not a security measure.
 fn checksum(data: &[u8]) -> [u8; 2] {
     let (mut a, mut b) = (0u16, 0u16);
     for byte in data {
@@ -45,10 +46,10 @@ impl FromStr for InviteCode {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self> {
-        // Los chats a veces parten el código en varias líneas.
+        // Chats sometimes split the code into several lines.
         let clean: String = s.chars().filter(|c| !c.is_whitespace()).collect();
         let clean = clean.to_lowercase();
-        // Vale pegar el mensaje entero: se busca el código dentro.
+        // Pasting the whole message works: the code is searched for inside.
         let mut wrong = None;
         for (at, _) in clean.match_indices(PREFIX) {
             let body: String = clean[at + PREFIX.len()..].chars().take(LETTERS).collect();
@@ -65,16 +66,16 @@ fn decode(body: &str) -> Result<InviteCode> {
     let raw = BASE32_NOPAD
         .decode(body.to_uppercase().as_bytes())
         .ok()
-        .context("El código no es válido. Cópialo entero, desde «juego-».")?;
+        .context(t!("That code is not valid. Copy all of it, from “juego-” on."))?;
     if raw.len() != BODY + 2 || checksum(&raw[..BODY]) != raw[BODY..] {
-        bail!("Al código le falta algo o cambió al copiarlo. Pídelo otra vez.");
+        bail!(t!("The code is missing something, or it changed when it was copied. Ask for it again."));
     }
     if raw[0] != VERSION {
-        bail!("El código es de otra versión del programa. Los dos necesitan la misma.");
+        bail!(t!("The code is from another version of the program. You both need the same one."));
     }
     let host: [u8; 32] = raw[1..33].try_into().expect("longitud comprobada");
     Ok(InviteCode {
-        host: EndpointId::from_bytes(&host).ok().context("El código no es válido.")?,
+        host: EndpointId::from_bytes(&host).ok().context(t!("That code is not valid."))?,
         token: raw[33..BODY].try_into().expect("longitud comprobada"),
     })
 }
@@ -89,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn ida_y_vuelta() {
+    fn round_trip() {
         let code = sample();
         let text = code.to_string();
         assert_eq!(text.parse::<InviteCode>().unwrap(), code);
@@ -98,9 +99,9 @@ mod tests {
     }
 
     #[test]
-    fn se_puede_pegar_el_mensaje_entero() {
+    fn the_whole_message_can_be_pasted() {
         let code = sample();
-        let message = format!("Te invito a «Juego-de Ana».\n2. Pega esto:\n\n{code}\n\nEl servidor usa la versión 26.3.");
+        let message = format!("Come to “Juego-of Ana”.\n2. Paste this:\n\n{code}\n\nThe server uses version 26.3.");
         assert_eq!(message.parse::<InviteCode>().unwrap(), code);
         let bare = code.to_string().replace(PREFIX, "");
         assert_eq!(bare.parse::<InviteCode>().unwrap(), code);
@@ -109,10 +110,10 @@ mod tests {
     }
 
     #[test]
-    fn detecta_errores_al_copiar() {
+    fn detects_copying_errors() {
         let text = sample().to_string();
         assert!(text[..text.len() - 3].parse::<InviteCode>().is_err());
-        assert!("hola".parse::<InviteCode>().is_err());
+        assert!("hello".parse::<InviteCode>().is_err());
         assert!("".parse::<InviteCode>().is_err());
         let i = 30;
         let other = if &text[i..=i] == "a" { "b" } else { "a" };

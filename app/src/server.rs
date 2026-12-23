@@ -1,5 +1,4 @@
-//! La página de un servidor propio: la escena, el botón de encender y las
-//! pestañas.
+//! The page of a server of your own: the scene, the button to turn it on and the tabs.
 
 use crate::addons::Addons;
 use crate::allowlist::Refused;
@@ -18,6 +17,7 @@ use crate::{engine, pics, words};
 use dioxus::prelude::*;
 use engine::art::Icon as Look;
 use engine::{Phase, ServerView, Trouble, Who, Whose, Why};
+use i18n::t;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
@@ -29,7 +29,7 @@ pub enum Tab {
     Console,
 }
 
-/// Si lo siguiente es lo de arriba. El botón naranja es uno solo por pantalla.
+/// Whether the next step is the one above. There is only one orange button per screen.
 pub fn leads(phase: &Phase) -> bool {
     matches!(phase, Phase::NotInstalled(_) | Phase::Off | Phase::Crashed(_) | Phase::Orphan)
 }
@@ -44,18 +44,18 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
     let record = &view.record;
     let game = engine().game(&record.game).ok();
     let kind = game.and_then(|g| g.kind(&record.kind).ok());
-    let mut tabs = vec![(Tab::Friends, "Amigos")];
+    let mut tabs = vec![(Tab::Friends, t!("Friends"))];
     if game.is_some_and(|g| g.players.is_some()) {
-        tabs.push((Tab::Players, "Jugadores"));
+        tabs.push((Tab::Players, t!("Players")));
     }
-    tabs.push((Tab::Settings, "Ajustes"));
+    tabs.push((Tab::Settings, t!("Settings")));
     if let Some(rules) = kind.and_then(|k| k.addons.as_ref()) {
         tabs.push((Tab::Addons, &rules.title));
     }
-    tabs.extend([(Tab::Backups, "Copias"), (Tab::Console, "Consola")]);
+    tabs.extend([(Tab::Backups, t!("Backups")), (Tab::Console, t!("Console"))]);
 
     let (tone, state) = words::server(&view);
-    // Lo siguiente es jugar cuando ya hay con quién y no queda un código por mandar.
+    // The next step is to play once there is someone to play with and no code left to send.
     let inside = view.players.iter().any(|p| p.who == Who::Owner);
     let sending = view.friends.iter().any(|f| !f.joined_before && friend().as_ref() == Some(&f.name));
     let play = tab() == Tab::Friends && !view.friends.is_empty() && !inside && !sending;
@@ -69,7 +69,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
             flame: record.flame,
             light: Light::of(&view),
             campers: view.players.iter().map(|p| words::who(p).to_string()).collect::<Vec<_>>(),
-            // Donde hay que leer o escribir, el sitio es para eso.
+            // Where there is reading or typing to do, the space is for that.
             small: tab() != Tab::Friends,
             div { class: "camp-name",
                 div { class: "camp-title",
@@ -87,7 +87,7 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                 match &view.phase {
                     Phase::Installing => rsx! {},
                     Phase::NotInstalled(_) => rsx! {
-                        button { class: "btn btn-main", onclick: move |_| act(Do::Install, &id()), Icon { svg: icon::RELOAD } span { "Reintentar" } }
+                        button { class: "btn btn-main", onclick: move |_| act(Do::Install, &id()), Icon { svg: icon::RELOAD } span { {t!("Try again")} } }
                     },
                     Phase::Off | Phase::Crashed(_) => rsx! {
                         button {
@@ -95,27 +95,27 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
                             disabled: view.job.is_some(),
                             onclick: move |_| act(Do::Start, &id()),
                             Icon { svg: icon::POWER }
-                            span { "Encender" }
+                            span { {t!("Turn on")} }
                         }
                     },
                     Phase::Starting(_) => rsx! {
-                        button { class: "btn", onclick: move |_| act(Do::Stop, &id()), "Cancelar" }
+                        button { class: "btn", onclick: move |_| act(Do::Stop, &id()), {t!("Cancel")} }
                     },
                     Phase::On => rsx! {
                         PlayButton { whose: Whose::Own(id()), main: play }
-                        button { class: "btn", onclick: move |_| ask(Do::Stop, &id()), Icon { svg: icon::POWER } span { "Apagar" } }
+                        button { class: "btn", onclick: move |_| ask(Do::Stop, &id()), Icon { svg: icon::POWER } span { {t!("Turn off")} } }
                     },
                     Phase::Orphan => rsx! {
-                        button { class: "btn btn-main", onclick: move |_| act(Do::Stop, &id()), Icon { svg: icon::POWER } span { "Apagar" } }
+                        button { class: "btn btn-main", onclick: move |_| act(Do::Stop, &id()), Icon { svg: icon::POWER } span { {t!("Turn off")} } }
                     },
                     Phase::Stopping => rsx! {
-                        button { class: "btn", aria_busy: true, Ebb {} span { "Apagando" } }
+                        button { class: "btn", aria_busy: true, Ebb {} span { {t!("Turning off")} } }
                     },
                 }
                 MoreButton { target: Target::Server(id()), name: record.name.clone() }
             }
         }
-        nav { class: "tabs", aria_label: "Secciones del servidor",
+        nav { class: "tabs", aria_label: t!("Sections of the server"),
             for (one, name) in tabs {
                 button {
                     key: "{name}",
@@ -132,13 +132,13 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
             }
             if view.phase == Phase::Orphan {
                 Notice {
-                    title: "Sigue encendido desde la última vez",
-                    text: "El programa se cerró de golpe. Tus amigos no pueden entrar hasta que lo apagues y lo vuelvas a encender.",
+                    title: t!("It's still on from last time"),
+                    text: t!("The program closed suddenly. Your friends can't join until you turn it off and on again."),
                 }
             }
             if view.phase == Phase::On && view.restart_needed {
-                Notice { text: "Hay cambios que se aplican al reiniciar.",
-                    button { class: "btn btn-s", onclick: move |_| ask(Do::Restart, &id()), Icon { svg: icon::RELOAD } "Reiniciar" }
+                Notice { text: t!("Some changes apply after a restart."),
+                    button { class: "btn btn-s", onclick: move |_| ask(Do::Restart, &id()), Icon { svg: icon::RELOAD } {t!("Restart")} }
                 }
             }
             for player in view.refused.clone() {
@@ -156,8 +156,8 @@ pub fn ServerPage(id: ReadSignal<String>) -> Element {
     }
 }
 
-/// Por qué no está encendido. Si es por un mod que se puede cambiar, lo cambia y
-/// vuelve a encender.
+/// Why it is not on. If it is because of a mod that can be changed, changes it and turns it on
+/// again.
 #[component]
 fn Broken(view: ServerView, trouble: Trouble, tab: Signal<Tab>) -> Element {
     let busy = use_signal(|| false);
@@ -167,13 +167,14 @@ fn Broken(view: ServerView, trouble: Trouble, tab: Signal<Tab>) -> Element {
     let unsaved = trouble.unsaved;
     let fix = trouble.fix.filter(|_| matches!(view.phase, Phase::Crashed(_)));
     let one = |all: &[String]| all.len() == 1;
-    let absent = fix.as_ref().filter(|f| f.why == Why::Missing).map(|f| if one(&f.names) { "Buscarlo" } else { "Buscarlos" });
+    let absent =
+        fix.as_ref().filter(|f| f.why == Why::Missing).map(|f| if one(&f.names) { t!("Find it") } else { t!("Find them") });
     let ready = fix.as_ref().filter(|f| !f.files.is_empty());
     let mend = ready.map(|f| match (f.why == Why::Off, one(&f.files)) {
-        (true, true) => "Encender con él",
-        (true, false) => "Encender con ellos",
-        (false, true) => "Encender sin él",
-        (false, false) => "Encender sin ellos",
+        (true, true) => t!("Turn on with it"),
+        (true, false) => t!("Turn on with them"),
+        (false, true) => t!("Turn on without it"),
+        (false, false) => t!("Turn on without them"),
     });
     rsx! {
         Notice { bad: true, title, text,
@@ -185,7 +186,7 @@ fn Broken(view: ServerView, trouble: Trouble, tab: Signal<Tab>) -> Element {
                             class: "btn btn-s",
                             class: if mend.is_some() || absent.is_some() { "btn-quiet" },
                             onclick: move |_| tab.set(Tab::Console),
-                            "Ver la consola"
+                            {t!("See the console")}
                         }
                     }
                     if let Some(find) = absent.filter(|_| tab() != Tab::Addons) {
@@ -201,20 +202,20 @@ fn Broken(view: ServerView, trouble: Trouble, tab: Signal<Tab>) -> Element {
                                 let id = id();
                                 go(busy, async move { engine().mend(&id).await }, |()| ());
                             },
-                            if busy() { "Un momento" Wait {} } else { "{mend}" }
+                            if busy() { {t!("One moment")} Wait {} } else { "{mend}" }
                         }
                     }
                     if unsaved {
-                        button { r#type: "button", class: "btn btn-s", disabled: view.job.is_some(), onclick: move |_| risking.set(true), "Encender sin copia" }
+                        button { r#type: "button", class: "btn btn-s", disabled: view.job.is_some(), onclick: move |_| risking.set(true), {t!("Turn on without a backup")} }
                     }
                 }
             }
         }
         if risking() {
             Confirm {
-                title: "¿Encender sin copia?",
-                text: "Lo que esos mods pusieron en el mundo se pierde, y no quedará una copia para volver atrás. Si primero los vuelves a poner, no se pierde nada.",
-                action: "Encender sin copia",
+                title: t!("Turn on without a backup?"),
+                text: t!("What those mods put in the world is lost, and there will be no backup to go back to. If you put them back first, nothing is lost."),
+                action: t!("Turn on without a backup"),
                 danger: true,
                 onaccept: move |()| {
                     risking.set(false);

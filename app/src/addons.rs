@@ -1,5 +1,5 @@
-//! Los mods y plugins de un servidor: la lista de los que hay, la búsqueda de
-//! otros nuevos y los que llegan a Descargas.
+//! A server's mods and plugins: the list of those there are, the search for new ones and those
+//! arriving in Downloads.
 
 use crate::import::EVERY;
 use crate::kit::KitButton;
@@ -13,13 +13,19 @@ use engine::addons::Addon;
 use engine::profile::Addons as Rules;
 use engine::providers::{Project, Provider, Query, Sort, Upload, best};
 use engine::{Arrival, Arrived, Phase, Results, ServerView, Whose};
+use i18n::t;
 use std::cmp::Reverse;
 use std::path::PathBuf;
 use tokio::time::sleep;
 
-/// «mod» o «mods».
-fn count(n: usize, rules: &Rules) -> String {
-    format!("{n} {}{}", rules.one, if n == 1 { "" } else { "s" })
+/// The title of the notice about what is missing and something else asks for.
+fn lacking_title(n: usize, mods: bool) -> String {
+    match (n, mods) {
+        (1, true) => t!("A mod that another one needs is missing").into(),
+        (1, false) => t!("A plugin that another one needs is missing").into(),
+        (n, true) => t!("{n} mods that others need are missing"),
+        (n, false) => t!("{n} plugins that others need are missing"),
+    }
 }
 
 #[component]
@@ -29,13 +35,13 @@ pub fn Addons(view: ServerView) -> Element {
     let record = &view.record;
     let rules = engine().game(&record.game).ok().and_then(|g| g.kind(&record.kind).ok()?.addons.clone());
     let Some(rules) = rules else { return rsx! {} };
-    let have = if view.addons.is_empty() { "Instalados".into() } else { format!("Instalados ({})", view.addons.len()) };
+    let have = if view.addons.is_empty() { t!("Installed").into() } else { t!("Installed ({n})", n = view.addons.len()) };
     rsx! {
         Segments {
             label: rules.title.clone(),
-            options: vec![("instalados".to_string(), have), ("otros".to_string(), "Añadir".to_string())],
-            value: if adding() { "otros" } else { "instalados" },
-            onchange: move |id: String| adding.set(id == "otros"),
+            options: vec![("installed".to_string(), have), ("more".to_string(), t!("Add").to_string())],
+            value: if adding() { "more" } else { "installed" },
+            onchange: move |id: String| adding.set(id == "more"),
         }
         Fresh { id: view.id.clone(), locked: view.phase.alive(), all: adding() }
         if adding() {
@@ -53,10 +59,10 @@ pub fn Addons(view: ServerView) -> Element {
     }
 }
 
-// ── Los que acaban de llegar ──────────────────────────────────
+// ── Just arrived ────────────────────────────────────────────────
 
-/// Hay páginas que solo dejan descargar con el navegador. Lo que llegue de ellas
-/// a Descargas se pone con un clic. Sin `all`, solo lo que actualiza a otro.
+/// Some pages only allow downloads through the browser. What arrives from them in Downloads is
+/// added with one click. Without `all`, only what updates another one.
 #[component]
 fn Fresh(id: String, locked: bool, all: bool) -> Element {
     let id = use_hook(|| Signal::new(id));
@@ -90,10 +96,10 @@ fn Fresh(id: String, locked: bool, all: bool) -> Element {
     rsx! {
         section { class: "stack",
             div { class: "row row-apart",
-                h3 { "Recién descargados" }
+                h3 { {t!("Just downloaded")} }
                 if ready.len() > 1 {
                     button { class: "btn btn-s", aria_busy: putting(), onclick: move |_| put(ready.clone()),
-                        if putting() { "Añadiendo" Wait {} } else { "Añadir los {ready.len()}" }
+                        if putting() { {t!("Adding")} Wait {} } else { {t!("Add all {n}", n = ready.len())} }
                     }
                 }
             }
@@ -112,9 +118,9 @@ fn Fresh(id: String, locked: bool, all: bool) -> Element {
                                     class: "btn btn-s",
                                     aria_busy: putting(),
                                     disabled: locked && old.is_some(),
-                                    title: if locked && old.is_some() { "Para cambiarlo, apaga antes el servidor" },
+                                    title: if locked && old.is_some() { t!("To change it, turn off the server first") },
                                     onclick: { let path = one.path.clone(); move |_| put(vec![path.clone()]) },
-                                    if old.is_some() { "Actualizar" } else { "Añadir" }
+                                    if old.is_some() { {t!("Update")} } else { {t!("Add")} }
                                 }
                             }
                         }
@@ -125,7 +131,7 @@ fn Fresh(id: String, locked: bool, all: bool) -> Element {
     }
 }
 
-// ── Los que hay ───────────────────────────────────────────────
+// ── Those there are ─────────────────────────────────────────────
 
 #[derive(Clone, Copy, PartialEq)]
 enum Order {
@@ -134,9 +140,9 @@ enum Order {
     Site,
 }
 
-/// De quién es la página de un añadido, si se conoce.
+/// Whose page an add-on has, if known.
 fn site(addon: &Addon) -> &'static str {
-    addon.record.as_ref().map_or("Sin reconocer", |r| r.provider.name())
+    addon.record.as_ref().map_or(t!("Not recognized"), |r| r.provider.name())
 }
 
 fn sorted(mut list: Vec<Addon>, order: Order, text: &str) -> Vec<Addon> {
@@ -164,13 +170,13 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
     if view.addons.is_empty() {
         return rsx! {
             div { class: "stack narrow",
-                p { class: "muted", "Todavía no hay ninguno. Lo que añadas aparece aquí con su versión y su página." }
+                p { class: "muted", {t!("There are none yet. What you add shows up here with its version and its page.")} }
                 div { class: "row",
                     button {
                         class: if leads(&view.phase) { "btn" } else { "btn btn-main" },
                         onclick: move |_| onadd.call(String::new()),
                         Icon { svg: icon::PLUS }
-                        "Añadir {rules.title.to_lowercase()}"
+                        if rules.mods() { {t!("Add mods")} } else { {t!("Add plugins")} }
                     }
                 }
             }
@@ -185,24 +191,24 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
     let shared: Vec<&str> = view.addons.iter().filter(|a| a.for_friends()).map(|a| a.title()).collect();
     let list = sorted(view.addons.to_vec(), order(), &text.read());
     let shown = open().and_then(|file| view.addons.iter().find(|a| a.file == file).cloned());
-    // Al quitarlo, su hoja se va con él y no llega a decir que se cerró: si volviera a
-    // estar, se abriría sola.
+    // When it is removed, its sheet goes with it and never gets to say it closed: if it came back,
+    // it would open by itself.
     let gone = open().is_some() && shown.is_none();
     use_effect(use_reactive!(|gone| {
         if gone {
             open.set(None);
         }
     }));
-    // Un modpack los cambia todos a la vez; un mod solo se añade.
-    let packs = rules.project_type == "mod";
+    // A modpack changes them all at once; a mod is only added.
+    let packs = rules.mods();
     let from_file = {
         let (id, game) = (id.clone(), record.game.clone());
         move |_| {
             let (id, game) = (id.clone(), game.clone());
             async move {
                 let (label, ends): (_, &[&str]) =
-                    if packs { ("Mods y modpacks", &["jar", "zip", "mrpack"]) } else { ("Archivos .jar", &["jar"]) };
-                let Some(path) = pick::file("Elige el archivo", label, ends).await else { return };
+                    if packs { (t!("Mods and modpacks"), &["jar", "zip", "mrpack"]) } else { (t!(".jar files"), &["jar"]) };
+                let Some(path) = pick::file(t!("Choose the file"), label, ends).await else { return };
                 if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("jar")) {
                     attempt(async move { engine().add_addon_file(&id, &path).await }).await;
                     return;
@@ -235,7 +241,7 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
             let id = id.clone();
             go(naming, async move { engine().identify(&id).await }, |found| {
                 if found == 0 {
-                    say("No están en Modrinth ni entre los de tus otros launchers.".into());
+                    say(t!("They are not on Modrinth or among those of your other launchers.").into());
                 }
             });
         }
@@ -244,28 +250,28 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
         if !lacking.is_empty() {
             Notice {
                 bad: true,
-                title: if lacking.len() == 1 { format!("Falta un {} que otro necesita", rules.one) } else { format!("Faltan {} que otros necesitan", count(lacking.len(), &rules)) },
-                text: "Sin eso, el servidor puede no encender.",
+                title: lacking_title(lacking.len(), packs),
+                text: t!("Without it, the server may not turn on."),
                 ul { class: "missing",
                     for (name, who) in lacking {
                         li { key: "{name}",
                             button { r#type: "button", class: "link", onclick: { let name = name.clone(); move |_| onadd.call(name.clone()) }, "{name}" }
-                            if who.len() == 1 { ", lo pide " } else { ", lo piden " }
-                            {words::names(&who, 2)}
+                            ", "
+                            {t!("needed by {names}", names = words::names(&who, 2))}
                         }
                     }
                 }
             }
         }
         if unnamed > 0 {
-            Notice { text: "De {count(unnamed, &rules)} no se sabe de qué página salieron. Se puede averiguar por el contenido del archivo.",
+            Notice { text: t!("It's not known which page {count} came from. It can be found out from the contents of the file.", count = words::addons(unnamed, &rules)),
                 button { class: "btn btn-s", aria_busy: naming(), onclick: name_them,
-                    if naming() { "Buscando" Wait {} } else { "Reconocerlos" }
+                    if naming() { {t!("Searching")} Wait {} } else { {t!("Recognize them")} }
                 }
             }
         }
         if pack.is_none() && !shared.is_empty() {
-            Notice { text: "Para jugar también hay que instalar {words::names(&shared, 4)}. Tus amigos lo verán en su bonfire.",
+            Notice { text: t!("To play you also need to install {names}. Your friends will see it in their bonfire.", names = words::names(&shared, 4)),
                 if engine().has_kit(&id) { KitButton { whose: Whose::Own(id.clone()) } }
             }
         }
@@ -277,40 +283,40 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
         }
         div { class: "stack",
             div { class: "toolbar",
-                SearchField { id: "filtrar", label: "Filtrar los instalados", placeholder: "Filtrar por nombre o autor", value: text }
+                SearchField { id: "filter", label: t!("Filter the installed ones"), placeholder: t!("Filter by name or author"), value: text }
                 div { class: "row",
                     if view.addons.iter().any(|a| !record.of_pack(&a.file)) {
                         button { class: "btn", aria_busy: renewing(), disabled: locked, onclick: renew,
-                            if renewing() { "Buscando" Wait {} } else { Icon { svg: icon::RELOAD } "Buscar versiones nuevas" }
+                            if renewing() { {t!("Searching")} Wait {} } else { Icon { svg: icon::RELOAD } {t!("Look for new versions")} }
                         }
                     }
-                    button { class: "btn", title: if packs { "Un mod, o un modpack entero" }, onclick: from_file, Icon { svg: icon::FOLDER } "Desde un archivo" }
+                    button { class: "btn", title: if packs { t!("A mod, or a whole modpack") }, onclick: from_file, Icon { svg: icon::FOLDER } {t!("From a file")} }
                 }
             }
             p { class: "small muted", role: "status",
                 if locked {
-                    "Para cambiarlos, apaga antes el servidor."
+                    {t!("To change them, turn off the server first.")}
                 } else {
                     match renewed().as_deref() {
-                        Some([]) => "No hay nada nuevo por ahora.".to_string(),
-                        Some([one]) => format!("Se actualizó {one}."),
-                        Some(all) => format!("Se actualizaron {}.", words::names(all, 3)),
+                        Some([]) => t!("There is nothing new for now.").to_string(),
+                        Some([one]) => t!("{one} was updated."),
+                        Some(all) => t!("{names} were updated.", names = words::names(all, 3)),
                         None => String::new(),
                     }
-                    if outside && renewed().is_some() { " Los de CurseForge se actualizan desde su página." }
+                    if outside && renewed().is_some() { " " {t!("The ones from CurseForge are updated from its page.")} }
                 }
             }
             if list.is_empty() {
-                p { class: "muted", "Ninguno coincide con «{text}»." }
+                p { class: "muted", {t!("None match “{text}”.")} }
             } else {
                 table { class: "mods",
                     thead {
                         tr {
-                            {head(Order::Name, "Nombre", "mod-name")}
-                            th { class: "mod-version", scope: "col", "Versión" }
-                            {head(Order::Date, "Última modificación", "mod-date")}
-                            {head(Order::Site, "Proveedor", "mod-site")}
-                            th { class: "mod-use", scope: "col", span { class: "hidden-text", "En uso" } }
+                            {head(Order::Name, {t!("Name")}, "mod-name")}
+                            th { class: "mod-version", scope: "col", {t!("Version")} }
+                            {head(Order::Date, {t!("Last modified")}, "mod-date")}
+                            {head(Order::Site, {t!("Provider")}, "mod-site")}
+                            th { class: "mod-use", scope: "col", span { class: "hidden-text", {t!("In use")} } }
                         }
                     }
                     tbody {
@@ -338,7 +344,7 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
     }
 }
 
-/// El dibujo que trae el archivo o, si no trae, el de su página.
+/// The picture the file carries or, failing that, the one from its page.
 fn picture(server: &str, addon: &Addon) -> String {
     match &addon.info.icon {
         Some(_) => pics::addon(server, &addon.file),
@@ -350,8 +356,8 @@ fn picture(server: &str, addon: &Addon) -> String {
 fn Row(id: String, addon: Addon, locked: bool, version: String, onopen: EventHandler<String>) -> Element {
     let known = addon.record.as_ref();
     let about = match (known.is_some_and(|r| r.waiting), !addon.enabled && known.is_some_and(|r| r.for_players)) {
-        (true, _) => format!("Apagado: no se encontró para la {version}"),
-        (_, true) => "Apagado: solo sirve para jugar".into(),
+        (true, _) => t!("Off: not found for {version}"),
+        (_, true) => t!("Off: it's only for playing").into(),
         _ => addon.summary().to_string(),
     };
     let (title, file, other) = (addon.title().to_string(), addon.file.clone(), addon.file.clone());
@@ -365,7 +371,7 @@ fn Row(id: String, addon: Addon, locked: bool, version: String, onopen: EventHan
                     span { "{about}" }
                 }
             }
-            td { class: "mod-version nums", title: addon.version().unwrap_or_default(), {addon.version().unwrap_or("Sin indicar")} }
+            td { class: "mod-version nums", title: addon.version().unwrap_or_default(), {addon.version().unwrap_or(t!("Not given"))} }
             td { class: "mod-date nums", {addon.date().map(words::date).unwrap_or_default()} }
             td { class: "mod-site", {site(&addon)} }
             td { class: "mod-use",
@@ -373,8 +379,8 @@ fn Row(id: String, addon: Addon, locked: bool, version: String, onopen: EventHan
                     class: "switch",
                     r#type: "checkbox",
                     role: "switch",
-                    aria_label: "Usar {title}",
-                    title: if addon.enabled { "Apagarlo sin quitarlo" } else { "Volver a usarlo" },
+                    aria_label: t!("Use {title}"),
+                    title: if addon.enabled { t!("Turn it off without removing it") } else { t!("Use it again") },
                     checked: addon.enabled,
                     disabled: locked,
                     onclick: move |e| turn(&e, || _ = check(engine().enable_addon(&id, &other, !addon.enabled))),
@@ -384,17 +390,17 @@ fn Row(id: String, addon: Addon, locked: bool, version: String, onopen: EventHan
     }
 }
 
-// ── La ficha de uno ───────────────────────────────────────────
+// ── The card of one ─────────────────────────────────────────────
 
-/// Lo que cuenta su página y qué versión poner. Sirve para los que ya están,
-/// con `addon`, y para los que se encuentran al buscar.
+/// What its page says and which version to install. Works for those already there, with `addon`,
+/// and for those found by searching.
 #[component]
 fn Sheet(
     id: String,
     addon: Option<Addon>,
     project: Option<Project>,
     locked: bool,
-    /// Las versiones las manda el modpack.
+    /// The modpack decides the versions.
     #[props(default)]
     fixed: bool,
     rules: Rules,
@@ -403,7 +409,7 @@ fn Sheet(
     let server = use_hook(|| Signal::new(id.clone()));
     let page = use_hook(|| {
         let mut project = project.clone();
-        // Los que apuntó otro launcher no traen descripción: vale la del archivo.
+        // Those recorded by another launcher have no description: the file's one will do.
         if let (Some(page), Some(addon)) = (project.as_mut().filter(|p| p.summary.is_empty()), &addon) {
             page.summary = addon.summary().into();
         }
@@ -411,7 +417,7 @@ fn Sheet(
     });
     let mut picked = use_signal(|| None::<String>);
     let busy = use_signal(|| false);
-    // Hay sitios que solo enseñan sus versiones en un navegador.
+    // Some sites only show their versions in a browser.
     let outside = project.as_ref().is_some_and(|p| !p.provider.inside());
     let choose = project.is_some() && !fixed && !outside;
     let uploads = use_resource(move || async move {
@@ -428,8 +434,12 @@ fn Sheet(
     let title = addon.as_ref().map(|a| a.title().to_string()).or(project.as_ref().map(|p| p.title.clone())).unwrap_or_default();
     let author =
         addon.as_ref().map(|a| a.author().to_string()).or(project.as_ref().map(|p| p.author.clone())).unwrap_or_default();
-    let from = project.as_ref().map_or("Sin reconocer", |p| p.provider.name());
-    let about = if author.is_empty() { from.to_string() } else { format!("De {author}, en {from}") };
+    let about = match project.as_ref().map(|p| p.provider.name()) {
+        Some(site) if author.is_empty() => site.to_string(),
+        Some(site) => t!("By {author}, on {site}"),
+        None if author.is_empty() => t!("Not recognized").to_string(),
+        None => t!("By {author}"),
+    };
     let src = match (&addon, &project) {
         (Some(a), _) => picture(&id, a),
         (None, Some(p)) => p.icon.clone().unwrap_or_default(),
@@ -449,11 +459,11 @@ fn Sheet(
                 }
                 None => go(busy, async move { engine().add_addon(&id, &project, Some(&upload)).await }, move |more| {
                     onclose.call(());
-                    // Que ya está se ve en la lista. Que trajo compañía, no.
+                    // That it is now there shows in the list. That it brought company does not.
                     match more {
                         0 => {}
-                        1 => say(format!("{title} ya está en tu servidor, con otro que necesita.")),
-                        n => say(format!("{title} ya está en tu servidor, con otros {n} que necesita.")),
+                        1 => say(t!("{title} is now in your server, with another one it needs.")),
+                        n => say(t!("{title} is now in your server, with {n} others it needs.")),
                     }
                 }),
             }
@@ -467,47 +477,49 @@ fn Sheet(
         }
     };
     let needed = addon.as_ref().and_then(|a| a.record.as_ref()).is_some_and(|r| r.dependency);
-    // Sin su página, lo único que se sabe es lo que dice su archivo.
+    // Without its page, all that is known is what its file says.
     let alone = addon.as_ref().filter(|a| a.record.is_none() && project.is_none());
     let friends = alone.map_or_else(|| project.as_ref().is_some_and(|p| p.friends), |a| a.info.for_players());
     let friends = match (friends, alone) {
-        (true, Some(_)) => "No se encontró su página. Por si acaso, cuenta con que tus amigos también lo tienen que instalar.",
-        (true, None) => "Tus amigos también tienen que instalarlo.",
-        (false, _) => "Basta con tenerlo en el servidor.",
+        (true, Some(_)) => {
+            t!("Its page was not found. Just in case, expect that your friends need to install it too.")
+        }
+        (true, None) => t!("Your friends need to install it too."),
+        (false, _) => t!("It's enough to have it in the server."),
     };
     rsx! {
         Dialog { title, wide: true, onclose: move |_| if !busy() { onclose.call(()) },
-            Picked { src, title: about, about: if needed { format!("Lo necesita otro {}.", rules.one) } else { friends.to_string() } }
-            div { class: "sheet-page", tabindex: "0", role: "region", aria_label: "Descripción",
+            Picked { src, title: about, about: if !needed { friends } else if rules.mods() { t!("Another mod needs it.") } else { t!("Another plugin needs it.") } }
+            div { class: "sheet-page", tabindex: "0", role: "region", aria_label: t!("Description"),
                 if let Some(project) = page() {
                     About { project }
                 } else if let Some(addon) = &addon {
                     div { class: "prose selectable",
-                        p { if addon.summary().is_empty() { "Su archivo no trae descripción." } else { "{addon.summary()}" } }
+                        p { if addon.summary().is_empty() { {t!("Its file has no description.")} } else { "{addon.summary()}" } }
                         p { class: "small muted", "{addon.file}" }
                     }
                 }
             }
             if outside && !fixed {
-                p { class: "small muted", "Para ponerlo al día, descarga la versión nueva desde su página: aparecerá en esta pestaña." }
+                p { class: "small muted", {t!("To update it, download the new version from its page: it will show up in this tab.")} }
             }
             if choose {
                 div { class: "field",
-                    label { r#for: "version-mod", "Versión" }
+                    label { r#for: "mod-version", {t!("Version")} }
                     select {
-                        id: "version-mod",
+                        id: "mod-version",
                         class: "select",
-                        aria_describedby: "version-mod-ayuda",
+                        aria_describedby: "mod-version-help",
                         disabled: list.is_empty() || busy(),
                         onchange: move |e| picked.set(Some(e.value())),
                         if list.is_empty() {
                             option {
                                 if failed {
-                                    "No se pudieron consultar"
+                                    {t!("Couldn't look them up")}
                                 } else if uploads().is_none() {
-                                    "Buscando versiones"
+                                    {t!("Looking for versions")}
                                 } else {
-                                    "No hay ninguna para este servidor"
+                                    {t!("There are none for this server")}
                                 }
                             }
                         }
@@ -517,23 +529,23 @@ fn Sheet(
                             }
                         }
                     }
-                    p { id: "version-mod-ayuda", class: "help",
+                    p { id: "mod-version-help", class: "help",
                         if by_hand {
-                            "Su autor solo deja descargarla desde su página. Cuando la tengas, aparecerá en esta pestaña."
+                            {t!("Its author only lets people download it from its page. When you have it, it will show up in this tab.")}
                         } else if locked && file.is_some() {
-                            "Para cambiarla, apaga antes el servidor."
+                            {t!("To change it, turn off the server first.")}
                         }
                     }
                     if failed {
-                        Retry { text: "Revisa tu conexión a internet.", onretry: move |()| again(uploads) }
+                        Retry { text: t!("Check your internet connection."), onretry: move |()| again(uploads) }
                     }
                 }
             }
             div { class: "row row-end",
                 if file.is_some() {
-                    button { r#type: "button", class: "btn btn-danger", disabled: locked || busy(), onclick: remove, Icon { svg: icon::TRASH } "Quitar" }
+                    button { r#type: "button", class: "btn btn-danger", disabled: locked || busy(), onclick: remove, Icon { svg: icon::TRASH } {t!("Remove")} }
                 }
-                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| onclose.call(()), "Cerrar" }
+                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| onclose.call(()), {t!("Close")} }
                 if choose {
                     button {
                         r#type: "button",
@@ -542,12 +554,12 @@ fn Sheet(
                         disabled: now.is_none() || same || by_hand || (locked && file.is_some()),
                         onclick: put,
                         if busy() {
-                            "Descargando"
+                            {t!("Downloading")}
                             Wait {}
                         } else if file.is_some() {
-                            "Cambiar de versión"
+                            {t!("Change version")}
                         } else {
-                            "Añadir"
+                            {t!("Add")}
                         }
                     }
                 }
@@ -557,13 +569,16 @@ fn Sheet(
 }
 
 fn upload_label(upload: &Upload, current: &str) -> String {
-    let date = upload.date.map(|at| format!(", {}", words::date(at))).unwrap_or_default();
-    let testing = if upload.testing { " (de prueba)" } else { "" };
-    let here = if upload.id == current { ", la que tienes" } else { "" };
-    format!("{}{testing}{date}{here}", upload.name)
+    let name = if upload.testing { words::testing(&upload.name) } else { upload.name.clone() };
+    let mut all = vec![name];
+    all.extend(upload.date.map(words::date));
+    if upload.id == current {
+        all.push(t!("the one you have").into());
+    }
+    all.join(", ")
 }
 
-// ── Buscar ────────────────────────────────────────────────────
+// ── Search ──────────────────────────────────────────────────────
 
 #[component]
 fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
@@ -590,22 +605,22 @@ fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
     );
     let record = &view.record;
     let ready = !matches!(view.phase, Phase::Installing | Phase::NotInstalled(_));
-    // CurseForge no contesta a los programas: se busca en su página.
+    // CurseForge does not answer programs: the search happens on its page.
     let outside = engine().curseforge(&id.peek(), &text.read(), sort());
     let installed = view.record.clone();
     let shown = open();
     rsx! {
         div { class: "stack",
             div { class: "toolbar",
-                SearchField { id: "buscar", label: "Buscar {rules.title.to_lowercase()} para la {record.version}", placeholder: "Nombre o para qué sirve, en inglés", value: text }
+                SearchField { id: "search", label: if rules.mods() { t!("Search mods for {version}", version = record.version) } else { t!("Search plugins for {version}", version = record.version) }, placeholder: t!("Name or what it does"), value: text }
                 div { class: "row",
                     if sites.len() > 1 {
                         Sites { sites: sites.clone(), all: true, value: one(), onchange: move |site| one.set(site) }
                     }
                     SortBy { value: sort }
                     if let Some(page) = outside {
-                        button { r#type: "button", class: "btn", title: "Se abre en tu navegador. Lo que descargues aparece aquí.", onclick: move |_| browse(&page),
-                            "Buscar en CurseForge"
+                        button { r#type: "button", class: "btn", title: t!("Opens in your browser. What you download shows up here."), onclick: move |_| browse(&page),
+                            {t!("Search on CurseForge")}
                             Icon { svg: icon::LINK }
                         }
                     }
@@ -613,13 +628,14 @@ fn Search(view: ServerView, rules: Rules, text: Signal<String>) -> Element {
             }
             Hits {
                 finding,
-                nothing: "Ninguno coincide con «{text}» en la {record.version}. Prueba con otra palabra.",
+                nothing: t!("None match “{text}” on {version}. Try another word.", version = record.version),
                 have: move |project: Project| installed.addons.iter().any(|a| a.is(&project)),
                 onpick: move |project| open.set(Some(project)),
             }
             p { class: "small muted",
-                "Son obra de otras personas: añade solo los que conozcas o tengan muchas descargas. "
-                "Lo que descargues de CurseForge con tu navegador aparece en esta pestaña para añadirlo."
+                {t!("They are made by other people: only add the ones you know or that have many downloads.")}
+                " "
+                {t!("What you download from CurseForge with your browser shows up in this tab, ready to add.")}
             }
         }
         if let Some(project) = shown {

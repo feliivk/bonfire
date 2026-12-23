@@ -1,10 +1,11 @@
-//! Las piezas que comparten todas las pantallas.
+//! The pieces all screens share.
 
 use crate::camp::Spark;
 use crate::pics;
 use dioxus::prelude::*;
 use engine::art::Flame;
 use engine::land::Land;
+use i18n::{mark, t, tr};
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
-// ── Avisos ────────────────────────────────────────────────────
+// ── Notices ─────────────────────────────────────────────────────
 
 #[derive(Clone, PartialEq)]
 pub struct Toast {
@@ -30,12 +31,12 @@ fn toast(good: bool, text: String) {
     }
 }
 
-/// Cuenta un fallo. Se puede llamar desde cualquier hilo.
+/// Reports a failure. Can be called from any thread.
 pub fn tell(text: String) {
     toast(false, text);
 }
 
-/// Cuenta algo que salió bien, solo cuando no se ve en la propia ventana.
+/// Reports something that went well, only when it cannot be seen in the window itself.
 pub fn say(text: String) {
     toast(true, text);
 }
@@ -52,7 +53,7 @@ pub fn Toasts() -> Element {
         let _ = VOICE.set(voice);
         while let Some(toast) = heard.recv().await {
             let mut toasts = TOASTS.write();
-            // Repetir el mismo fallo no llena la pantalla.
+            // Repeating the same failure does not fill the screen.
             toasts.retain(|t| t.text != toast.text);
             toasts.push(toast);
             let extra = toasts.len().saturating_sub(3);
@@ -73,7 +74,7 @@ fn Shelf() -> Element {
     }
 }
 
-/// Se va solo cuando ya dio tiempo a leerlo, menos si alguien lo está mirando.
+/// Goes away by itself once there has been time to read it, unless someone is looking at it.
 #[component]
 fn Told(toast: Toast) -> Element {
     let mut held = use_signal(|| false);
@@ -97,7 +98,7 @@ fn Told(toast: Toast) -> Element {
             p { "{toast.text}" }
             button {
                 class: "btn btn-quiet btn-s btn-icon",
-                aria_label: "Cerrar el aviso",
+                aria_label: t!("Close the notice"),
                 onclick: move |_| close(),
                 Icon { svg: icon::CLOSE }
             }
@@ -105,15 +106,15 @@ fn Told(toast: Toast) -> Element {
     }
 }
 
-// ── Pedirle cosas al motor ────────────────────────────────────
+// ── Asking things of the engine ─────────────────────────────────
 
-/// Hace algo hasta el final aunque se cambie de página. Si falla, lo cuenta.
+/// Does something to the end even if the page changes. If it fails, reports it.
 pub async fn attempt<T: Send + 'static>(work: impl Future<Output = anyhow::Result<T>> + Send + 'static) -> Option<T> {
     let task = tokio::spawn(async move { work.await.map_err(|e| tell(engine::explain(&e))).ok() });
     task.await.ok().flatten()
 }
 
-/// Lo mismo desde un botón: mientras dura, `busy` es cierto.
+/// The same from a button: while it lasts, `busy` is true.
 pub fn go<T: Send + 'static>(
     mut busy: Signal<bool>,
     work: impl Future<Output = anyhow::Result<T>> + Send + 'static,
@@ -132,13 +133,13 @@ pub fn go<T: Send + 'static>(
     });
 }
 
-/// Pregunta otra vez. Mientras contesta, se ve que se está buscando.
+/// Asks again. While the answer is pending, it shows that it is searching.
 pub fn again<T: 'static>(mut asked: Resource<T>) {
     asked.clear();
     asked.restart();
 }
 
-/// Para lo que se resuelve en el acto.
+/// For what is done on the spot.
 pub fn check<T>(result: anyhow::Result<T>) -> Option<T> {
     result.map_err(|e| tell(engine::explain(&e))).ok()
 }
@@ -147,12 +148,12 @@ pub fn js(script: &str) {
     document::eval(script);
 }
 
-/// En los ensayos no se abre nada en el PC de nadie: se le cuenta a esto. Tampoco
-/// se toca su portapapeles.
+/// In rehearsals nothing opens on anyone's PC: this gets told instead. Their clipboard is not
+/// touched either.
 pub static OPENS: OnceLock<fn(&str)> = OnceLock::new();
 static COPIED: Mutex<String> = Mutex::new(String::new());
 
-/// Abre una carpeta, o señala un archivo dentro de la suya.
+/// Opens a folder, or points to a file inside its own.
 pub fn reveal(path: &std::path::Path) {
     if hurried(&path.display().to_string()) {
         return;
@@ -174,32 +175,32 @@ pub fn reveal(path: &std::path::Path) {
         c
     };
     if let Err(e) = command.spawn() {
-        tell(format!("No se pudo abrir {}: {e}", path.display()));
+        tell(t!("Couldn't open {path}: {e}", path = path.display()));
     }
 }
 
-/// Con un doble clic, o con Intro apretado, se abriría lo mismo muchas veces.
+/// With a double click, or with Enter held down, the same thing would open many times.
 fn hurried(what: &str) -> bool {
     static LAST: Mutex<Option<(String, Instant)>> = Mutex::new(None);
     let before = LAST.lock().unwrap().replace((what.into(), Instant::now()));
     before.is_some_and(|(that, at)| that == what && at.elapsed() < Duration::from_secs(1))
 }
 
-/// Abre una página en el navegador del usuario.
+/// Opens a page in the user's browser.
 pub fn browse(page: &str) {
     if hurried(page) {
         return;
     }
     let open = |page: &str| {
         if webbrowser::open(page).is_err() {
-            tell("No se pudo abrir tu navegador.".into());
+            tell(t!("Couldn't open your browser.").into());
         }
     };
     OPENS.get().map_or_else(|| open(page), |told| told(page));
 }
 
-/// Un enlace a una página. Son todos de estos: los que se escriben con `a` los abre
-/// Dioxus por su cuenta, también en los ensayos.
+/// A link to a page. All of them are these: Dioxus opens the ones written with `a` by itself, in
+/// rehearsals too.
 #[component]
 pub fn Link(page: String, #[props(default = "link")] class: &'static str, children: Element) -> Element {
     let open = page.clone();
@@ -214,8 +215,8 @@ pub fn Link(page: String, #[props(default = "link")] class: &'static str, childr
     }
 }
 
-/// Usa el portapapeles. En Linux lo copiado desaparece con quien lo copió, así
-/// que se guarda abierto.
+/// Uses the clipboard. On Linux what was copied disappears along with whoever copied it, so it is
+/// kept open.
 fn clipboard<T>(work: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>) -> Result<T, arboard::Error> {
     static CLIPBOARD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
     let mut open = CLIPBOARD.lock().unwrap();
@@ -229,17 +230,17 @@ fn clipboard<T>(work: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard:
     result
 }
 
-const BUSY: &str = "Otro programa está usando el portapapeles. Prueba otra vez.";
+const BUSY: &str = mark!("Another program is using the clipboard. Try again.");
 
 fn copy(text: &str) -> bool {
     if OPENS.get().is_some() {
         *COPIED.lock().unwrap() = text.into();
         return true;
     }
-    clipboard(|c| c.set_text(text)).map_err(|_| tell(BUSY.into())).is_ok()
+    clipboard(|c| c.set_text(text)).map_err(|_| tell(tr(BUSY).into())).is_ok()
 }
 
-/// Lo que se copió fuera, si es texto.
+/// What was copied elsewhere, if it is text.
 pub fn paste() -> Option<String> {
     if OPENS.get().is_some() {
         return Some(COPIED.lock().unwrap().clone());
@@ -247,19 +248,19 @@ pub fn paste() -> Option<String> {
     match clipboard(|c| c.get_text()) {
         Ok(text) => Some(text),
         Err(arboard::Error::ContentNotAvailable) => {
-            tell("Lo que copiaste no es texto. Copia el código otra vez.".into());
+            tell(t!("What you copied is not text. Copy the code again.").into());
             None
         }
         Err(_) => {
-            tell(BUSY.into());
+            tell(tr(BUSY).into());
             None
         }
     }
 }
 
-// ── Piezas ────────────────────────────────────────────────────
+// ── Pieces ──────────────────────────────────────────────────────
 
-/// Pixelarticons, licencia MIT.
+/// Pixelarticons, MIT license.
 pub mod icon {
     macro_rules! icons {
         ($($name:ident = $file:literal),* $(,)?) => {
@@ -282,7 +283,7 @@ pub fn Icon(svg: &'static str) -> Element {
     }
 }
 
-/// Una imagen que puede no llegar: entonces se ve el icono de detrás.
+/// An image that may not arrive: then the icon behind it shows.
 #[component]
 pub fn Pic(src: String, #[props(default)] pixels: bool, #[props(default = icon::PACKAGE)] svg: &'static str) -> Element {
     rsx! {
@@ -295,7 +296,7 @@ pub fn Pic(src: String, #[props(default)] pixels: bool, #[props(default = icon::
     }
 }
 
-/// Tres píxeles que se encienden por turnos.
+/// Three pixels that light up in turns.
 #[component]
 pub fn Wait() -> Element {
     rsx! {
@@ -303,8 +304,8 @@ pub fn Wait() -> Element {
     }
 }
 
-/// El fuego del servidor, que se apaga y suelta humo. Junto al botón de apagar está el
-/// de los tres puntos, y los de `Wait` se confundían con él.
+/// The server's fire, going out and giving off smoke. Next to the turn-off button is the three-dots
+/// one, and the `Wait` dots got confused with it.
 #[component]
 pub fn Ebb() -> Element {
     rsx! {
@@ -312,7 +313,7 @@ pub fn Ebb() -> Element {
     }
 }
 
-/// Al copiar, el propio botón dice que ya está.
+/// On copying, the button itself says it is done.
 #[component]
 pub fn CopyButton(text: Callback<(), String>, label: String, #[props(default)] class: String) -> Element {
     let mut copied = use_signal(|| false);
@@ -332,19 +333,19 @@ pub fn CopyButton(text: Callback<(), String>, label: String, #[props(default)] c
             Icon { svg: icon::COPY }
             span { class: "swap", aria_live: "polite",
                 span { "data-away": if copied() { "" }, "{label}" }
-                span { "data-away": if !copied() { "" }, "Copiado" }
+                span { "data-away": if !copied() { "" }, {t!("Copied")} }
             }
         }
     }
 }
 
-/// Alguien en una lista, con su muñeco. Al pulsarlo se abre lo que se puede hacer.
+/// Someone in a list, with their figure. Clicking it opens what can be done.
 #[component]
 pub fn Person(
     picture: String,
     name: String,
     state: String,
-    /// Un dato corto, a la derecha.
+    /// A short detail, on the right.
     side: String,
     #[props(default)] away: bool,
     open: bool,
@@ -368,8 +369,8 @@ pub fn Person(
     }
 }
 
-/// Una línea de ajustes: qué es, qué cambia y el control a la derecha. `code`
-/// es cómo se llama en su archivo.
+/// A settings line: what it is, what it changes and the control on the right. `code` is what it is
+/// called in its file.
 #[component]
 pub fn Setting(
     label: String,
@@ -399,8 +400,8 @@ pub fn Setting(
     }
 }
 
-/// Pide el cambio sin que el navegador lo dé por hecho. Si no se puede guardar, el
-/// interruptor se queda como está de verdad y no enseña lo contrario.
+/// Requests the change without the browser taking it for granted. If it cannot be saved, the switch
+/// stays as it really is and does not show the opposite.
 pub fn turn(e: &Event<MouseData>, ask: impl FnOnce()) {
     e.prevent_default();
     ask();
@@ -424,7 +425,7 @@ pub fn Switch(
                     code { class: "mono", "{code}" }
                 }
                 if !help.is_empty() {
-                    p { id: "{id}-ayuda", "{help}" }
+                    p { id: "{id}-help", "{help}" }
                 }
             }
             input {
@@ -432,7 +433,7 @@ pub fn Switch(
                 class: "switch",
                 r#type: "checkbox",
                 role: "switch",
-                aria_describedby: if !help.is_empty() { "{id}-ayuda" },
+                aria_describedby: if !help.is_empty() { "{id}-help" },
                 checked: on,
                 disabled: locked,
                 onclick: move |e| turn(&e, || onchange.call(!on)),
@@ -441,7 +442,7 @@ pub fn Switch(
     }
 }
 
-/// Pocas opciones a la vista, una elegida.
+/// A few options in view, one chosen.
 #[component]
 pub fn Segments(
     label: String,
@@ -450,7 +451,7 @@ pub fn Segments(
     #[props(default)] locked: bool,
     onchange: EventHandler<String>,
 ) -> Element {
-    let group = use_hook(|| format!("grupo-{}", next()));
+    let group = use_hook(|| format!("group-{}", next()));
     rsx! {
         div { class: "segments", role: "radiogroup", aria_label: "{label}",
             for (id, name) in options {
@@ -479,11 +480,11 @@ pub fn Stepper(
     #[props(default = 1)] step: i64,
     onchange: EventHandler<i64>,
 ) -> Element {
-    // Cambia en cada intento para que lo escrito fuera de rango vuelva atrás: al
-    // dibujarlo otra vez se escribe de nuevo el valor.
+    // Changes on every attempt so that out-of-range input reverts: drawing it again writes the
+    // value back.
     let mut round = use_signal(|| 0);
     let _ = round();
-    // Con un rango enorme nadie va de uno en uno: solo se escribe.
+    // With a huge range nobody steps one by one: it is only typed.
     let short = max.saturating_sub(min) <= 1000;
     let mut set = move |wanted: i64| {
         let new = wanted.clamp(min, max);
@@ -498,7 +499,7 @@ pub fn Stepper(
                 button {
                     r#type: "button",
                     class: "btn",
-                    aria_label: "Bajar",
+                    aria_label: t!("Lower"),
                     disabled: value <= min,
                     onclick: move |_| set(value - step),
                     "−"
@@ -518,7 +519,7 @@ pub fn Stepper(
                 button {
                     r#type: "button",
                     class: "btn",
-                    aria_label: "Subir",
+                    aria_label: t!("Raise"),
                     disabled: value >= max,
                     onclick: move |_| set(value + step),
                     "+"
@@ -535,7 +536,7 @@ pub fn Stepper(
 pub fn Flames(value: Flame, onchange: EventHandler<Flame>) -> Element {
     let group = use_hook(|| format!("fuegos-{}", next()));
     rsx! {
-        div { class: "flames", role: "radiogroup", aria_label: "Color del fuego",
+        div { class: "flames", role: "radiogroup", aria_label: t!("Color of the fire"),
             for flame in Flame::ALL {
                 label { key: "{flame.id()}", "data-flame": flame.id(), title: flame.label(),
                     input {
@@ -552,12 +553,12 @@ pub fn Flames(value: Flame, onchange: EventHandler<Flame>) -> Element {
     }
 }
 
-/// Dónde acampa el servidor. Todos se enseñan a la luz del fuego que lleva puesto.
+/// Where the server camps. All of them are shown by the light of the fire it has.
 #[component]
 pub fn Lands(value: Land, flame: Flame, onchange: EventHandler<Land>) -> Element {
-    let group = use_hook(|| format!("paisajes-{}", next()));
+    let group = use_hook(|| format!("landscapes-{}", next()));
     rsx! {
-        div { class: "lands", role: "radiogroup", aria_label: "Paisaje",
+        div { class: "lands", role: "radiogroup", aria_label: t!("Landscape"),
             div {
                 for land in Land::ALL {
                     label { key: "{land.id()}", "data-land": land.id(), title: land.label(),
@@ -576,7 +577,7 @@ pub fn Lands(value: Land, flame: Flame, onchange: EventHandler<Land>) -> Element
     }
 }
 
-/// Cuánta memoria del PC se le da al servidor, en megas.
+/// How much of the PC's memory is given to the server, in megabytes.
 #[component]
 pub fn Memory(value: u32, total: u32, onchange: EventHandler<u32>) -> Element {
     let (min, max) = (1024, total.saturating_sub(2048).max(2048) / 512 * 512);
@@ -587,12 +588,12 @@ pub fn Memory(value: u32, total: u32, onchange: EventHandler<u32>) -> Element {
         div { class: "stack-s",
             div { class: "spread",
                 span { class: "nums", "{crate::words::memory(draft())}" }
-                span { class: "small muted nums", "de los {crate::words::memory(total / 1024 * 1024)} de tu PC" }
+                span { class: "small muted nums", {t!("of your PC's {memory}", memory = crate::words::memory(total / 1024 * 1024))} }
             }
             input {
                 class: "range",
                 r#type: "range",
-                aria_label: "Memoria",
+                aria_label: t!("Memory"),
                 aria_valuetext: "{crate::words::memory(draft())}",
                 style: "--fill:{fill}%",
                 min: "{min}",
@@ -606,8 +607,7 @@ pub fn Memory(value: u32, total: u32, onchange: EventHandler<u32>) -> Element {
     }
 }
 
-/// La ventana del sistema para elegir una sola cosa. Se cierra con Escape o
-/// pulsando fuera.
+/// The system window for picking a single thing. Closes with Escape or by clicking outside.
 #[component]
 pub fn Dialog(title: String, #[props(default)] wide: bool, onclose: EventHandler<()>, children: Element) -> Element {
     rsx! {
@@ -621,8 +621,8 @@ pub fn Dialog(title: String, #[props(default)] wide: bool, onclose: EventHandler
                 e.prevent_default();
                 onclose.call(());
             },
-            // Al navegador solo se le puede decir que no una vez: con la segunda lo
-            // cerraría aunque esté ocupado.
+            // The browser can only be told no once: the second time it would close it even if it is
+            // busy.
             onkeydown: move |e| if e.key() == Key::Escape {
                 e.prevent_default();
                 onclose.call(());
@@ -631,19 +631,19 @@ pub fn Dialog(title: String, #[props(default)] wide: bool, onclose: EventHandler
                 h2 { "{title}" }
                 {children}
             }
-            // Con un diálogo abierto, los de la ventana quedan detrás y a oscuras.
+            // With a dialog open, the window's notices stay behind it and in the dark.
             Shelf {}
         }
     }
 }
 
-/// Una pregunta antes de algo que no se deshace.
+/// A question before something that cannot be undone.
 #[component]
 pub fn Confirm(
     title: String,
     text: String,
     action: String,
-    /// Lo que pone el botón mientras dura.
+    /// What the button reads while it lasts.
     #[props(default)]
     doing: String,
     #[props(default)] busy: bool,
@@ -655,7 +655,7 @@ pub fn Confirm(
         Dialog { title, onclose: move |_| if !busy { onclose.call(()) },
             p { class: "muted", "{text}" }
             div { class: "row row-end",
-                button { r#type: "button", class: "btn btn-quiet", disabled: busy, onclick: move |_| onclose.call(()), "Cancelar" }
+                button { r#type: "button", class: "btn btn-quiet", disabled: busy, onclick: move |_| onclose.call(()), {t!("Cancel")} }
                 button {
                     r#type: "button",
                     class: if danger { "btn btn-danger" } else { "btn btn-main" },
@@ -668,8 +668,8 @@ pub fn Confirm(
     }
 }
 
-/// Lo que se puede hacer con algo, junto a donde se pulsó. `rows` es cuántas
-/// opciones lleva, para que quepan todas en la ventana.
+/// What can be done with something, next to where it was clicked. `rows` is how many options it
+/// has, so that all of them fit in the window.
 #[component]
 pub fn Menu(label: String, at: (f64, f64), rows: usize, onclose: EventHandler<()>, children: Element) -> Element {
     rsx! {
@@ -707,7 +707,7 @@ pub fn MenuItem(
             tabindex: "-1",
             "data-danger": if danger { "" },
             disabled: locked,
-            // Vuelve a donde se estaba antes de que lo elegido abra otra cosa.
+            // Goes back to where it was before the choice opens something else.
             onclick: move |_| {
                 js("menu.close()");
                 onpick.call(());
@@ -718,15 +718,15 @@ pub fn MenuItem(
     }
 }
 
-/// Dónde está lo que se acaba de pulsar, para abrir el menú debajo. Con el
-/// teclado no hay puntero al que preguntarle.
+/// Where what was just clicked is, to open the menu below. With the keyboard there is no pointer to
+/// ask.
 pub async fn under_button() -> (f64, f64) {
     let script = "const r = document.activeElement.getBoundingClientRect(); return [r.right, r.bottom + 4];";
     let (right, bottom) = document::eval(script).join::<(f64, f64)>().await.unwrap_or_default();
     (right - MENU_WIDTH, bottom)
 }
 
-/// Lo que mide `.menu` de ancho.
+/// The width of `.menu`.
 const MENU_WIDTH: f64 = 256.0;
 
 #[component]
@@ -747,23 +747,26 @@ pub fn Notice(#[props(default)] bad: bool, #[props(default)] title: String, text
     }
 }
 
-/// Lo que no se pudo consultar, y volver a intentarlo.
+/// What could not be fetched, and trying again.
 #[component]
 pub fn Retry(text: String, onretry: EventHandler<()>) -> Element {
     rsx! {
         p { class: "small muted",
             "{text} "
-            button { r#type: "button", class: "link", onclick: move |_| onretry.call(()), "Reintentar" }
+            button { r#type: "button", class: "link", onclick: move |_| onretry.call(()), {t!("Try again")} }
         }
     }
 }
 
-/// Lo que tarda: qué hace y cuánto lleva.
+/// What takes a while: what it is doing and how far along it is.
 #[component]
 pub fn Progress(job: engine::Job) -> Element {
     let amount = job.total.map(|total| {
         let done = job.done.min(total);
-        (done as f64 / total.max(1) as f64, format!("{} de {}", crate::words::size(done), crate::words::size(total)))
+        (
+            done as f64 / total.max(1) as f64,
+            t!("{done} of {total}", done = crate::words::size(done), total = crate::words::size(total)),
+        )
     });
     rsx! {
         div { class: "progress", role: "status",
@@ -783,22 +786,22 @@ mod tests {
     use super::hurried;
 
     #[test]
-    fn los_enlaces_y_las_paginas_se_abren_desde_un_solo_sitio() {
+    fn links_and_pages_open_from_a_single_place() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for file in std::fs::read_dir(folder).unwrap().flatten() {
             let (name, text) = (file.file_name(), std::fs::read_to_string(file.path()).unwrap());
             for loose in ["href: \"", "webbrowser::open("] {
                 let here = text.matches(loose).count();
                 let wanted = usize::from(name == "ui.rs") * if loose.starts_with('w') { 2 } else { 1 };
-                assert_eq!(here, wanted, "{name:?} tiene {loose}: para eso están ui::Link y ui::browse");
+                assert_eq!(here, wanted, "{name:?} has {loose}: that is what ui::Link and ui::browse are for");
             }
         }
     }
 
     #[test]
-    fn un_doble_clic_no_abre_lo_mismo_dos_veces() {
-        assert!(!hurried("una"));
-        assert!(hurried("una") && hurried("una"));
-        assert!(!hurried("otra"));
+    fn a_double_click_does_not_open_the_same_thing_twice() {
+        assert!(!hurried("one"));
+        assert!(hurried("one") && hurried("one"));
+        assert!(!hurried("other"));
     }
 }

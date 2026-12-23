@@ -1,6 +1,5 @@
-//! Averigua qué es una carpeta o un archivo que trae el usuario: un servidor
-//! que ya funcionaba, un modpack, la instancia de otro launcher o algo exportado
-//! desde bonfire.
+//! Works out what a folder or file brought by the user is: a server that already worked, a modpack,
+//! another launcher's instance or something exported from bonfire.
 
 use crate::addons::safe_name;
 use crate::art::Icon;
@@ -21,6 +20,7 @@ use crate::version::Version;
 use crate::worlds::{self, World};
 use crate::{java, properties};
 use anyhow::{Context, Result, bail, ensure};
+use i18n::t;
 use regex_lite::{Captures, Regex};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -33,66 +33,66 @@ use zip::ZipArchive;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {
-    /// Los archivos de un servidor, tal cual.
+    /// A server's files, as they are.
     Server,
-    /// Salió de «Exportar».
+    /// Came out of "Export".
     Export,
-    /// Una lista de mods para descargar.
+    /// A list of mods to download.
     Pack,
-    /// El Minecraft con mods de otro launcher.
+    /// Another launcher's modded Minecraft.
     Instance,
 }
 
-/// Lo que se averiguó antes de traerlo.
+/// What was found out before bringing it over.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Found {
     pub path: PathBuf,
     pub shape: Shape,
     pub name: String,
     pub kind: String,
-    /// Vacía si no hubo forma de saberla.
+    /// Empty if there was no way to know it.
     pub version: String,
     pub loader: Option<String>,
-    /// Ya está montado: basta con copiarlo.
+    /// It is already set up: copying it is enough.
     pub build: Option<BuildInfo>,
     pub advanced: Advanced,
     pub memory: Option<u32>,
     pub world: String,
     pub has_world: bool,
-    /// Dónde está de verdad, si no es dentro de su carpeta.
+    /// Where it really is, if not inside its folder.
     pub away: Option<PathBuf>,
-    /// Lo que decía de él, si ahí no está.
+    /// What it said about itself, if it is not there.
     pub lost: Option<String>,
     pub settings: BTreeMap<String, Value>,
-    /// Los que ya estaban puestos en el mundo.
+    /// Those already installed in the world.
     pub applied: BTreeMap<String, Value>,
     pub port: Option<u16>,
     pub lan: bool,
     pub icon: Option<Vec<u8>>,
     pub mods: usize,
-    /// Cuántos de esos vienen dentro, sin una página de donde salgan.
+    /// How many of those come inside, without a page to get them from.
     pub own: usize,
-    /// Los nombres de los de un servidor, que dicen de qué modpack salió.
+    /// The names of a server's ones, which say which modpack it came from.
     pub(crate) files: Vec<String>,
     pub size: u64,
-    /// Alguien lo tiene encendido ahora mismo.
+    /// Someone has it on right now.
     pub running: bool,
-    /// Ya se habían aceptado las condiciones del juego en este PC.
+    /// The game's terms had already been accepted on this PC.
     pub accepted: bool,
-    /// El modpack que sigue, si se sabe.
+    /// The modpack it follows, if known.
     pub pack: Option<PackInfo>,
-    /// Los mundos de un jugador con los que se podría empezar.
+    /// A player's worlds it could start with.
     pub saves: Vec<World>,
-    /// El que eligió el usuario de esos.
+    /// The one of those the user picked.
     pub follow: Option<PathBuf>,
     pub(crate) record: Option<Box<Record>>,
 }
 
-/// Lo que no se trae: se vuelve a crear, o son copias que siguen en su sitio.
+/// What is not brought over: it gets created again, or they are backups that stay where they are.
 const LEFT: [&str; 4] = ["logs", "crash-reports", "backups", "simplebackups"];
 
 impl Shape {
-    /// Dónde va cada archivo al traerlo, o nada si se queda.
+    /// Where each file goes on bringing it over, or nowhere if it stays.
     pub(crate) fn place(self, name: &str) -> Option<String> {
         let name = match self {
             Shape::Export => name.strip_prefix("servidor/")?,
@@ -122,20 +122,24 @@ pub fn inspect(path: &Path, game: &Profile) -> Result<Found> {
     if let Some(found) = server(path, &tree, game)? {
         return Ok(found);
     }
-    // Quizá se eligió la carpeta de encima.
+    // Perhaps the folder above was picked.
     let mut inside: Vec<&str> =
         tree.files.keys().filter_map(|f| f.strip_suffix("/server.properties")).filter(|f| f.matches('/').count() < 2).collect();
     inside.truncate(6);
     match (tree.folder(), &inside[..]) {
         (Some(root), [one]) => inspect(&root.join(one), game),
-        (Some(_), [_, ..]) => bail!("Ahí hay más de un servidor. Elige la carpeta de uno: {}.", inside.join(", ")),
-        _ if worlds::open(path).is_ok() => bail!("Eso es un mundo, no un servidor. Elígelo en «De cero», en el apartado Mundo."),
-        _ => bail!("Ahí no hay ningún servidor de {}. Elige la carpeta donde está server.properties.", game.name),
+        (Some(_), [_, ..]) => {
+            bail!(t!("There is more than one server there. Choose the folder of one: {names}.", names = inside.join(", ")))
+        }
+        _ if worlds::open(path).is_ok() => {
+            bail!(t!("That is a world, not a server. Choose it in “From scratch”, under World."))
+        }
+        _ => bail!(t!("There is no {name} server there. Choose the folder that has server.properties.", name = game.name)),
     }
 }
 
-/// Lo que apuntó otro bonfire, que puede ser de cualquiera: nada de lo que diga
-/// puede llevar fuera de su carpeta, a otra parte de la red ni a la consola.
+/// What another bonfire recorded, which can be anyone's: nothing it says may lead outside its
+/// folder, to elsewhere on the network or to the console.
 fn tame(mut record: Record, game: &Profile) -> Record {
     record.world = properties::folder(&record.world).unwrap_or_else(|_| usual_world());
     if !record.icon.exists() {
@@ -159,22 +163,22 @@ fn tame(mut record: Record, game: &Profile) -> Record {
     record.applied.retain(fits);
     let BackupPlan { hours, keep } = record.backups;
     record.backups = BackupPlan { hours: hours.map(|h| h.max(1)), keep: keep.max(1) };
-    // Quien lo importa manda en él, y no quien lo hizo.
+    // Whoever imports it is in charge of it, not whoever made it.
     record.owner = Access { operator: true, ..Access::default() };
     record.advanced.args = line(&game.launch.ours.part(words(&record.advanced.args)).0);
     record.advanced.properties.retain(|key, value| key != WORLD || properties::folder(value).is_ok());
     if let Some(build) = &mut record.build {
-        // Qué se abre. Lo demás son opciones, y las pone bonfire.
+        // What gets opened. The rest are options, and bonfire sets those.
         build.start.truncate(if build.start.first().is_some_and(|word| word == "-jar") { 2 } else { 1 });
     }
     record
 }
 
 fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
-    let raw = tree.bytes("bonfire.json", 8 << 20).context("Falta bonfire.json")?;
+    let raw = tree.bytes("bonfire.json", 8 << 20).context(t!("bonfire.json is missing"))?;
     let record: Record =
-        serde_json::from_slice(&raw).context("Ese archivo lo hizo una versión de bonfire más nueva o está dañado.")?;
-    ensure!(record.game == game.id, "Es de un juego que bonfire todavía no conoce.");
+        serde_json::from_slice(&raw).context(t!("That file was made by a newer version of bonfire, or it is damaged."))?;
+    ensure!(record.game == game.id, t!("It is from a game that bonfire doesn't know yet."));
     let record = tame(record, game);
     let kind = game.kind(&record.kind)?;
     let folder = kind.addons.as_ref().map(|a| format!("servidor/{}", a.folder)).unwrap_or_default();
@@ -188,7 +192,7 @@ fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
         version: record.version.clone(),
         loader: record.loader.clone().or_else(|| record.build.as_ref().map(|b| b.label.clone()).filter(|l| !l.is_empty())),
         build: record.build.clone().filter(|b| kind.source == Source::Own || mounted(tree, "servidor/", &b.start)),
-        // Es una ruta del PC donde se hizo.
+        // It is a path on the PC where it was made.
         advanced: Advanced { java: None, ..record.advanced.clone() },
         memory: Some(record.memory),
         world: record.world.clone(),
@@ -198,7 +202,7 @@ fn exported(path: &Path, tree: &Tree, game: &Profile) -> Result<Found> {
         settings: record.settings.clone(),
         applied: record.applied.clone(),
         port: Some(record.port),
-        // En otra casa, si se abre a la red lo decide quien vive en ella.
+        // In another home, whether it opens to the network is up to whoever lives there.
         lan: false,
         icon: tree.bytes("icono.png", 4 << 20),
         mods,
@@ -223,13 +227,13 @@ pub(crate) fn jars(tree: &Tree, folder: &str) -> Vec<String> {
 }
 
 impl Found {
-    /// Si en este PC se juega con un modpack que lleva esos mismos mods, es ese.
+    /// If on this PC a modpack with those same mods is played, it is that one.
     pub(crate) fn recognize(mut self, launchers: &[PathBuf]) -> Found {
         if self.pack.is_none()
             && let Some((mut pack, _)) = launchers::pack_of(launchers, &self.files)
         {
-            // El nombre de lo que se descarga dice su versión, que puede no ser la
-            // que se juega aquí. Sin saber su Minecraft, se confundiría con él.
+            // The name of a download gives its version, which may not be the one played here.
+            // Without knowing its Minecraft, the two would be confused.
             let named = self.path.is_file() && !self.version.is_empty();
             let told = version_in(&self.path, &self.version).filter(|v| named && self.loader.as_ref() != Some(v));
             if let Some(told) = told.filter(|told| pack_order(told, &pack.version) != Some(Ordering::Equal)) {
@@ -249,7 +253,7 @@ fn in_use(tree: &Tree, world: &str) -> bool {
     tree.folder().is_some_and(|root| worlds::in_use(&root.join(world)))
 }
 
-/// Si lo que hay que abrir está de verdad ahí.
+/// Whether what has to be opened is really there.
 fn mounted(tree: &Tree, at: &str, start: &[String]) -> bool {
     match start {
         [jar, file, ..] if jar == "-jar" => tree.has(&format!("{at}{file}")),
@@ -258,35 +262,35 @@ fn mounted(tree: &Tree, at: &str, start: &[String]) -> bool {
     }
 }
 
-/// Con qué funciona, según lo que hay en la carpeta.
+/// What it runs with, going by what is in the folder.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Program {
     source: Option<Source>,
     version: Option<String>,
     loader: Option<String>,
-    /// Ya está montado y se enciende así.
+    /// It is already set up and turns on like this.
     start: Option<Vec<String>>,
 }
 
-/// Dónde tiene su mundo.
+/// Where it has its world.
 #[derive(Default)]
 struct Home {
-    /// Su carpeta, dentro de la del servidor.
+    /// Its folder, inside the server's.
     world: String,
     away: Option<PathBuf>,
     lost: Option<String>,
 }
 
-/// Jugar con lo que hay fuera de su carpeta sería jugar con el original, y ninguna
-/// copia lo llevaría. Así que se busca, para traerlo dentro.
+/// Playing with what is outside its folder would mean playing with the original, and no backup
+/// would include it. So it is looked for, to bring it inside.
 fn home(tree: &Tree, lines: &[(String, String)], said: &Said, version: Option<&str>) -> Home {
-    // Lo que se dice al abrirlo vale más que el archivo.
+    // What is said on opening it counts for more than the file.
     let name = said.world.clone().or_else(|| properties::told(lines, WORLD).map(|name| name.trim().to_string()));
     let name = name.unwrap_or_else(usual_world);
     let worlds = said.worlds.clone().or_else(|| container(tree, &name, version));
     let whole = worlds.as_ref().map_or_else(|| name.clone(), |base| format!("{base}/{name}"));
     let inside = |world: String| {
-        // Windows encuentra `mundo` aunque se pida `Mundo`, y dentro de un zip no.
+        // Windows finds `world` even if `World` is asked for, and inside a zip it does not.
         let real = tree.real(&format!("{world}/level.dat")).and_then(|file| file.strip_suffix("/level.dat"));
         let world = real.map_or(world, String::from);
         Home { lost: cut_off(&tree.broken, &world).cloned(), world, ..Home::default() }
@@ -297,7 +301,7 @@ fn home(tree: &Tree, lines: &[(String, String)], said: &Said, version: Option<&s
     };
     let root = tree.folder();
     let there = root.map(|root| root.join(worlds.as_deref().unwrap_or_default()).join(&name)).filter(|p| !elsewhere(p));
-    // Fuera de Windows, `absolute` deja los «..» como están.
+    // Outside Windows, `absolute` leaves the ".." as they are.
     let straight = |path: PathBuf| if cfg!(windows) { path } else { path.canonicalize().unwrap_or(path) };
     let there = there.and_then(|path| std::path::absolute(path).ok()).map(straight);
     let around = || {
@@ -309,7 +313,7 @@ fn home(tree: &Tree, lines: &[(String, String)], said: &Said, version: Option<&s
     }
     let last = name.rsplit(['/', '\\']).find(|part| !part.is_empty()).and_then(|part| properties::folder(part).ok());
     let away = there.filter(|p| p.join("level.dat").is_file());
-    // Escrito para otro PC, y aquí llegó con todo lo demás.
+    // Written for another PC, and it got here with everything else.
     if let Some(world) = last.clone().filter(|world| away.is_none() && tree.has(&format!("{world}/level.dat"))) {
         return inside(world);
     }
@@ -318,7 +322,7 @@ fn home(tree: &Tree, lines: &[(String, String)], said: &Said, version: Option<&s
     Home { world, lost: away.is_none().then_some(told), away }
 }
 
-/// La otra carpeta de los mundos, si el de este servidor está en ella.
+/// The other worlds folder, if this server's one is in it.
 fn container(tree: &Tree, world: &str, version: Option<&str>) -> Option<String> {
     let yml = tree.text(properties::BUKKIT)?;
     let base = properties::container(&yml)?;
@@ -358,19 +362,19 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
 
     let files = jars(tree, "mods");
     let modded = !files.is_empty();
-    // Al encenderse, deja su registro.
+    // On turning on, it leaves its log.
     let ran = tree.folder().is_some() && tree.has("logs/latest.log");
     let source = program.source.unwrap_or(Source::Own);
     if source == Source::Own && program.start.is_none() {
         program.start = Some(used).filter(|s| mounted(tree, "", s));
     }
-    // De uno desconocido solo se sabe encender lo que ya está montado.
+    // Of an unknown one, only how to turn on what is already set up is known.
     ensure!(
         source != Source::Own || program.start.is_some(),
-        "No encontré cómo se enciende ese servidor. Falta su archivo .bat o el .jar que abre."
+        t!("Couldn't find how that server is turned on. Its .bat file, or the .jar it opens, is missing.")
     );
     let of_source = game.kinds.iter().find(|k| k.source == source && (source != Source::Own || (k.id == "mixto") == modded));
-    let kind = of_source.with_context(|| format!("Ese tipo de servidor de {} no se puede manejar con bonfire.", game.name))?;
+    let kind = of_source.with_context(|| t!("That type of {name} server can't be run with bonfire.", name = game.name))?;
     let build = program.start.map(|start| BuildInfo {
         label: program.loader.clone().unwrap_or_default(),
         java: java::needed(&version),
@@ -379,10 +383,10 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
     });
 
     let (mut settings, own) = game.adopt(&version, &lines);
-    // Las reglas cambiaron de nombre: valen los de la versión que lo guardó.
+    // The rules changed names: those of the version that saved it apply.
     let applied = level.as_ref().map(|l| game.adopt_rules(l.version.as_ref().unwrap_or(&version), &l.rules)).unwrap_or_default();
     settings.extend(applied.clone());
-    // Forge deja las opciones de Java en este archivo aunque no haya script.
+    // Forge leaves the Java options in this file even if there is no script.
     let options = script.as_ref().map(|s| s.jvm.clone()).unwrap_or_else(|| args_file(tree, "user_jvm_args.txt"));
     let (memory, options) = split_memory(options);
     let shape = Shape::Server;
@@ -406,8 +410,8 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
         settings,
         applied,
         port: said.port.or_else(|| line_of("server-port")).and_then(|p| p.parse().ok()),
-        // Uno que ya se usaba en este PC sigue como estaba. El que llega en un archivo
-        // no se abre a la red de casa sin que nadie lo elija.
+        // One that was already in use on this PC stays as it was. One that arrives in a file does
+        // not open to the home network without anyone choosing it.
         lan: ran && line_of("server-ip").is_none_or(|ip| ip.is_empty() || ip == "0.0.0.0"),
         icon: tree.bytes("server-icon.png", 1 << 20),
         mods,
@@ -415,7 +419,7 @@ fn server(path: &Path, tree: &Tree, game: &Profile) -> Result<Option<Found>> {
         files,
         size: weigh(tree, shape).saturating_add(away.as_deref().map_or(0, worlds::size)),
         running: in_use(tree, &world) || away.as_deref().is_some_and(worlds::in_use),
-        // Los paquetes suelen traerlas ya aceptadas por quien los hizo.
+        // Packs usually come with them already accepted by whoever made them.
         accepted: ran && tree.text("eula.txt").is_some_and(|t| accepted(&t)),
         world,
         away,
@@ -444,16 +448,16 @@ pub(crate) fn pretty(path: &Path) -> String {
     let mut letters = name.chars();
     let name: String = letters.next().into_iter().flat_map(char::to_uppercase).chain(letters).collect();
     let name: String = name.chars().take(32).collect();
-    if name.trim().is_empty() { "Servidor".into() } else { name.trim().into() }
+    if name.trim().is_empty() { t!("Server").into() } else { name.trim().into() }
 }
 
-// ── Forge, NeoForge y los jar ─────────────────────────────────
+// ── Forge, NeoForge and the jars ────────────────────────────────
 
 fn numbers(text: &str) -> Vec<u32> {
     text.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
 }
 
-/// Lo que dejó un instalador. Si hay varios, el que usa el script.
+/// What an installer left. If there are several, the one the script uses.
 fn installed(tree: &Tree, used: &[String]) -> Option<Program> {
     let mut all = vec![];
     for (source, home, prefixed) in HOMES {
@@ -471,7 +475,7 @@ fn installed(tree: &Tree, used: &[String]) -> Option<Program> {
     all.into_iter().max_by(|a, b| a.0.cmp(&b.0)).map(|(_, program)| program)
 }
 
-/// Lee archivos pequeños de dentro de un jar.
+/// Reads small files from inside a jar.
 fn peek<R: Read + Seek>(raw: R, names: &[&str]) -> HashMap<String, String> {
     let Ok(mut zip) = ZipArchive::new(raw) else { return HashMap::new() };
     let mut read = |name: &str| {
@@ -487,8 +491,7 @@ const CLUES: [&str; 4] = ["install.properties", "META-INF/versions.list", "patch
 fn jar_programs(tree: &Tree, used: &[String]) -> Option<Program> {
     let mut names: Vec<&String> =
         tree.files.keys().filter(|f| !f.contains('/') && f.ends_with(".jar") && !f.contains("installer")).collect();
-    // Primero el que abre el script y después los más grandes, que son
-    // servidores enteros.
+    // First the one the script opens and then the largest, which are whole servers.
     names.sort_by_key(|n| (!used.contains(n), std::cmp::Reverse(tree.files[*n])));
     let look = |name: &str| match tree.folder() {
         Some(root) => File::open(root.join(name)).map(|f| peek(BufReader::new(f), &CLUES)).unwrap_or_default(),
@@ -526,7 +529,7 @@ fn jar_program(tree: &Tree, name: &str, inside: &HashMap<String, String>) -> Opt
         return made(Source::Fabric, get("game-version"), get("fabric-loader-version"));
     }
     if let Some(list) = inside.get("META-INF/versions.list") {
-        // Huella, versión y ruta, separadas por tabuladores.
+        // Fingerprint, version and path, separated by tabs.
         let mut parts = list.lines().next()?.split('\t').skip(1);
         let (version, file) = (parts.next()?, parts.next()?.rsplit('/').next()?);
         let source = match file {
@@ -544,7 +547,7 @@ fn jar_program(tree: &Tree, name: &str, inside: &HashMap<String, String>) -> Opt
     made(Source::Mojang, version, None)
 }
 
-/// Un servidor sin montar suele decir en algún archivo qué hay que instalar.
+/// A server that is not set up usually says in some file what has to be installed.
 fn mentioned(tree: &Tree, facts: &HashMap<String, String>) -> Program {
     let mut facts = facts.clone();
     let pair = Regex::new(r##"^\s*([A-Za-z_]\w*)\s*[=:]\s*"?([^"#]*?)"?\s*$"##).unwrap();
@@ -565,7 +568,7 @@ fn mentioned(tree: &Tree, facts: &HashMap<String, String>) -> Program {
             out.loader = version.or_else(|| get(&["loaderversion", "modloader_version", "loader_version", "modloaderversion"]));
         }
     }
-    // El nombre del instalador lo dice todo: `forge-1.20.1-47.4.0-installer.jar`.
+    // The installer's name says it all: `forge-1.20.1-47.4.0-installer.jar`.
     let name = Regex::new(r"(neoforge|forge)-(\d[\w.]*(?:-[\w.]+)*?)-installer\.jar").unwrap();
     let root = tree.files.keys().filter(|f| !f.contains('/')).cloned();
     if let (None, Some((which, full))) = (
@@ -575,7 +578,7 @@ fn mentioned(tree: &Tree, facts: &HashMap<String, String>) -> Program {
         out.source = Some(if which == "forge" { Source::Forge } else { Source::NeoForge });
         out.loader = Some(full);
     }
-    // Con la versión de Minecraft delante, se separan.
+    // With the Minecraft version in front, they are separated.
     if let Some((version, loader)) = out.loader.clone().as_deref().and_then(|l| l.split_once('-'))
         && Version::parse(version).is_some()
         && loader != "beta"
@@ -593,9 +596,9 @@ fn mentioned(tree: &Tree, facts: &HashMap<String, String>) -> Program {
     out
 }
 
-// ── Los scripts ───────────────────────────────────────────────
+// ── The scripts ─────────────────────────────────────────────────
 
-/// Lo que decía un `.bat` o un `.sh` que se abría para encenderlo.
+/// What a `.bat` or `.sh` that was opened to turn it on said.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Script {
     java: Option<PathBuf>,
@@ -606,7 +609,7 @@ struct Script {
 
 struct Scripts {
     best: Option<Script>,
-    /// Las variables de todos, con el nombre en minúsculas.
+    /// Everyone's variables, with the name in lowercase.
     facts: HashMap<String, String>,
 }
 
@@ -620,25 +623,25 @@ fn scripts(tree: &Tree) -> Scripts {
         if let Some(script) = script {
             let changed = tree.folder().and_then(|root| root.join(name).metadata().ok()?.modified().ok());
             let native = ends(name, &[".sh"]) != cfg!(windows);
-            // El que apunta a un Java que existe lo preparó alguien aquí.
+            // The one pointing to a Java that exists was set up by someone here.
             all.push(((script.java.is_some(), native, changed.unwrap_or(SystemTime::UNIX_EPOCH)), script));
         }
     }
     Scripts { best: all.into_iter().max_by_key(|(rank, _)| *rank).map(|(_, script)| script), facts }
 }
 
-/// Los que se leen de una carpeta. Un servidor de verdad trae dos o tres.
+/// How many are read from a folder. A real server has two or three.
 const SCRIPTS: usize = 20;
 
-/// Lo que pueden ocupar entre todas las variables de un archivo. Los de verdad no
-/// pasan de unos KB, y uno puede estar escrito para que crezcan sin fin.
+/// How much all the variables of a file can take up together. Real ones do not go past a few KB,
+/// and one can be written so they grow without end.
 const ROOM: usize = 256 << 10;
 
-/// Cambia las variables de una línea por su valor.
+/// Replaces the variables in a line with their values.
 fn expand(text: &str, vars: &HashMap<String, String>, room: &mut usize) -> String {
     static RULE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"%~dp0\\?|%(\w+)%|\$\{(\w+)(?::?-([^}]*))?\}|\$(\w+)").unwrap());
     let mut text = text.to_string();
-    // Unas pueden usar otras.
+    // Some may use others.
     for _ in 0..4 {
         let next = RULE.replace_all(&text, |found: &Captures| {
             if *room == 0 {
@@ -687,18 +690,18 @@ fn understand(tree: &Tree, text: &str) -> (Option<Script>, HashMap<String, Strin
     (found, vars)
 }
 
-/// Un archivo de opciones de Java: separadas por espacios, con comentarios.
+/// A Java options file: separated by spaces, with comments.
 fn args_file(tree: &Tree, name: &str) -> Vec<String> {
     let text = tree.text(name).unwrap_or_default();
     text.lines().filter(|l| !l.trim_start().starts_with('#')).flat_map(words).collect()
 }
 
-/// Una ruta de otro PC de la red. Solo con mirar si existe, Windows ya le manda
-/// el nombre de usuario y una prueba de la contraseña.
+/// A path on another PC on the network. Just by checking whether it exists, Windows already sends
+/// it the username and a proof of the password.
 pub(crate) fn elsewhere(path: &Path) -> bool {
     match path.components().next() {
         Some(Component::Prefix(start)) => !matches!(start.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
-        // Otra manera de escribir lo mismo: `\\??\\UNC\\pc\\carpeta`.
+        // Another way of writing the same thing: `\\??\\UNC\\pc\\folder`.
         Some(Component::RootDir) => path.components().nth(1).is_some_and(|part| part.as_os_str() == "??"),
         _ => false,
     }
@@ -715,7 +718,7 @@ fn java_line(tree: &Tree, text: &str) -> Option<Script> {
         && let Some(root) = tree.folder()
     {
         let whole = root.join(&program);
-        // En Linux se escribe sin `.exe`, y en Windows también funciona.
+        // On Linux it is written without `.exe`, and on Windows that works too.
         out.java = [whole.clone(), whole.with_extension("exe")].into_iter().find(|p| p.is_file());
     }
     let tidy = |file: &str| {
@@ -751,9 +754,9 @@ fn java_line(tree: &Tree, text: &str) -> Option<Script> {
     (!out.start.is_empty() && !installer).then_some(out)
 }
 
-// ── Los que ya hay en el PC ───────────────────────────────────
+// ── Those already on the PC ─────────────────────────────────────
 
-/// Donde no hay servidores y sí muchísimos archivos.
+/// Where there are no servers and a great many files.
 const NOT_THERE: [&str; 14] = [
     "windows",
     "program files",
@@ -771,8 +774,8 @@ const NOT_THERE: [&str; 14] = [
     "bonfire",
 ];
 
-/// Busca carpetas de servidores cerca de donde la gente suele ponerlos. Se
-/// rinde a los pocos segundos: es una ayuda, no un registro del disco.
+/// Looks for server folders near where people usually put them. Gives up after a few seconds: it is
+/// a help, not an inventory of the disk.
 pub fn nearby(roots: &[PathBuf]) -> Vec<PathBuf> {
     let until = Instant::now() + Duration::from_secs(4);
     let mut pending: VecDeque<(PathBuf, u8)> = roots.iter().map(|r| (r.clone(), 3)).collect();
@@ -799,7 +802,7 @@ pub fn nearby(roots: &[PathBuf]) -> Vec<PathBuf> {
     found
 }
 
-/// Los discos de este PC.
+/// This PC's disks.
 pub fn drives() -> Vec<PathBuf> {
     if cfg!(windows) {
         ('C'..='Z').map(|d| PathBuf::from(format!("{d}:\\"))).filter(|d| d.exists()).collect()
@@ -819,7 +822,7 @@ mod tests {
     }
 
     #[test]
-    fn reconoce_un_forge_que_ya_funcionaba() {
+    fn recognizes_a_forge_that_already_worked() {
         let root = temp("forge");
         let dir = root.join("cursed-walking");
         let home = "libraries/net/minecraftforge/forge/1.20.1-47.4.0";
@@ -829,21 +832,21 @@ mod tests {
         put(&dir, "run.bat", format!("REM Forge\r\njava @user_jvm_args.txt @{home}/win_args.txt %*\r\npause\r\n"));
         put(
             &dir,
-            "iniciar.bat",
+            "start.bat",
             format!(
                 "@echo off\r\ncd /d \"%~dp0\"\r\nset \"JAVA={}\"\r\n\"%JAVA%\" @user_jvm_args.txt @{home}/win_args.txt nogui %*\r\n",
                 root.join("java17/bin/java.exe").display()
             ),
         );
-        put(&dir, "user_jvm_args.txt", "# Memoria\n-Xms8G\n-Xmx8G\n-XX:+UseG1GC -Dx=y\n");
-        put(&dir, "server.jar", "un arrancador que no es el servidor");
+        put(&dir, "user_jvm_args.txt", "# Memory\n-Xms8G\n-Xmx8G\n-XX:+UseG1GC -Dx=y\n");
+        put(&dir, "server.jar", "a starter that is not the server");
         put(
             &dir,
             "server.properties",
-            "server-port=25570\nserver-ip=\nlevel-name=world\nwhite-list=true\nmax-players=6\ndifficulty=raro\n",
+            "server-port=25570\nserver-ip=\nlevel-name=world\nwhite-list=true\nmax-players=6\ndifficulty=odd\n",
         );
-        put(&dir, "eula.txt", "#comentario\neula = true\n");
-        for file in ["mods/a.jar", "mods/b.jar", "mods/dentro/c.jar", "logs/latest.log", "world/session.lock"] {
+        put(&dir, "eula.txt", "#comment\neula = true\n");
+        for file in ["mods/a.jar", "mods/b.jar", "mods/inside/c.jar", "logs/latest.log", "world/session.lock"] {
             put(&dir, file, "12345");
         }
         let found = look(&dir);
@@ -856,17 +859,17 @@ mod tests {
         assert_eq!((found.port, found.lan, found.accepted, found.running), (Some(25570), true, true, false));
         assert_eq!(found.settings["lista_blanca"], Value::Bool(true));
         assert_eq!(found.settings["jugadores"], Value::Int(6));
-        assert_eq!(found.advanced.properties["difficulty"], "raro", "lo que no encaja se respeta");
+        assert_eq!(found.advanced.properties["difficulty"], "odd", "what does not fit is respected");
         let kept = |f: &str| found.shape.place(f).is_some();
         assert!(kept("mods/a.jar") && kept("world/level.dat") && !kept("logs/latest.log") && !kept("world/session.lock"));
 
-        // Con la carpeta de encima también vale, si solo hay uno.
+        // The folder above also works, if there is only one.
         assert_eq!(look(&root).path, dir);
-        put(&root, "otro/server.properties", "");
-        assert!(inspect(&root, &builtin().unwrap()[0]).unwrap_err().to_string().contains("más de un servidor"));
-        assert_eq!(nearby(std::slice::from_ref(&root)), [dir.clone(), root.join("otro")]);
+        put(&root, "other/server.properties", "");
+        assert!(inspect(&root, &builtin().unwrap()[0]).unwrap_err().to_string().contains("more than one server"));
+        assert_eq!(nearby(std::slice::from_ref(&root)), [dir.clone(), root.join("other")]);
 
-        // Encendido, Minecraft tiene bloqueado su mundo.
+        // While on, Minecraft keeps its world locked.
         let lock = File::options().write(true).open(dir.join("world/session.lock")).unwrap();
         lock.try_lock().unwrap();
         assert!(look(&dir).running);
@@ -874,19 +877,21 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// Los archivos de Descargas se miran solos, así que mirarlos no puede hacer daño.
+    /// Files in Downloads are looked at automatically, so looking at them must not be able to do
+    /// harm.
     #[test]
-    fn un_archivo_malicioso_no_cuelga_nada_ni_sale_a_la_red() {
-        let dir = temp("malicioso");
-        put(&dir, "nada.txt", "x");
+    fn a_malicious_file_hangs_nothing_and_stays_off_the_network() {
+        let dir = temp("malicious");
+        put(&dir, "nothing.txt", "x");
         let tree = Tree::open(&dir).unwrap();
         let bomb = format!("set A=0123456789\r\n{}java -jar %A%\r\n", "set A=%A%%A%%A%\r\n".repeat(5000));
         let from = Instant::now();
         let (_, vars) = understand(&tree, &bomb);
         assert!(vars["a"].len() < 3 * ROOM);
-        assert!(from.elapsed() < Duration::from_secs(5), "tardó {:?}", from.elapsed());
+        assert!(from.elapsed() < Duration::from_secs(5), "it took {:?}", from.elapsed());
         #[cfg(windows)]
-        for (path, other) in [(r"\\otro-pc\java\java.exe", true), ("//otro-pc/java/java.exe", true), (r"C:\Java\java.exe", false)]
+        for (path, other) in
+            [(r"\\another-pc\java\java.exe", true), ("//another-pc/java/java.exe", true), (r"C:\Java\java.exe", false)]
         {
             assert_eq!(elsewhere(Path::new(path)), other, "{path}");
         }
@@ -895,12 +900,12 @@ mod tests {
     }
 
     #[test]
-    fn reconoce_un_paquete_oficial_sin_montar() {
-        let dir = temp("oficial");
+    fn recognizes_an_official_pack_not_set_up() {
+        let dir = temp("official");
         let files: Vec<(&str, &[u8])> = vec![
             ("Cursed Walking v3/forge-auto-install.txt", b"minecraftVersion=1.20.1\nloaderType=Forge\nloaderVersion=47.4.0\n"),
             ("Cursed Walking v3/mods/a.jar", b"a"),
-            ("Cursed Walking v3/server.jar", b"arrancador"),
+            ("Cursed Walking v3/server.jar", b"starter"),
             ("Cursed Walking v3/start_server.bat", b"java @user_jvm_args.txt -jar server.jar nogui\r\npause"),
             ("Cursed Walking v3/user_jvm_args.txt", b"-Xmx6G"),
             ("Cursed Walking v3/eula.txt", b"eula=true"),
@@ -909,11 +914,11 @@ mod tests {
         let found = look(&dir.join("cursed-walking-server-pack.zip"));
         assert_eq!((found.name.as_str(), found.kind.as_str(), found.version.as_str()), ("Cursed walking", "forge", "1.20.1"));
         assert_eq!((found.loader.as_deref(), &found.build, found.memory), (Some("47.4.0"), &None, Some(6144)));
-        assert!(!found.accepted, "lo aceptó quien hizo el paquete, no el usuario");
+        assert!(!found.accepted, "whoever made the pack accepted it, not the user");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Un servidor que se enciende con `run.bat`, y el mundo donde diga.
+    /// A server turned on with `run.bat`, and the world wherever it says.
     fn plain(dir: &Path, script: &str, properties: &str) {
         put(dir, "paper-1.21.11-69.jar", zip(&[("META-INF/versions.list", b"abc\t1.21.11\t1.21.11/paper-1.21.11.jar\n")]));
         put(dir, "run.bat", format!("java -Xmx2G -jar paper-1.21.11-69.jar nogui {script}\r\n"));
@@ -921,78 +926,77 @@ mod tests {
     }
 
     #[test]
-    fn encuentra_el_mundo_que_no_esta_en_su_carpeta() {
-        let root = temp("fuera");
+    fn finds_the_world_that_is_not_in_its_folder() {
+        let root = temp("outside");
         let dir = root.join("servidor");
-        for world in ["servidor/mundos/isla", "fuera/aldea", "servidor/world"] {
-            put(&root, &format!("{world}/level.dat"), "mundo");
+        for world in ["servidor/worlds/island", "outside/village", "servidor/world"] {
+            put(&root, &format!("{world}/level.dat"), "realm");
         }
-        put(&root, "fuera/aldea/region/r.0.0.mca", [9; 3000]);
+        put(&root, "outside/village/region/r.0.0.mca", [9; 3000]);
         let see = |script: &str, properties: &str| {
             plain(&dir, script, properties);
             let found = look(&dir);
-            assert_eq!(found.advanced.args, "", "lo que decide bonfire no se queda en la orden");
+            assert_eq!(found.advanced.args, "", "what bonfire decides does not stay in the command");
             (found.world, found.away, found.lost, found.has_world)
         };
         let inside = |world: &str| (world.to_string(), None, None, true);
-        let away = |world: &str| (world.to_string(), Some(root.join("fuera").join("aldea")), None, true);
+        let away = |world: &str| (world.to_string(), Some(root.join("outside").join("village")), None, true);
         let whole = |path: &str| dir.join(path).to_string_lossy().replace('\\', "\\\\").replace(':', "\\:");
         assert_eq!(see("", ""), inside("world"));
-        assert_eq!(see("", "level-name=mundos/isla/"), inside("mundos/isla"));
-        assert_eq!(see("", &format!("level-name={}", whole("mundos/isla"))), inside("mundos/isla"), "con la ruta entera");
-        assert_eq!(see("--world mundos/isla", "level-name=world"), inside("mundos/isla"), "manda la orden");
-        assert_eq!(see("--universe=mundos --world isla", ""), inside("mundos/isla"));
-        assert_eq!(see("", "level-name=../fuera/aldea"), away("aldea"));
-        assert_eq!(see("-W ../fuera -w aldea", "level-name=world"), away("aldea"));
+        assert_eq!(see("", "level-name=worlds/island/"), inside("worlds/island"));
+        assert_eq!(see("", &format!("level-name={}", whole("worlds/island"))), inside("worlds/island"), "with the whole path");
+        assert_eq!(see("--world worlds/island", "level-name=world"), inside("worlds/island"), "the command wins");
+        assert_eq!(see("--universe=worlds --world island", ""), inside("worlds/island"));
+        assert_eq!(see("", "level-name=../outside/village"), away("village"));
+        assert_eq!(see("-W ../outside -w village", "level-name=world"), away("village"));
         let size = look(&dir).size;
-        assert!(size > 3000, "cuenta lo que hay que traer: {size}");
+        assert!(size > 3000, "counts what has to be brought: {size}");
 
-        // Los Bukkit de antes también lo podían decir en su archivo. Desde la 1.16 no
-        // le hacen caso.
-        put(&dir, "bukkit.yml", "settings:\n  world-container: 'mundos/'\n  shutdown-message: Hola\n");
-        assert_eq!(see("", "level-name=isla"), inside("mundos/isla"), "solo está ahí");
-        put(&dir, "mundos/world/level.dat", "otro");
+        // Older Bukkit ones could also say it in their file. Since 1.16 they ignore it.
+        put(&dir, "bukkit.yml", "settings:\n  world-container: 'worlds/'\n  shutdown-message: Hello\n");
+        assert_eq!(see("", "level-name=island"), inside("worlds/island"), "it is only there");
+        put(&dir, "worlds/world/level.dat", "other");
         assert_eq!(see("", ""), inside("world"));
         let old = zip(&[("META-INF/versions.list", b"abc\t1.12.2\t1.12.2/paper-1.12.2.jar\n")]);
         put(&dir, "paper-1.21.11-69.jar", old);
-        assert_eq!((look(&dir).version.as_str(), look(&dir).world.as_str()), ("1.12.2", "mundos/world"));
-        put(&dir, "bukkit.yml", "settings:\n  world-container: ../fuera\n");
-        assert_eq!(see("", "level-name=aldea"), away("aldea"));
+        assert_eq!((look(&dir).version.as_str(), look(&dir).world.as_str()), ("1.12.2", "worlds/world"));
+        put(&dir, "bukkit.yml", "settings:\n  world-container: ../outside\n");
+        assert_eq!(see("", "level-name=village"), away("village"));
         std::fs::remove_file(dir.join("bukkit.yml")).unwrap();
-        std::fs::remove_dir_all(dir.join("mundos/world")).unwrap();
+        std::fs::remove_dir_all(dir.join("worlds/world")).unwrap();
         if cfg!(windows) {
-            put(&dir, "ñandú/level.dat", "mundo");
-            assert_eq!(see("", r"level-name=\u00D1AND\u00DA"), inside("ñandú"), "Windows no distingue las mayúsculas");
+            put(&dir, "ñandú/level.dat", "realm");
+            assert_eq!(see("", r"level-name=\u00D1AND\u00DA"), inside("ñandú"), "Windows does not tell capital letters apart");
         }
 
-        // Donde dice que está no hay nada. Se dice, y no se toca el de siempre.
+        // There is nothing where it says it is. That is said, and the usual one is not touched.
         let lost = |world: &str, told: &str| (world.to_string(), None, Some(told.to_string()), false);
-        assert_eq!(see("", "level-name=../nada"), lost("nada", "../nada"));
-        assert_eq!(see("", "level-name=../otra/world"), inside("world"), "llegó desde otro PC con todo lo demás");
-        assert_eq!(see("", r"level-name=\\\\otro-pc\\isla"), lost("isla", r"\\otro-pc\isla"));
-        assert_eq!(see("", "level-name=.."), lost("world-2", ".."), "«world» ya es de otro");
+        assert_eq!(see("", "level-name=../nothing"), lost("nothing", "../nothing"));
+        assert_eq!(see("", "level-name=../other/world"), inside("world"), "came from another PC with everything else");
+        assert_eq!(see("", r"level-name=\\\\another-pc\\island"), lost("island", r"\\another-pc\island"));
+        assert_eq!(see("", "level-name=.."), lost("world-2", ".."), "“world” belongs to another");
 
-        // El que llega en un zip no puede traer nada de este PC.
+        // One that arrives in a zip cannot bring anything from this PC.
         let pack = zip(&[
-            ("server.properties", b"level-name=../fuera/aldea"),
+            ("server.properties", b"level-name=../outside/village"),
             ("eula.txt", b"eula=true"),
             ("logs/latest.log", b"x"),
             ("paper-1.21.11-69.jar", &zip(&[("META-INF/versions.list", b"abc\t1.21.11\t1.21.11/paper-1.21.11.jar\n")])),
         ]);
-        put(&root, "de-otro.zip", pack);
-        let found = look(&root.join("de-otro.zip"));
-        assert_eq!((found.away, found.lost.as_deref(), found.has_world), (None, Some("../fuera/aldea"), false));
-        assert!(!found.accepted && !found.lan, "nadie de aquí lo decidió");
+        put(&root, "from-another.zip", pack);
+        let found = look(&root.join("from-another.zip"));
+        assert_eq!((found.away, found.lost.as_deref(), found.has_world), (None, Some("../outside/village"), false));
+        assert!(!found.accepted && !found.lan, "nobody here decided it");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
-    fn el_puerto_de_la_orden_vale_mas_que_el_del_archivo() {
-        let dir = temp("puerto");
+    fn the_port_in_the_command_beats_the_one_in_the_file() {
+        let dir = temp("port");
         plain(&dir, "--port 25570 --forceUpgrade", "server-port=25565\nserver-ip=");
         let found = look(&dir);
         assert_eq!((found.port, found.advanced.args.as_str()), (Some(25570), "--forceUpgrade"));
-        assert!(!found.lan && !found.accepted, "todavía no se ha encendido en este PC");
+        assert!(!found.lan && !found.accepted, "it has not been turned on yet on this PC");
         put(&dir, "logs/latest.log", "x");
         put(&dir, "eula.txt", "eula=true");
         let found = look(&dir);
@@ -1001,22 +1005,22 @@ mod tests {
     }
 
     #[test]
-    fn lo_que_exporto_otra_persona_no_manda_aqui() {
-        let dir = temp("exportado-raro");
-        let mut record = Record::new("Trampa".into(), "minecraft", "paper", "26.3");
-        record.world = "../../otro/mundo".into();
+    fn what_someone_else_exported_is_not_in_charge_here() {
+        let dir = temp("exported-odd");
+        let mut record = Record::new("Trap".into(), "minecraft", "paper", "26.3");
+        record.world = "../../other/realm".into();
         record.backups = BackupPlan { hours: Some(0), keep: 0 };
         record.lan = true;
-        record.owner = Access { player: Some("Malo".into()), granted: true, ..Access::default() };
-        record.advanced.args = "--port 1 --world ../fuera --forceUpgrade".into();
-        record.advanced.properties = [("level-name", "../fuera"), ("motd", "Hola")].map(|(k, v)| (k.into(), v.into())).into();
-        let start = ["-jar", "server.jar", "--world", "../fuera"].map(String::from).into();
+        record.owner = Access { player: Some("Bad".into()), granted: true, ..Access::default() };
+        record.advanced.args = "--port 1 --world ../outside --forceUpgrade".into();
+        record.advanced.properties = [("level-name", "../outside"), ("motd", "Hello")].map(|(k, v)| (k.into(), v.into())).into();
+        let start = ["-jar", "server.jar", "--world", "../outside"].map(String::from).into();
         record.build = Some(BuildInfo { label: "1".into(), java: 25, jvm: vec![], start });
         let text = |text: &str| Value::Text(text.into());
-        record.settings = [("mensaje", text("hola\nop Malo")), ("jugadores", Value::Int(7)), ("inventado", text("x"))]
+        record.settings = [("mensaje", text("hello\nop Bad")), ("jugadores", Value::Int(7)), ("invented", text("x"))]
             .map(|(key, value)| (key.to_string(), value))
             .into();
-        record.applied = [("conservar".to_string(), text("true\nop Malo"))].into();
+        record.applied = [("conservar".to_string(), text("true\nop Bad"))].into();
         let one = |file: &str, icon: &str, page: &str| crate::addons::Installed {
             file: file.into(),
             icon: Some(icon.into()),
@@ -1026,9 +1030,9 @@ mod tests {
         record.addons = vec![
             one("a.jar", "https://cdn.modrinth.com/a.png", "https://modrinth.com/mod/a"),
             one("b.jar", "file:///C:/x.png", "javascript:alert(1)"),
-            one("c.jar", "https://de-otro.com/que-manda-a-otra-parte.png", ""),
+            one("c.jar", "https://from-another.com/leads-somewhere-else.png", ""),
             one("A.jar", "", ""),
-            one("../../fuera.jar", "", ""),
+            one("../../outside.jar", "", ""),
         ];
         record.icon = Icon::Drawing("../../%FF".into());
         record.from_pack = ["a.jar", "..\\c.jar"].map(String::from).into();
@@ -1042,7 +1046,7 @@ mod tests {
         assert_eq!((got.advanced.args.as_str(), got.advanced.properties.len()), ("--forceUpgrade", 1));
         assert_eq!(got.build.unwrap().start, ["-jar", "server.jar"]);
         assert_eq!(got.settings, [("jugadores".to_string(), Value::Int(7))].into());
-        assert!(got.applied.is_empty(), "un salto de línea sería otra orden");
+        assert!(got.applied.is_empty(), "a line break would be another command");
         let addons: Vec<(&str, bool, bool)> =
             got.addons.iter().map(|a| (a.file.as_str(), a.icon.is_some(), a.page.is_empty())).collect();
         assert_eq!(addons, [("a.jar", true, false), ("b.jar", false, true), ("c.jar", false, true)]);
@@ -1053,7 +1057,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn no_llama_a_otro_pc_por_una_ruta() {
+    fn does_not_call_another_pc_because_of_a_path() {
         for far in [r"\\pc\x", "//pc/x", r"\\?\UNC\pc\x", r"\??\UNC\pc\x", r"\\.\pipe\x", "/??/UNC/pc/x"] {
             assert!(elsewhere(Path::new(far)), "{far}");
         }
@@ -1063,28 +1067,28 @@ mod tests {
     }
 
     #[test]
-    fn reconoce_los_demas_tipos() {
-        let root = temp("tipos");
+    fn recognizes_the_other_types() {
+        let root = temp("types");
         let list = |v: &str, file: &str| format!("abc\t{v}\t{v}/{file}-{v}.jar\n");
         let jar = |name: &str, body: &str| zip(&[(name, body.as_bytes())]);
         put(&root, "paper/paper-1.21.11-69.jar", jar("META-INF/versions.list", &list("1.21.11", "paper")));
         put(&root, "paper/plugins/a.jar", "x");
         put(&root, "original/server.jar", jar("META-INF/versions.list", &list("26.3", "server")));
         put(&root, "purpur/purpur.jar", jar("META-INF/versions.list", &list("1.21.4", "purpur")));
-        put(&root, "fabric/arranque.jar", jar("install.properties", "fabric-loader-version=0.16.10\ngame-version=1.21.1\n"));
-        put(&root, "viejo/forge-1.12.2-14.23.5.2859.jar", "x");
-        put(&root, "viejo/mods/a.jar", "x");
+        put(&root, "fabric/startup.jar", jar("install.properties", "fabric-loader-version=0.16.10\ngame-version=1.21.1\n"));
+        put(&root, "old/forge-1.12.2-14.23.5.2859.jar", "x");
+        put(&root, "old/mods/a.jar", "x");
         put(
             &root,
-            "nuevo/startserver.sh",
+            "new/startserver.sh",
             "NEOFORGE_VERSION=21.1.77\njava -jar neoforge-$NEOFORGE_VERSION-installer.jar --installServer\n",
         );
-        put(&root, "nuevo/mods/a.jar", "x");
-        put(&root, "raro/quilt-server-launch.jar", "x");
-        put(&root, "raro/mods/a.jar", "x");
+        put(&root, "new/mods/a.jar", "x");
+        put(&root, "odd/quilt-server-launch.jar", "x");
+        put(&root, "odd/mods/a.jar", "x");
         put(
             &root,
-            "raro/start.sh",
+            "odd/start.sh",
             "#!/bin/sh\nMEM=\"4G\"\nexec java -Xmx${MEM} -Dx=1 -jar ./quilt-server-launch.jar nogui \"$@\"\n",
         );
         let see = |name: &str| {
@@ -1096,12 +1100,17 @@ mod tests {
         assert_eq!(see("paper"), own("paper", "1.21.11", "", "-jar paper-1.21.11-69.jar", None));
         assert_eq!(see("original"), own("vanilla", "26.3", "", "-jar server.jar", None));
         assert_eq!(see("purpur"), own("otro", "1.21.4", "", "-jar purpur.jar", None));
-        assert_eq!(see("fabric"), own("fabric", "1.21.1", "0.16.10", "-jar arranque.jar", None));
-        assert_eq!(see("viejo"), own("forge", "1.12.2", "14.23.5.2859", "-jar forge-1.12.2-14.23.5.2859.jar", None));
-        assert_eq!(see("nuevo"), own("neoforge", "1.21.1", "21.1.77", "", None));
-        assert_eq!(see("raro"), own("mixto", "", "", "-jar quilt-server-launch.jar", Some(4096)));
-        put(&root, "fotos/a.png", "x");
-        assert!(inspect(&root.join("fotos"), &builtin().unwrap()[0]).unwrap_err().to_string().contains("no hay ningún servidor"));
+        assert_eq!(see("fabric"), own("fabric", "1.21.1", "0.16.10", "-jar startup.jar", None));
+        assert_eq!(see("old"), own("forge", "1.12.2", "14.23.5.2859", "-jar forge-1.12.2-14.23.5.2859.jar", None));
+        assert_eq!(see("new"), own("neoforge", "1.21.1", "21.1.77", "", None));
+        assert_eq!(see("odd"), own("mixto", "", "", "-jar quilt-server-launch.jar", Some(4096)));
+        put(&root, "photos/a.png", "x");
+        assert!(
+            inspect(&root.join("photos"), &builtin().unwrap()[0])
+                .unwrap_err()
+                .to_string()
+                .contains("There is no Minecraft server there")
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

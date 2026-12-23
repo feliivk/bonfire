@@ -1,4 +1,4 @@
-//! El motor de bonfire: crea, arranca y cuida los servidores.
+//! The bonfire engine: creates, starts and looks after the servers.
 
 mod accounts;
 pub mod addons;

@@ -1,5 +1,5 @@
-//! Lo que sale al pulsar el nombre de bonfire: qué versión es y cómo ponerlo al
-//! día sin volver a instalarlo.
+//! What comes up when the bonfire name is clicked: which version this is and how to update it
+//! without installing it again.
 
 use crate::app::{SNAP, any_on, turning_off};
 use crate::ui::{Dialog, Icon, Link, Wait, attempt, icon, reveal};
@@ -7,6 +7,7 @@ use crate::{engine, program, window};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use engine::update::{self, Fresh, VERSION};
+use i18n::{Language, t};
 use std::time::Duration;
 use tokio::time::sleep;
 
@@ -16,7 +17,7 @@ enum Look {
     Current,
     Fresh(Fresh),
     Failed(String),
-    /// Cambiando el programa. Al terminar se cierra y se abre el nuevo.
+    /// Swapping the program. When it is done, it closes and the new one opens.
     Installing,
 }
 
@@ -34,7 +35,7 @@ async fn look() {
     let found = match engine().look_for_update(program()).await {
         Ok(Some(fresh)) => Look::Fresh(fresh),
         Ok(None) => Look::Current,
-        // Sin internet, la novedad que ya se conocía sigue valiendo.
+        // Without internet, the news already known still holds.
         Err(_) if matches!(*LOOK.peek(), Look::Fresh(_)) => return,
         Err(e) => Look::Failed(engine::explain(&e)),
     };
@@ -43,10 +44,10 @@ async fn look() {
     }
 }
 
-/// Mira al abrir y de vez en cuando, sin decir nada si no hay novedades.
+/// Checks on opening and every now and then, saying nothing if there is no news.
 pub fn use_updates() {
     use_future(|| async {
-        // La ventana ya está abierta: esta versión funciona y la de antes sobra.
+        // The window is already open: this version works and the previous one is not needed.
         update::tidy(program());
         loop {
             look().await;
@@ -62,7 +63,7 @@ fn install(fresh: Fresh) {
         let work = async move { engine().install_update(&fresh, program(), &|_, _| {}).await };
         match attempt(work).await {
             Some(()) => window::leave(Some(program())).await,
-            // Puede que la publicaran a medias: se mira otra vez cómo está.
+            // It may have been published half done: check again how it stands.
             None => {
                 *LOOK.write() = back;
                 look().await;
@@ -71,14 +72,14 @@ fn install(fresh: Fresh) {
     });
 }
 
-/// Solo aparece cuando hay una versión nueva esperando.
+/// Only shows up when a new version is waiting.
 #[component]
 pub fn UpdateButton() -> Element {
     let Look::Fresh(fresh) = LOOK() else { return rsx! {} };
     rsx! {
         button { class: "btn btn-main", onclick: move |_| show(),
             Icon { svg: icon::DOWNLOAD }
-            span { "Actualizar a la {fresh.notice.version}" }
+            span { {t!("Update to {version}", version = fresh.notice.version)} }
         }
     }
 }
@@ -97,26 +98,26 @@ pub fn About() -> Element {
         }
     };
     rsx! {
-        Dialog { title: "bonfire {VERSION}", onclose: close,
+        Dialog { title: format!("bonfire {VERSION}"), onclose: close,
             div { class: "update", role: "status",
                 match LOOK() {
                     Look::Searching => rsx! {
-                        p { class: "muted", "Buscando una versión nueva" }
+                        p { class: "muted", {t!("Looking for a new version")} }
                         Wait {}
                     },
                     Look::Current => rsx! {
-                        p { class: "muted", "No hay una versión más nueva." }
-                        button { r#type: "button", class: "btn btn-s", onclick: move |_| again(), "Buscar otra vez" }
+                        p { class: "muted", {t!("There is no newer version.")} }
+                        button { r#type: "button", class: "btn btn-s", onclick: move |_| again(), {t!("Check again")} }
                     },
                     Look::Failed(why) => rsx! {
                         p { class: "muted", "{why}" }
-                        button { r#type: "button", class: "btn btn-s", onclick: move |_| again(), "Reintentar" }
+                        button { r#type: "button", class: "btn btn-s", onclick: move |_| again(), {t!("Try again")} }
                     },
                     Look::Fresh(fresh) => rsx! {
                         div { class: "stack-s",
-                            h3 { "Ya está la versión {fresh.notice.version}" }
+                            h3 { {t!("Version {version} is here", version = fresh.notice.version)} }
                             ul { class: "news",
-                                for (i, note) in fresh.notice.notes.clone().into_iter().enumerate() {
+                                for (i, note) in fresh.notice.told(Language::current()).to_vec().into_iter().enumerate() {
                                     li { key: "{i}", "{note}" }
                                 }
                             }
@@ -125,56 +126,57 @@ pub fn About() -> Element {
                             }
                         }
                         if cfg!(windows) {
-                            // Sin esto, el foco se queda en la lista de novedades.
+                            // Without this, the focus stays on the list of changes.
                             button { r#type: "button", class: "btn btn-main", autofocus: true, onclick: move |_| install(fresh.clone()),
-                                if any_on(&SNAP.read()) { "Apagar y actualizar" } else { "Actualizar" }
+                                if any_on(&SNAP.read()) { {t!("Turn off and update")} } else { {t!("Update")} }
                             }
                         } else {
-                            // En Linux el programa es de un paquete, y se cambia con él.
-                            Link { page: update::PAGE.to_string(), class: "btn btn-main", "Descargarla" }
+                            // On Linux the program belongs to a package, and is changed along with
+                            // it.
+                            Link { page: update::PAGE.to_string(), class: "btn btn-main", {t!("Download it")} }
                         }
                     },
                     Look::Installing => rsx! {
-                        p { class: "muted", "Poniendo la versión nueva. La ventana se cierra y se vuelve a abrir sola." }
+                        p { class: "muted", {t!("Installing the new version. The window closes and opens again by itself.")} }
                         Wait {}
                     },
                 }
             }
             if !busy {
-                p { class: "small muted", "Tus servidores, sus copias y tus ajustes están en una sola carpeta de este PC. Actualizar no los toca." }
+                p { class: "small muted", {t!("Your servers, their backups and your settings are in a single folder on this PC. Updating doesn't touch them.")} }
                 div { class: "row",
                     button { r#type: "button", class: "btn btn-s", onclick: move |_| reveal(engine().folder()),
                         Icon { svg: icon::FOLDER }
-                        "Abrir la carpeta"
+                        {t!("Open the folder")}
                     }
                 }
                 p { class: "small muted",
-                    "Software libre (AGPL-3.0). "
-                    Link { page: update::CODE.to_string(), class: "link link-whole", "Ver el código" }
+                    {t!("Free software (AGPL-3.0).")} " "
+                    Link { page: update::CODE.to_string(), class: "link link-whole", {t!("See the code")} }
                 }
                 details { ontoggle: move |_| reading.set(true),
-                    summary { class: "link", "Licencias de letras, iconos y librerías" }
-                    // Son miles de líneas: solo están si alguien las abre.
+                    summary { class: "link", {t!("Licenses of fonts, icons and libraries")} }
+                    // Thousands of lines: they are only there if someone opens them.
                     if reading() {
                         pre { {LICENCES} }
                     }
                 }
                 div { class: "row row-end",
-                    button { r#type: "button", class: "btn btn-quiet", onclick: move |_| close(()), "Cerrar" }
+                    button { r#type: "button", class: "btn btn-quiet", onclick: move |_| close(()), {t!("Close")} }
                 }
             }
         }
     }
 }
 
-/// Abre la ventana y vuelve a mirar.
+/// Opens the window and checks again.
 pub fn show() {
     *OPEN.write() = true;
     again();
 }
 
 fn again() {
-    // Con una novedad a la vista se mira sin quitarla.
+    // With an update in view, it checks without removing it.
     if matches!(*LOOK.peek(), Look::Current | Look::Failed(_)) {
         *LOOK.write() = Look::Searching;
     }

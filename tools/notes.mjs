@@ -1,18 +1,15 @@
-// Lo que cuenta la página de una versión en GitHub: su apartado de CHANGELOG.md y qué
-// archivo es para quién.
+// What a version's page on GitHub says: its section of CHANGELOG.md and which file is for whom.
 //
-//   node tools/notes.mjs 0.3.7
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+// node tools/notes.mjs 0.3.7
+import { changes } from './changes.mjs';
 
-const version = process.argv[2];
-const parts = readFileSync(join(import.meta.dirname, '../CHANGELOG.md'), 'utf8').split(/^## /m).slice(1);
-const at = parts.findIndex(part => part.split(/\s/, 1)[0] === version);
+const version = process.argv[2], all = changes('CHANGELOG.md');
+const at = all.findIndex(one => one.version === version);
 if (at < 0) {
-  console.error(`Falta la ${version} en CHANGELOG.md`);
+  console.error(`There is no ${version} in CHANGELOG.md`);
   process.exit(1);
 }
-const told = parts[at].split('\n').slice(1).join('\n').trim(), before = parts[at + 1]?.split(/\s/, 1)[0];
+const told = all[at].text, before = all[at + 1]?.version;
 const page = 'https://github.com/feliivk/bonfire';
 console.log(`${told}
 

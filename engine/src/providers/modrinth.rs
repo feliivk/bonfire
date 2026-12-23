@@ -1,4 +1,4 @@
-//! Modrinth: mods, plugins y modpacks, sin clave.
+//! Modrinth: mods, plugins and modpacks, without a key.
 
 use super::{Detail, PAGE, Project, Provider, Query, Shop, Sort, Upload, local};
 use crate::addons::safe_name;
@@ -6,6 +6,7 @@ use crate::http::{Download, Hash, encode};
 use crate::text;
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use i18n::t;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -80,10 +81,10 @@ struct Hashes {
     sha512: String,
 }
 
-/// Un archivo publicado, con las dos huellas que pide un paquete para launchers.
+/// A published file, with the two hashes a package for launchers asks for.
 #[derive(Debug)]
 pub(crate) struct Piece {
-    /// El nombre del mod. `name` es el de su archivo.
+    /// The mod's name. `name` is its file's.
     pub title: String,
     pub name: String,
     pub url: String,
@@ -143,7 +144,7 @@ impl From<Entry> for Project {
 }
 
 impl Release {
-    /// El principal: también suele haber código fuente y otras cosas.
+    /// The main one: there is usually also source code and other things.
     fn main(&mut self) -> Option<File> {
         let index = self.files.iter().position(|f| f.primary).unwrap_or(0);
         (index < self.files.len()).then(|| self.files.swap_remove(index))
@@ -224,9 +225,9 @@ impl Shop<'_> {
     pub(super) async fn modrinth_detail(&self, id: &str) -> Result<Detail> {
         let entry: Entry = self.http.json(&format!("{}/v2/project/{id}", self.at.modrinth)).await?;
         let links = [
-            ("Código", entry.source_url),
-            ("Ayuda", entry.wiki_url),
-            ("Fallos", entry.issues_url),
+            (t!("Code"), entry.source_url),
+            (t!("Help"), entry.wiki_url),
+            (t!("Issues"), entry.issues_url),
             ("Discord", entry.discord_url),
         ];
         Ok(Detail { body: text::blocks(&entry.body), links: text::safe_links(links) })
@@ -247,7 +248,7 @@ impl Shop<'_> {
         Ok(self.http.json::<Release>(&format!("{}/v2/version/{id}", self.at.modrinth)).await?.into())
     }
 
-    /// De muchas huellas a la vez, qué archivo publicado es cada una.
+    /// From many hashes at once, which published file each one is.
     pub(super) async fn modrinth_identify(&self, hashes: &[String]) -> Result<HashMap<usize, (Project, Upload)>> {
         let mut found: HashMap<usize, Upload> = HashMap::new();
         for (block, some) in hashes.chunks(200).enumerate() {
@@ -256,7 +257,7 @@ impl Shop<'_> {
             let answer: HashMap<String, Release> = self.http.post(&url, &body).await?;
             for (hash, mut release) in answer {
                 let Some(at) = some.iter().position(|h| h.eq_ignore_ascii_case(&hash)) else { continue };
-                // Una versión puede traer varios archivos; interesa este.
+                // A version can bring several files; this is the one that matters.
                 release.files.iter_mut().for_each(|f| f.primary = f.hashes.sha512.eq_ignore_ascii_case(&hash));
                 found.insert(block * 200 + at, release.into());
             }
@@ -275,19 +276,19 @@ impl Shop<'_> {
         let mut found = vec![];
         for some in ids.chunks(100) {
             let url = format!("{}/v2/projects?ids={}", self.at.modrinth, list(some)?);
-            let entries: Vec<Entry> = self.http.json(&url).await.context("No se pudieron leer los nombres de los mods")?;
+            let entries: Vec<Entry> = self.http.json(&url).await.context(t!("Couldn't read the names of the mods"))?;
             found.extend(entries);
         }
         Ok(found)
     }
 
-    /// De los mods de un servidor, los que también van en el Minecraft de quien
-    /// juega. Los opcionales entran: entre ellos están las bibliotecas de otros.
+    /// Of a server's mods, the ones that also go in the player's Minecraft. Optional ones are
+    /// included: among them are other mods' libraries.
     pub(crate) async fn for_players(&self, uploads: &[String]) -> Result<Vec<Piece>> {
         let mut releases: Vec<Release> = vec![];
         for some in uploads.chunks(100) {
             let url = format!("{}/v2/versions?ids={}", self.at.modrinth, list(some)?);
-            releases.extend(self.http.json::<Vec<Release>>(&url).await.context("No se pudo preguntar por los mods")?);
+            releases.extend(self.http.json::<Vec<Release>>(&url).await.context(t!("Couldn't ask about the mods"))?);
         }
         let entries = self.entries(releases.iter().map(|r| r.project_id.clone()).collect()).await?;
         let useless = |id: &str| entries.iter().any(|e| e.id == id && e.client_side == "unsupported");

@@ -1,47 +1,47 @@
-//! Cuando sus mods no dejan encender un servidor: cuáles son y qué cambiar para
-//! que abra.
+//! When its mods do not let a server turn on: which ones they are and what to change so it opens.
 
 use crate::addons::{self, Addon};
 use crate::engine::Engine;
 use crate::profile::LogRules;
 use crate::server::{Phase, Record, Trouble};
 use anyhow::{Result, bail};
+use i18n::t;
 
-/// Los mods de los que habla un arranque que no salió bien.
+/// The mods mentioned by a startup that did not go well.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Clues {
-    /// Los que fallaron: su nombre interno o el que enseñan.
+    /// Those that failed: their internal name or the one they show.
     failed: Vec<String>,
-    /// Lo que falta y quién lo pide, con sus nombres internos.
+    /// What is missing and who asks for it, with their internal names.
     lacks: Vec<(String, String)>,
 }
 
-/// Lo que se puede hacer para que abra.
+/// What can be done so it opens.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Fix {
     pub why: Why,
-    /// Los archivos que cambian. Vacío si desde aquí no se puede arreglar.
+    /// The files that change. Empty if it cannot be fixed from here.
     pub files: Vec<String>,
-    /// De quién se habla.
+    /// Who is being talked about.
     pub names: Vec<String>,
-    /// Los que lo necesitan.
+    /// Those that need it.
     pub needed: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Why {
-    /// Otros lo piden, y está apagado.
+    /// Others ask for it, and it is off.
     Off,
-    /// Otros lo piden, y no está.
+    /// Others ask for it, and it is not there.
     Missing,
-    /// Es solo para el PC de quien juega.
+    /// It is only for the player's PC.
     ForPlayers,
-    /// Se rompió al arrancar.
+    /// It broke on startup.
     Failed,
 }
 
-/// Si al apagar uno caen más que estos, es una pieza de casi todo y apagarla no
-/// arregla nada.
+/// If turning off one takes down more than these, it is a piece of nearly everything and turning it
+/// off fixes nothing.
 const MOST: usize = 8;
 
 impl Clues {
@@ -61,11 +61,11 @@ impl Clues {
         }
     }
 
-    /// Lo que falta es seguro: lo dice el propio cargador de mods.
+    /// What is missing is certain: the mod loader itself says it.
     pub fn missing(&self, all: &[Addon], loaders: &[String]) -> Option<Fix> {
         let has = |on: bool, id: &str| all.iter().find(|a| a.enabled == on && a.info.has(id));
-        // Está puesto y el cargador lo deja fuera, porque es solo para jugar.
-        // Entonces quien lo pide también lo es.
+        // It is installed and the loader leaves it out, because it is only for playing. Then
+        // whatever asks for it is too.
         let skipped = |id: &str| has(true, id).is_some_and(|a| a.info.client_only);
         let useless = |file: &str| self.lacks.iter().any(|(id, by)| skipped(id) && has(true, by).is_some_and(|a| a.file == file));
         let files = addons::only_for_players(&able(all), loaders, &useless);
@@ -79,7 +79,7 @@ impl Clues {
         if wanted.is_empty() || !absent.is_empty() {
             return (!wanted.is_empty()).then_some(Fix { why: Why::Missing, files: vec![], names: absent, needed });
         }
-        // Los que se encienden pueden pedir otros que también están apagados.
+        // Those being turned on may ask for others that are also off.
         let mut on: Vec<&Addon> = wanted.iter().filter_map(|id| has(false, id)).collect();
         let mut at = 0;
         while at < on.len() {
@@ -93,8 +93,8 @@ impl Clues {
         Some(Fix { why: Why::Off, files, names: once(wanted.iter().map(called)), needed })
     }
 
-    /// Cuando no lo dice, casi siempre es un mod que en un servidor sobra, aunque
-    /// el que se queje sea otro.
+    /// When it does not say, it is almost always a mod that is not needed on a server, even if the
+    /// one complaining is another.
     pub fn guess(&self, all: &[Addon], loaders: &[String]) -> Option<Fix> {
         let all = &able(all);
         let told = |file: &str| all.iter().any(|a| a.file == file && a.record.as_ref().is_some_and(|r| r.for_players));
@@ -116,8 +116,8 @@ impl Clues {
     }
 }
 
-/// Los que un servidor carga. Los que dicen por dentro que son solo para jugar
-/// se los salta: ni fallan ni le sirven a nadie.
+/// Those a server loads. It skips those that say inside they are only for playing: they neither
+/// fail nor are of use to anyone.
 fn able(all: &[Addon]) -> Vec<Addon> {
     all.iter().filter(|a| !a.info.client_only).cloned().collect()
 }
@@ -132,12 +132,12 @@ fn once(all: impl Iterator<Item = String>) -> Vec<String> {
 }
 
 impl Engine {
-    /// Hace lo que propone el aviso de la última caída y vuelve a encender.
+    /// Does what the last crash notice proposes and turns it on again.
     pub async fn mend(&self, id: &str) -> Result<()> {
         let server = self.server(id)?;
         let fix = match &server.state().phase {
             Phase::Crashed(Trouble { fix: Some(fix), .. }) if !fix.files.is_empty() => fix.clone(),
-            _ => bail!("Ya no hay nada que cambiar. Prueba a encenderlo."),
+            _ => bail!(t!("There is nothing left to change. Try turning it on.")),
         };
         let (on, files) = (fix.why == Why::Off, &fix.files);
         let note = |r: &mut Record| r.addons.iter_mut().filter(|a| files.contains(&a.file)).for_each(|a| a.waiting = false);
@@ -178,8 +178,8 @@ mod tests {
     }
 
     #[test]
-    fn dice_que_mod_falta_y_lo_enciende_si_esta_apagado() {
-        // Así fue de verdad, en Forge 1.20.1.
+    fn says_which_mod_is_missing_and_turns_it_on_if_off() {
+        // This is how it really went, on Forge 1.20.1.
         let lines = "[22Dec2026 05:24:37.874] [main/ERROR] [net.minecraftforge.fml.loading.ModSorter/LOADING]: Missing or unsupported mandatory dependencies:
 \tMod ID: 'architectury', Requested by: 'kubejs', Expected range: '[9.1.12,)', Actual version: '[MISSING]'
 \tMod ID: 'architectury', Requested by: 'ftblibrary', Expected range: '[9.0.8,)', Actual version: '[MISSING]'";
@@ -194,17 +194,17 @@ mod tests {
             (found.why, found.names, found.needed),
             (Why::Off, vec!["Architectury".into()], vec!["KubeJS".into(), "FTB Library".into()])
         );
-        assert_eq!(found.files, ["architectury.jar", "base.jar"], "y lo que ese necesita");
+        assert_eq!(found.files, ["architectury.jar", "base.jar"], "and what that one needs");
         all.remove(2);
         let found = fix(&all, lines).unwrap();
         assert_eq!((found.why, found.names, found.files.len()), (Why::Missing, vec!["architectury".into()], 0));
 
-        // Con una versión que no sirve no falta: se deja lo que diga la consola.
+        // With a version that will not do, it is not missing: whatever the console says is left.
         assert_eq!(fix(&all, &lines.replace("[MISSING]", "9.0.1")), None);
     }
 
     #[test]
-    fn entiende_lo_que_falta_en_fabric() {
+    fn understands_what_is_missing_on_fabric() {
         let found = |line: &str| fix(&[addon("lithium", "Lithium", &[], true)], line).map(|f| (f.why, f.names, f.needed));
         let told = |needs: &str| Some((Why::Missing, vec![needs.to_string()], vec!["Lithium".to_string()]));
         assert_eq!(
@@ -221,8 +221,8 @@ mod tests {
     }
 
     #[test]
-    fn primero_culpa_a_los_que_en_un_servidor_sobran() {
-        // Así fue de verdad: se quejaba Create, y el culpable era otro.
+    fn blames_first_those_not_needed_on_a_server() {
+        // This is how it really went: Create was complaining, and the culprit was another one.
         let lines = "[05:28:52] [main/ERROR] [minecraft/Main]: Failed to start the minecraft server
 net.minecraftforge.fml.LoadingFailedException: Loading errors encountered: [
 \tCreate (create) has failed to load correctly
@@ -243,26 +243,26 @@ net.minecraftforge.fml.LoadingFailedException: Loading errors encountered: [
         let found =
             fix(&all, "Caused by: net.minecraftforge.fml.ModLoadingException: Steam & Rails has class loading errors").unwrap();
         assert_eq!((found.names, found.files), (vec!["Steam & Rails".into()], vec!["steam.jar".into()]));
-        assert_eq!(fix(&all, "[05:28:52] [main/ERROR] [mixin/]: algo sin importancia"), None);
+        assert_eq!(fix(&all, "[05:28:52] [main/ERROR] [mixin/]: something unimportant"), None);
     }
 
     #[test]
-    fn no_culpa_a_un_mod_si_se_sabe_que_fue_otra_cosa() {
-        let mut luces = addon("luces", "Luces", &[], true);
-        luces.record = Some(Installed { for_players: true, file: "luces.jar".into(), ..Default::default() });
+    fn does_not_blame_a_mod_if_it_was_something_else() {
+        let mut lights = addon("lights", "Lights", &[], true);
+        lights.record = Some(Installed { for_players: true, file: "lights.jar".into(), ..Default::default() });
         let blames = |all: &[Addon], line: &str| fix(all, line).map(|f| f.files);
-        let all = [luces.clone()];
+        let all = [lights.clone()];
         assert_eq!(blames(&all, "[21:46:05] [main/WARN] [minecraft/Main]: **** FAILED TO BIND TO PORT!"), None);
-        // Java lo escribió por su cuenta, y Forge le puso algo delante a cada línea.
+        // Java wrote it on its own, and Forge put something in front of every line.
         let real = "[22Dec2026 05:27:17.785] [main/INFO] [STDERR/]: [java.lang.Throwable:printStackTrace:-1]: Caused by: \
                     java.lang.RuntimeException: Attempted to load class net/minecraft/client/gui/screens/Screen for invalid dist DEDICATED_SERVER";
-        assert_eq!(blames(&all, real), Some(vec!["luces.jar".into()]));
+        assert_eq!(blames(&all, real), Some(vec!["lights.jar".into()]));
 
-        // El cargador se salta los que dicen por dentro que son solo para jugar.
-        luces.info = Arc::new(JarInfo { client_only: true, ..(*luces.info).clone() });
-        assert_eq!(blames(&[luces.clone()], real), None);
-        let lines = "\t - Mod 'Menú' (menu) 1.0 requires any version of luces, which is disabled for this environment (client/server only)!";
-        let found = fix(&[luces, addon("menu", "Menú", &["luces"], true)], lines).unwrap();
+        // The loader skips those that say inside they are only for playing.
+        lights.info = Arc::new(JarInfo { client_only: true, ..(*lights.info).clone() });
+        assert_eq!(blames(&[lights.clone()], real), None);
+        let lines = "\t - Mod 'Menú' (menu) 1.0 requires any version of lights, which is disabled for this environment (client/server only)!";
+        let found = fix(&[lights, addon("menu", "Menú", &["lights"], true)], lines).unwrap();
         assert_eq!((found.why, found.files), (Why::ForPlayers, vec!["menu.jar".into()]));
     }
 }

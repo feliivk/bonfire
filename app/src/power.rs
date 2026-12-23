@@ -1,4 +1,4 @@
-//! Encender y apagar, desde la portada, el menú o la página del servidor.
+//! Turning on and off, from the home page, the menu or the server page.
 
 use crate::app::SNAP;
 use crate::ui::{Confirm, attempt};
@@ -7,24 +7,25 @@ use anyhow::Result;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use engine::Phase;
+use i18n::t;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Do {
     Install,
     Start,
-    /// Sin guardar antes el mundo, aunque lo pueda perder.
+    /// Without saving the world first, even though it may be lost.
     StartUnsaved,
     Stop,
     Restart,
 }
 
-/// Con un doble clic, el segundo caería en el botón que sustituye al primero.
+/// With a double click, the second one would land on the button that replaces the first.
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 static PRESSED: GlobalSignal<Option<(String, Instant)>> = Signal::global(|| None);
 static ASKING: GlobalSignal<Option<(Do, String)>> = Signal::global(|| None);
 
-/// Lo enciende. Si falla al arrancar, ya lo cuenta su página.
+/// Turns it on. If it fails to start, its page reports it.
 async fn start(id: &str, unsaved: bool) -> Result<()> {
     let result = if unsaved { engine().start_unsaved(id).await } else { engine().start(id).await };
     let told = |s: &engine::ServerView| s.id == id && matches!(s.phase, Phase::Crashed(_));
@@ -44,7 +45,7 @@ async fn run(what: Do, id: String) -> Result<()> {
     }
 }
 
-/// Lo hace, aunque se cambie de página.
+/// Does it, even if the page changes.
 pub fn act(what: Do, id: &str) {
     if PRESSED.peek().as_ref().is_some_and(|(last, at)| last == id && at.elapsed() < DOUBLE_CLICK) {
         return;
@@ -54,7 +55,7 @@ pub fn act(what: Do, id: &str) {
     spawn_forever(async move { _ = attempt(run(what, id)).await });
 }
 
-/// Lo mismo, pero si echa a alguien se pregunta antes.
+/// The same, but if it kicks someone out, it asks first.
 pub fn ask(what: Do, id: &str) {
     let crowd = SNAP.peek().servers.iter().any(|s| s.id == id && !s.players.is_empty());
     if crowd && matches!(what, Do::Stop | Do::Restart) {
@@ -64,27 +65,25 @@ pub fn ask(what: Do, id: &str) {
     }
 }
 
-/// La pregunta. Va una sola vez, en el armazón.
+/// The question. It goes only once, in the frame.
 #[component]
 pub fn Careful() -> Element {
     let Some((what, id)) = ASKING() else { return rsx! {} };
     let snap = SNAP.read();
     let players = snap.servers.iter().find(|s| s.id == id).map(|s| s.players.clone()).unwrap_or_default();
     let names: Vec<&str> = players.iter().map(words::who).collect();
-    let (who, one) = (words::names(&names, 3), names.len() == 1);
     let restart = what == Do::Restart;
-    let text = match (restart, one) {
-        _ if names.is_empty() => "Antes se guarda el mundo.".into(),
-        (false, true) => format!("{who} saldrá del juego. Antes se guarda el mundo."),
-        (false, false) => format!("{who} saldrán del juego. Antes se guarda el mundo."),
-        (true, true) => format!("{who} tendrá que volver a entrar. Antes se guarda el mundo."),
-        (true, false) => format!("{who} tendrán que volver a entrar. Antes se guarda el mundo."),
+    let cut = match words::names(&names, 3) {
+        none if none.is_empty() => none,
+        names if restart => t!("The game of {names} is cut off until the server comes back."),
+        names => t!("The game of {names} will be cut off."),
     };
+    let text = words::phrases(&[&cut, t!("The world is saved first.")]);
     rsx! {
         Confirm {
-            title: if restart { "¿Reiniciar con gente jugando?" } else { "¿Apagar con gente jugando?" },
+            title: if restart { t!("Restart with people playing?") } else { t!("Turn off with people playing?") },
             text,
-            action: if restart { "Reiniciar" } else { "Apagar" },
+            action: if restart { t!("Restart") } else { t!("Turn off") },
             onaccept: move |_| {
                 *ASKING.write() = None;
                 act(what, &id);

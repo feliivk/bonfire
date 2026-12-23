@@ -1,26 +1,27 @@
-//! Los programas del menú Inicio, para abrir el launcher con el que se juega.
+//! The Start menu programs, to open the launcher used for playing.
 
 use anyhow::{Context, Result};
+use i18n::t;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Un programa instalado, como sale en el menú Inicio.
+/// An installed program, as it shows in the Start menu.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
     pub name: String,
-    /// Su archivo. Los de la tienda de Windows no tienen uno que se pueda abrir.
+    /// Its file. Windows Store ones have none that can be opened.
     pub path: Option<PathBuf>,
-    /// Con qué nombre lo abre Windows. Sin él, se abre el archivo.
+    /// The name Windows opens it by. Without it, the file is opened.
     pub app: Option<String>,
 }
 
-/// El explorador de Windows, con su ruta entera. Por el nombre se buscaría antes
-/// junto a bonfire, que suele estar en Descargas.
+/// The Windows Explorer, with its full path. By name it would be looked for next to bonfire first,
+/// which is usually in Downloads.
 #[cfg(windows)]
 pub fn explorer() -> PathBuf {
     use std::os::windows::ffi::OsStringExt;
     let mut room = [0u16; 260];
-    // SAFETY: Windows escribe como mucho lo que mide el espacio.
+    // SAFETY: Windows writes at most as much as the space measures.
     let long = unsafe {
         windows_sys::Win32::System::SystemInformation::GetSystemWindowsDirectoryW(room.as_mut_ptr(), room.len() as u32)
     };
@@ -33,7 +34,7 @@ pub fn explorer() -> PathBuf {
     "explorer.exe".into()
 }
 
-/// Algo listo para abrir.
+/// Something ready to open.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Run {
     pub program: PathBuf,
@@ -41,21 +42,21 @@ pub(crate) struct Run {
 }
 
 impl Program {
-    /// Como si se pulsara en el menú Inicio.
+    /// As if clicked in the Start menu.
     pub(crate) fn open(&self) -> Option<Run> {
         match &self.app {
-            // Es la única puerta que sirve también para los de la tienda.
+            // It is the only door that also works for Store ones.
             Some(app) => Some(Run { program: explorer(), args: vec![format!("shell:AppsFolder\\{app}")] }),
             None => self.with(vec![]),
         }
     }
 
-    /// Con estas palabras, si es de los que las entienden.
+    /// With these words, if it is one of those that understand them.
     pub(crate) fn with(&self, args: Vec<String>) -> Option<Run> {
         Some(Run { program: self.path.clone()?, args })
     }
 
-    /// Los nombres cambian un poco: «Prism Launcher», «PrismLauncher Nightly».
+    /// The names vary a little: "Prism Launcher", "PrismLauncher Nightly".
     pub(crate) fn is(&self, name: &str) -> bool {
         let plain = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
         plain(&self.name).starts_with(&plain(name))
@@ -63,15 +64,15 @@ impl Program {
 }
 
 impl Run {
-    /// Lo abre y no espera: sigue abierto aunque se cierre bonfire.
+    /// Opens it and does not wait: it stays open even if bonfire closes.
     pub(crate) fn go(&self) -> Result<()> {
         let mut command = Command::new(&self.program);
         command.args(&self.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         if let Some(folder) = self.program.parent().filter(|d| d.is_dir()) {
             command.current_dir(folder);
         }
-        let name = self.program.file_stem().unwrap_or(Path::new("el programa").as_os_str()).to_string_lossy().into_owned();
-        command.spawn().with_context(|| format!("Windows no dejó abrir {name}."))?;
+        let name = self.program.file_stem().unwrap_or(Path::new(t!("the program")).as_os_str()).to_string_lossy().into_owned();
+        command.spawn().with_context(|| t!("Windows didn't let {name} open."))?;
         Ok(())
     }
 }
@@ -81,7 +82,7 @@ pub fn programs() -> Vec<Program> {
     vec![]
 }
 
-/// Los que hay en el menú Inicio, también los de la tienda.
+/// Those in the Start menu, Store ones too.
 #[cfg(windows)]
 pub fn programs() -> Vec<Program> {
     use crate::shortcut::Ready;
@@ -93,10 +94,10 @@ pub fn programs() -> Vec<Program> {
     };
     use windows::core::{Interface, PWSTR};
 
-    /// Windows presta cada texto, y hay que devolvérselo una vez.
+    /// Windows lends each text, and it has to be given back once.
     fn taken(text: windows::core::Result<PWSTR>) -> Option<String> {
         let text = text.ok()?;
-        // SAFETY: viene de Windows, termina en cero y se copia antes de soltarlo.
+        // SAFETY: it comes from Windows, ends in zero and is copied before releasing it.
         unsafe {
             let copy = text.to_string().ok();
             CoTaskMemFree(Some(text.0.cast()));
@@ -107,8 +108,8 @@ pub fn programs() -> Vec<Program> {
     let _ready = Ready::new();
     let list = || -> windows::core::Result<Vec<Program>> {
         let mut out = vec![];
-        // SAFETY: los objetos los da Windows y se sueltan solos; ningún puntero
-        // de aquí sale de este bloque.
+        // SAFETY: the objects are given by Windows and release themselves; no pointer here leaves
+        // this block.
         unsafe {
             let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
             let all: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
@@ -138,25 +139,25 @@ mod tests {
     }
 
     #[test]
-    fn reconoce_un_programa_aunque_cambie_un_poco_su_nombre() {
+    fn recognizes_a_program_even_if_its_name_varies_a_little() {
         for name in ["Prism Launcher", "PrismLauncher", "prism launcher 12"] {
             assert!(program(name, None).is("Prism Launcher"), "{name}");
         }
-        assert!(!program("Desinstalar Prism Launcher", None).is("Prism Launcher"));
+        assert!(!program("Uninstall Prism Launcher", None).is("Prism Launcher"));
         assert!(!program("Minecraft for Windows", None).is("Minecraft Launcher"));
     }
 
     #[test]
-    fn los_de_la_tienda_se_abren_por_su_nombre() {
-        let store = program("Minecraft Launcher", Some("Una.Tienda_123!Minecraft")).open().unwrap();
-        assert_eq!(store.args, ["shell:AppsFolder\\Una.Tienda_123!Minecraft"]);
-        assert_eq!(program("Otro", None).open().unwrap().program, Path::new("C:/x/p.exe"));
+    fn store_ones_are_opened_by_their_name() {
+        let store = program("Minecraft Launcher", Some("A.Store_123!Minecraft")).open().unwrap();
+        assert_eq!(store.args, ["shell:AppsFolder\\A.Store_123!Minecraft"]);
+        assert_eq!(program("Other", None).open().unwrap().program, Path::new("C:/x/p.exe"));
     }
 
-    /// Solo mira: en cualquier Windows hay alguno.
+    /// Only looks: on any Windows there is at least one.
     #[test]
     #[cfg(windows)]
-    fn el_menu_inicio_se_puede_leer() {
+    fn the_start_menu_can_be_read() {
         let all = programs();
         assert!(!all.is_empty() && all.iter().all(|p| !p.name.is_empty()));
     }

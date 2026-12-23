@@ -1,9 +1,9 @@
-//! Dice qué ve bonfire en una carpeta, un zip, un modpack o la instancia de otro
-//! launcher, sin tocarlo:
+//! Says what bonfire sees in a folder, a zip, a modpack or another launcher's instance, without
+//! touching it:
 //!
-//! `cargo run -p engine --example what_is -- C:\ruta\del\servidor`
+//! `cargo run -p engine --example what_is -- C:\path\to\the\server`
 //!
-//! Sin nada, enseña los servidores y las instancias que encuentra en este PC.
+//! With nothing, it shows the servers and instances it finds on this PC.
 
 use engine::detect::{inspect, nearby};
 use engine::profile::builtin;
@@ -13,31 +13,31 @@ use std::time::Instant;
 
 fn show(found: &Found) {
     println!("{} · {:?} · {}", found.name, found.shape, found.path.display());
-    println!("  {} {} {}", found.kind, found.version, found.loader.as_deref().unwrap_or("sin cargador"));
+    println!("  {} {} {}", found.kind, found.version, found.loader.as_deref().unwrap_or("no loader"));
     println!(
-        "  mundo «{}» ({}), {} mods, {} MB",
+        "  world “{}” ({}), {} mods, {} MB",
         found.world,
-        if found.has_world { "está" } else { "no está" },
+        if found.has_world { "it is there" } else { "it is not there" },
         found.mods,
         found.size >> 20
     );
-    println!("  puerto {:?}, memoria {:?} MB, red de casa {}", found.port, found.memory, found.lan);
-    println!("  encendido {}, condiciones aceptadas {}", found.running, found.accepted);
+    println!("  port {:?}, memory {:?} MB, home network {}", found.port, found.memory, found.lan);
+    println!("  on {}, terms aceptadas {}", found.running, found.accepted);
     match &found.build {
-        Some(build) => println!("  ya montado: Java {} o más, {}", build.java, build.start.join(" ")),
-        None => println!("  hay que montarlo"),
+        Some(build) => println!("  already set up: Java {} or newer, {}", build.java, build.start.join(" ")),
+        None => println!("  it has to be set up"),
     }
     if let Some(pack) = &found.pack {
-        println!("  modpack: {} {} de {}", pack.title, pack.version, pack.provider.name());
+        println!("  modpack: {} {} from {}", pack.title, pack.version, pack.provider.name());
     }
     if !found.saves.is_empty() {
-        println!("  mundos del jugador: {}", found.saves.len());
+        println!("  worlds of the player: {}", found.saves.len());
     }
-    println!("  Java propio: {:?}", found.advanced.java);
-    println!("  opciones: {}", found.advanced.jvm.as_deref().unwrap_or("las de siempre"));
-    println!("  ajustes reconocidos: {:?}", found.settings.keys().collect::<Vec<_>>());
-    // Solo los nombres: entre los valores puede haber contraseñas.
-    println!("  otras propiedades: {:?}", found.advanced.properties.keys().collect::<Vec<_>>());
+    println!("  Java own: {:?}", found.advanced.java);
+    println!("  opciones: {}", found.advanced.jvm.as_deref().unwrap_or("the usual ones"));
+    println!("  settings reconocidos: {:?}", found.settings.keys().collect::<Vec<_>>());
+    // Only the names: there may be passwords among the values.
+    println!("  other properties: {:?}", found.advanced.properties.keys().collect::<Vec<_>>());
 }
 
 fn main() -> anyhow::Result<()> {

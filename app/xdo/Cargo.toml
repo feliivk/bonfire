@@ -1,5 +1,5 @@
-# Lleva el nombre y el número de la librería a la que sustituye: ver `[patch.crates-io]`
-# en el Cargo.toml de la raíz.
+# It takes the name and number of the library it replaces: see `[patch.crates-io]` in the root
+# Cargo.toml.
 [package]
 name = "libxdo"
 version = "0.6.0"

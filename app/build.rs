@@ -1,8 +1,8 @@
-//! Le pone el icono al programa, que se dibuja con `cargo run -p engine --example
-//! arte`, y no le deja cargar bibliotecas de su propia carpeta.
+//! Gives the program its icon, which is drawn with `cargo run -p engine --example art`, and keeps
+//! it from loading libraries from its own folder.
 
-/// Sin uno propio, Windows leería el que hubiera junto al programa, y ahí se le puede
-/// decir de dónde saca cada biblioteca. Va por delante de todo lo que se pide abajo.
+/// Without one of its own, Windows would read any found next to the program, and that one can say
+/// where each library is taken from. Goes before everything requested below.
 #[cfg(windows)]
 const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
@@ -16,20 +16,20 @@ const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" man
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/bonfire.ico");
-    // Suele abrirse desde Descargas, donde cualquier página puede dejar un archivo.
-    // Sin esto, Windows buscaría ahí sus bibliotecas antes que en su carpeta.
+    // It is usually opened from Downloads, where any page can leave a file. Without this, Windows
+    // would look for its libraries there before its own folder.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg=/DEPENDENTLOADFLAG:0x800");
-        // Estas piden otras por dentro (cryptbase, sspicli y umpdc), y a esas no les
-        // llega lo de arriba. Se cargan más tarde, después de `trust_only_windows`.
+        // These ask for others internally (cryptbase, sspicli and umpdc), and the above does not
+        // reach those. They are loaded later, after `trust_only_windows`.
         for late in ["advapi32", "secur32", "powrprof"] {
             println!("cargo:rustc-link-arg=/DELAYLOAD:{late}.dll");
         }
         println!("cargo:rustc-link-arg=delayimp.lib");
-        // Las pruebas no usan todas, y el enlazador avisaría.
+        // The tests do not use all of them, and the linker would warn.
         println!("cargo:rustc-link-arg=/IGNORE:4199");
     }
-    // `cfg` habla del PC que compila; la variable, de aquel para el que se compila.
+    // `cfg` is about the PC that compiles; the variable, about the one being compiled for.
     #[cfg(windows)]
     if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
         winresource::WindowsResource::new()
@@ -38,6 +38,6 @@ fn main() {
             .set("ProductName", "bonfire")
             .set_manifest(MANIFEST)
             .compile()
-            .expect("no se pudo poner el icono ni el manifiesto");
+            .expect("the icon and the manifest could not be embedded");
     }
 }

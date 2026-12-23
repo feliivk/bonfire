@@ -1,11 +1,12 @@
-//! El icono junto al reloj: lo que queda a la vista con la ventana escondida. En Linux no lo
-//! hay: algunos escritorios no lo enseñan y la ventana se perdería, así que se minimiza.
+//! The icon next to the clock: what stays in view with the window hidden. Linux has none: some
+//! desktops do not show it and the window would be lost, so it minimizes instead.
 
 use crate::{engine, window, words};
 use anyhow::{Context, Result};
 use dioxus::desktop::trayicon::menu::{Menu, MenuItem, PredefinedMenuItem};
 use dioxus::desktop::trayicon::{DioxusTray, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use dioxus::desktop::{DesktopContext, icon_from_memory, use_muda_event_handler, use_tray_icon_event_handler};
+use i18n::{mark, t};
 use std::cell::RefCell;
 
 struct Away {
@@ -14,32 +15,33 @@ struct Away {
 }
 
 thread_local! {
-    /// Escondida, la página no dibuja y Dioxus se queda esperándola. Lo que la
-    /// trae de vuelta no puede pasar por él, y por eso se guarda aquí.
+    /// Hidden, the page does not draw and Dioxus keeps waiting for it. What brings it back cannot
+    /// go through it, which is why it is kept here.
     static AWAY: RefCell<Option<Away>> = const { RefCell::new(None) };
 }
 
-const LEAVE: &str = "cerrar";
+const LEAVE: &str = "leave";
 
-/// Lo que hace [`hide`], para los botones, y qué pasa después.
-pub const HIDE: &str = if cfg!(windows) { "Esconder" } else { "Minimizar" };
+/// What [`hide`] does, for the buttons, and what happens next.
+pub const HIDE: &str = if cfg!(windows) { mark!("Hide") } else { mark!("Minimize") };
 pub const STILL_ON: &str = if cfg!(windows) {
-    "Escondida, todo sigue en marcha y vuelve con su icono, junto al reloj o detrás de la flecha ^."
+    mark!("Hidden, everything keeps running and it comes back with its icon, next to the clock or behind the ^ arrow.")
 } else {
-    "Minimizada, todo sigue en marcha."
+    mark!("Minimized, everything keeps running.")
 };
 
-/// Esconde la ventana. Sin el icono no habría cómo volver, así que va primero.
+/// Hides the window. Without the icon there would be no way back, so that goes first.
 pub fn hide() -> Result<()> {
     if cfg!(not(windows)) {
-        // Al cerrarla ya se quitó de la vista, y así no se podría volver a ella.
+        // On closing it was already taken out of view, and this way there would be no getting back
+        // to it.
         window::show();
         window::minimize();
         return Ok(());
     }
-    let icon = put().context("Windows no dejó poner el icono junto al reloj, así que la ventana se queda.")?;
+    let icon = put().context(t!("Windows didn't let the icon be placed next to the clock, so the window stays."))?;
     let window = dioxus::desktop::window();
-    // Si no, el fuego seguiría dibujándose sin que nadie lo vea.
+    // Otherwise, the fire would keep being drawn with nobody watching.
     let _ = window.webview.set_visible(false);
     window.set_visible(false);
     AWAY.set(Some(Away { window, icon }));
@@ -48,9 +50,9 @@ pub fn hide() -> Result<()> {
 
 fn put() -> Result<DioxusTray> {
     let menu = Menu::with_items(&[
-        &MenuItem::with_id("abrir", "Abrir", true, None),
+        &MenuItem::with_id("open", t!("Open"), true, None),
         &PredefinedMenuItem::separator(),
-        &MenuItem::with_id(LEAVE, "Apagar y cerrar", true, None),
+        &MenuItem::with_id(LEAVE, t!("Turn off and close"), true, None),
     ])?;
     let icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -64,7 +66,7 @@ fn put() -> Result<DioxusTray> {
     Ok(icon)
 }
 
-/// La ventana vuelve y el icono se quita. Si no estaba escondida, no hace nada.
+/// The window comes back and the icon goes away. If it was not hidden, does nothing.
 pub fn come_back() {
     let Some(away) = AWAY.take() else { return };
     let _ = away.window.webview.set_visible(true);
@@ -74,22 +76,22 @@ pub fn come_back() {
     }
 }
 
-/// Lo que se lee al pasar por encima.
+/// What is read when hovering over it.
 fn told() -> String {
     let snap = engine().snapshot();
     let on = snap.servers.iter().filter(|s| s.phase.alive()).count();
     let there = match snap.guests.iter().find(|g| g.playing) {
-        Some(friend) if on == 0 => format!("Jugando en {}", words::shorten(&friend.name, 40)),
+        Some(friend) if on == 0 => t!("Playing in {name}", name = words::shorten(&friend.name, 40)),
         _ => words::overview(on, snap.servers.iter().map(|s| s.players.len()).sum()),
     };
     format!("{}\n{there}", window::TITLE)
 }
 
-/// Atiende el icono. `leave` es lo que pasa al elegir «Apagar y cerrar».
+/// Handles the icon. `leave` is what happens on choosing "Turn off and close".
 pub fn use_tray(mut leave: impl FnMut() + 'static) {
     use_tray_icon_event_handler(|event| match event {
         TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => come_back(),
-        // Se pone al día al ir a leerlo: mientras tanto no lo ve nadie.
+        // Brought up to date when someone goes to read it: until then nobody sees it.
         TrayIconEvent::Enter { .. } => AWAY.with_borrow(|away| {
             if let Some(away) = away {
                 let _ = away.icon.set_tooltip(Some(told()));
@@ -97,7 +99,7 @@ pub fn use_tray(mut leave: impl FnMut() + 'static) {
         }),
         _ => {}
     });
-    // Todos los menús comparten un solo aviso, y Dioxus se lo da al de la barra.
+    // All menus share a single notification, and Dioxus gives it to the menu bar's one.
     use_muda_event_handler(move |event| {
         come_back();
         if *event.id() == LEAVE {

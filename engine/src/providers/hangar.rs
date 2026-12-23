@@ -1,4 +1,4 @@
-//! Hangar: los plugins de PaperMC, sin clave.
+//! Hangar: PaperMC's plugins, without a key.
 
 use super::{Detail, PAGE, Project, Provider, Query, Shop, Sort, Upload, local};
 use crate::http::{Download, Hash, encode};
@@ -103,7 +103,7 @@ impl Shop<'_> {
     pub(super) async fn hangar_search(&self, platform: &str, version: &str, query: Query<'_>) -> Result<Vec<Project>> {
         let Query { text, sort, page } = query;
         let sort = match sort {
-            // No sabe ordenar por parecido.
+            // It cannot sort by relevance.
             Sort::Relevance | Sort::Downloads => "downloads",
             Sort::Popularity => "stars",
             Sort::Updated => "updated",

@@ -1,5 +1,5 @@
-//! Los ajustes de un servidor: los del juego, que salen de su perfil, y los
-//! de bonfire. Se guardan al tocarlos.
+//! A server's settings: the game's, which come from its profile, and bonfire's. Saved as soon as
+//! they are touched.
 
 use crate::advanced::{Launch, Properties};
 use crate::allowlist::Allowed;
@@ -15,12 +15,13 @@ use engine::profile::{Input, Setting as Rule, Value};
 use engine::schedule::Schedule;
 use engine::version::Version;
 use engine::{PackInfo, Phase, ServerView};
+use i18n::{t, tr};
 use std::net::UdpSocket;
 
 const GENERAL: &str = "general";
-const SCHEDULE: &str = "horario";
+const SCHEDULE: &str = "schedule";
 const MORE: &str = "mas";
-const LAUNCH: &str = "arranque";
+const LAUNCH: &str = "launch";
 const PROPERTIES: &str = "propiedades";
 
 #[component]
@@ -28,9 +29,9 @@ pub fn Settings(view: ServerView) -> Element {
     let record = &view.record;
     let Ok(game) = engine().game(&record.game) else { return rsx! {} };
     let mut section = use_signal(|| game.groups.first().map_or(GENERAL.into(), |g| g.id.clone()));
-    let sections = game.groups.iter().map(|g| (g.id.as_str(), g.name.as_str()));
-    let sections = sections.chain([(GENERAL, "General"), (SCHEDULE, "Horario"), (MORE, "Carpeta y más")]);
-    let mut advanced = vec![(LAUNCH, "Arranque")];
+    let sections = game.groups.iter().map(|g| (g.id.as_str(), &*g.name));
+    let sections = sections.chain([(GENERAL, t!("General")), (SCHEDULE, t!("Schedule")), (MORE, t!("Folder and more"))]);
+    let mut advanced = vec![(LAUNCH, t!("Launch"))];
     if let Some(rules) = &game.properties {
         advanced.push((PROPERTIES, &rules.file));
     }
@@ -42,11 +43,11 @@ pub fn Settings(view: ServerView) -> Element {
     };
     rsx! {
         div { class: "settings",
-            nav { class: "sections", aria_label: "Grupos de ajustes",
+            nav { class: "sections", aria_label: t!("Groups of settings"),
                 for (key, name) in sections {
                     {entry(key, name)}
                 }
-                span { "Avanzado" }
+                span { {t!("Advanced")} }
                 for (key, name) in advanced {
                     {entry(key, name)}
                 }
@@ -82,10 +83,10 @@ pub fn Settings(view: ServerView) -> Element {
     }
 }
 
-/// Un ajuste del perfil con el control que le toca.
+/// A profile setting with its matching control.
 #[component]
 pub fn Rules(rule: Rule, value: Value, #[props(default)] fixed: bool, onchange: EventHandler<Value>) -> Element {
-    let (label, help) = (rule.label.clone(), rule.help.clone());
+    let (label, help) = (rule.label.to_string(), rule.help.to_string());
     if fixed {
         return rsx! {
             Setting { label, help, span { class: "chosen", {spoken(&rule.input, &value)} } }
@@ -96,13 +97,12 @@ pub fn Rules(rule: Rule, value: Value, #[props(default)] fixed: bool, onchange: 
     }
 }
 
-/// Más opciones que estas no caben a la vista.
+/// More options than these do not fit in view.
 const AT_SIGHT: usize = 4;
-/// Y las letras que caben en esa fila en la ventana más estrecha.
+/// And the letters that fit in that row in the narrowest window.
 const IN_A_ROW: usize = 30;
 
-/// El control que le toca a cada clase de valor. `code` es cómo se llama en su
-/// archivo.
+/// The control for each kind of value. `code` is what it is called in its file.
 #[component]
 pub fn Control(
     label: String,
@@ -120,7 +120,12 @@ pub fn Control(
         (Input::Choice { options }, Value::Text(value)) => rsx! {
             Setting { label: label.clone(), help, code,
                 if options.len() <= AT_SIGHT && options.iter().map(|(_, name)| name.chars().count()).sum::<usize>() <= IN_A_ROW {
-                    Segments { label, options, value, onchange: move |v| onchange.call(Value::Text(v)) }
+                    Segments {
+                        label,
+                        options: options.into_iter().map(|(id, name)| (id, name.to_string())).collect::<Vec<_>>(),
+                        value,
+                        onchange: move |v| onchange.call(Value::Text(v)),
+                    }
                 } else {
                     select { class: "select", aria_label: "{label}", onchange: move |e| onchange.call(Value::Text(e.value())),
                         for (id, name) in options {
@@ -132,7 +137,7 @@ pub fn Control(
         },
         (Input::Number { min, max, unit }, Value::Int(value)) => rsx! {
             Setting { label: label.clone(), help, code,
-                Stepper { label, value, min, max, unit, onchange: move |v| onchange.call(Value::Int(v)) }
+                Stepper { label, value, min, max, unit: unit.to_string(), onchange: move |v| onchange.call(Value::Int(v)) }
             }
         },
         (Input::Text { max }, Value::Text(value)) => rsx! {
@@ -142,19 +147,19 @@ pub fn Control(
     }
 }
 
-/// El valor de algo que ya no se puede cambiar, en palabras.
+/// The value of something that can no longer be changed, in words.
 fn spoken(input: &Input, value: &Value) -> String {
     match (input, value) {
-        (_, Value::Bool(on)) => if *on { "Sí" } else { "No" }.into(),
+        (_, Value::Bool(on)) => if *on { t!("Yes") } else { t!("No") }.into(),
         (Input::Choice { options }, Value::Text(v)) => {
-            options.iter().find(|(id, _)| id == v).map_or(v.clone(), |(_, name)| name.clone())
+            options.iter().find(|(id, _)| id == v).map_or(v.clone(), |(_, name)| name.to_string())
         }
-        (_, Value::Text(v)) if v.is_empty() => "Al azar".into(),
+        (_, Value::Text(v)) if v.is_empty() => t!("Random").into(),
         _ => value.to_string(),
     }
 }
 
-/// Un texto de una línea, que se guarda al salir del campo o con Intro.
+/// A single line of text, saved on leaving the field or with Enter.
 #[component]
 fn Line(
     label: String,
@@ -182,7 +187,7 @@ fn Line(
                     let text = draft().trim().to_string();
                     if text != value() {
                         onchange.call(text);
-                        // Si no se acepta, vuelve lo que había.
+                        // If it is not accepted, the previous value comes back.
                         draft.set(value());
                     }
                 },
@@ -191,8 +196,8 @@ fn Line(
     }
 }
 
-/// La dirección de este PC en la red de casa. No envía nada: solo pregunta al
-/// sistema por dónde saldría.
+/// This PC's address on the home network. Sends nothing: it only asks the system which way it would
+/// go out.
 fn home_address(port: u16) -> Option<String> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("192.0.2.1:9").ok()?;
@@ -205,42 +210,42 @@ fn General(view: ServerView) -> Element {
     let id = use_hook(|| view.id.clone());
     let total = use_hook(engine::total_memory);
     let record = &view.record;
-    // Solo algunos juegos enseñan una imagen junto al servidor.
+    // Only some games show an image next to the server.
     let shown = engine().game(&record.game).ok().filter(|g| g.icon.is_some());
-    let shown = shown.map(|g| format!("El icono también es el que se ve en {}.", g.name)).unwrap_or_default();
+    let shown = shown.map(|g| t!("The icon is also the one seen in {name}.", name = g.name)).unwrap_or_default();
     let (name_id, flame_id, memory_id, lan_id, restart_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let lan = match home_address(record.port).filter(|_| record.lan) {
         Some(address) => {
-            format!("Quien esté en tu red entra en {address} sin código. Windows puede pedirte permiso la primera vez.")
+            t!("Anyone on your network joins at {address} without a code. Windows may ask for your permission the first time.")
         }
-        None => "Quien esté en tu misma red entra sin código ni bonfire.".into(),
+        None => t!("Anyone on your same network joins without a code or bonfire.").into(),
     };
     rsx! {
         div {
             Line {
-                label: "Nombre",
+                label: t!("Name"),
                 value: record.name.clone(),
                 max: 32,
                 onchange: move |name: String| _ = check(engine().rename(&name_id, &name)),
             }
-            Setting { label: "Color del fuego",
+            Setting { label: t!("Color of the fire"),
                 Flames { value: record.flame, onchange: move |flame| _ = check(engine().edit(&flame_id, |r| r.flame = flame)) }
             }
-            Setting { label: "Icono, paisaje y grupo", help: shown,
-                button { class: "btn", onclick: move |_| ask(Ask::Style(id.clone())), Icon { svg: icon::EDIT } "Cambiar" }
+            Setting { label: t!("Icon, landscape and group"), help: shown,
+                button { class: "btn", onclick: move |_| ask(Ask::Style(id.clone())), Icon { svg: icon::EDIT } {t!("Change")} }
             }
-            Setting { label: "Memoria", help: "Lo que puede gastar como máximo. Deja sitio para tu propio juego.",
+            Setting { label: t!("Memory"), help: t!("The most it can use. Leave room for your own game."),
                 Memory { value: record.memory, total, onchange: move |mb| _ = check(engine().edit(&memory_id, |r| r.memory = mb)) }
             }
             Switch {
-                label: "Entrar desde la red de casa",
+                label: t!("Join from the home network"),
                 help: lan,
                 on: record.lan,
                 onchange: move |on| _ = check(engine().edit(&lan_id, |r| r.lan = on)),
             }
             Switch {
-                label: "Volver a encenderlo si se cae",
-                help: "Si falla varias veces seguidas, se queda apagado y te lo cuenta.",
+                label: t!("Turn it back on if it crashes"),
+                help: t!("If it fails several times in a row, it stays off and you are told."),
                 on: record.restart,
                 onchange: move |on| _ = check(engine().edit(&restart_id, |r| r.restart = on)),
             }
@@ -249,7 +254,7 @@ fn General(view: ServerView) -> Element {
     }
 }
 
-/// Qué versión usa y, si la elige bonfire, a cuál se puede pasar.
+/// Which version it uses and, if bonfire picks it, which one it can move to.
 #[component]
 fn Update(view: ServerView) -> Element {
     let record = &view.record;
@@ -258,7 +263,7 @@ fn Update(view: ServerView) -> Element {
     }
     if engine().game(&record.game).and_then(|g| g.kind(&record.kind)).is_ok_and(|k| k.hidden) {
         return rsx! {
-            Setting { label: "Versión", help: "Usa la {record.version} con el programa que ya traía, así que no se actualiza desde aquí.",
+            Setting { label: t!("Version"), help: t!("It uses {version} with the program it came with, so it's not updated from here.", version = record.version),
                 span { class: "chosen", "{record.version}" }
             }
         };
@@ -266,26 +271,26 @@ fn Update(view: ServerView) -> Element {
     rsx! { Releases { view } }
 }
 
-/// Qué modpack sigue, y dejar de seguirlo.
+/// Which modpack it follows, and stopping following it.
 #[component]
 fn Pack(id: String, pack: PackInfo, about: String, locked: bool) -> Element {
     let mut asking = use_signal(|| false);
     let busy = use_signal(|| false);
     rsx! {
-        Setting { label: "Modpack", help: "{words::pack(&pack.title, &pack.version)}, en {about}. Para pasar a otra versión, entra en Mods.",
+        Setting { label: t!("Modpack"), help: t!("{pack}, on {about}. To change to another version, go to Mods.", pack = words::pack(&pack.title, &pack.version)),
             div { class: "row row-end",
                 if let Some(page) = pack.provider.pack_page(&pack.slug) {
-                    Link { class: "btn", page, Icon { svg: icon::LINK } "Ver su página" }
+                    Link { class: "btn", page, Icon { svg: icon::LINK } {t!("See its page")} }
                 }
-                button { r#type: "button", class: "btn", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(true), "Dejar de seguirlo" }
+                button { r#type: "button", class: "btn", disabled: locked, title: if locked { t!("Turn off the server first") }, onclick: move |_| asking.set(true), {t!("Stop following it")} }
             }
         }
         if asking() {
             Confirm {
-                title: "¿Dejar de seguir el modpack?",
-                text: "Los mods se quedan como están y pasas a cuidarlos tú, uno a uno. Ya no podrás cambiarlos todos a la vez por los de otra versión.",
-                action: "Dejar de seguirlo",
-                doing: "Un momento",
+                title: t!("Stop following the modpack?"),
+                text: t!("The mods stay as they are and you look after them yourself, one by one. You will no longer be able to change them all at once for those of another version."),
+                action: t!("Stop following it"),
+                doing: t!("One moment"),
                 busy: busy(),
                 onaccept: move |()| {
                     let id = id.clone();
@@ -320,16 +325,16 @@ fn Releases(view: ServerView) -> Element {
     let kind = engine().game(&record.game).ok().and_then(|g| g.kind(&record.kind).ok());
     let place = kind.and_then(|k| k.addons.as_ref()).map(|a| a.title.clone()).unwrap_or_default();
     let kind = kind.map_or("", |k| &k.name);
-    // De entrada, la más nueva que ya sea estable. Las de prueba hay que elegirlas.
+    // To start with, the newest one that is already stable. Test versions have to be picked.
     let chosen = wanted()
         .or_else(|| newer.iter().find(|r| !r.testing).map(|r| r.version.clone()))
         .filter(|v| newer.iter().any(|r| r.version == *v));
     let help = match (releases(), &chosen) {
-        (None, _) => "Buscando si hay otra más nueva.",
-        (Some(None), _) => "No se pudo mirar si hay otra más nueva.",
-        (_, None) if newer.is_empty() => "Es la más nueva que hay.",
-        (_, None) => "Las más nuevas todavía son de prueba y pueden fallar.",
-        (_, Some(_)) => "Hay otra más nueva.",
+        (None, _) => t!("Checking if there is a newer one."),
+        (Some(None), _) => t!("Couldn't check if there is a newer one."),
+        (_, None) if newer.is_empty() => t!("It's the newest there is."),
+        (_, None) => t!("The newest ones are still for testing and may fail."),
+        (_, Some(_)) => t!("There is a newer one."),
     };
     let testing = newer.iter().any(|r| chosen.as_ref() == Some(&r.version) && r.testing);
     let ready = view.phase.idle() && view.job.is_none();
@@ -338,20 +343,22 @@ fn Releases(view: ServerView) -> Element {
         move |()| {
             let Some(version) = version.clone() else { return };
             let (id, place) = (id.clone(), place.clone());
-            // Lo que falta se ve arriba, con el progreso.
+            // What is missing shows above, with the progress.
             asking.set(false);
             go(
                 busy,
                 async move {
                     let left_out = engine().update(&id, &version).await?;
                     if !left_out.is_empty() {
-                        let (off, again) = if left_out.len() == 1 {
-                            ("está apagado porque no se encontró", "buscarlo")
-                        } else {
-                            ("están apagados porque no se encontraron", "buscarlos")
-                        };
                         let names = words::names(&left_out, 5);
-                        tell(format!("{names} {off} para la {version}. Vuelve a {again} en {place} dentro de unos días."));
+                        tell(match left_out.len() {
+                            1 => t!(
+                                "{names} is off because it was not found for {version}. Look for it again in {place} in a few days."
+                            ),
+                            _ => t!(
+                                "{names} are off because they were not found for {version}. Look for them again in {place} in a few days."
+                            ),
+                        });
                     }
                     Ok(())
                 },
@@ -360,21 +367,20 @@ fn Releases(view: ServerView) -> Element {
         }
     };
     rsx! {
-        Setting { label: "Versión", help: "Usa {kind} {record.version}. {help}",
+        Setting { label: t!("Version"), help: t!("It uses {kind} {version}. {help}", version = record.version),
             if matches!(releases(), Some(None)) {
-                button { r#type: "button", class: "btn", onclick: move |_| again(releases), "Reintentar" }
+                button { r#type: "button", class: "btn", onclick: move |_| again(releases), {t!("Try again")} }
             }
             if !newer.is_empty() {
                 div { class: "stack-s",
                     select {
                         class: "select",
-                        aria_label: "Versión nueva",
+                        aria_label: t!("New version"),
                         onchange: move |e| wanted.set(Some(e.value())),
-                        option { value: "", selected: chosen.is_none(), "Seguir en la {record.version}" }
+                        option { value: "", selected: chosen.is_none(), {t!("Stay on {version}", version = record.version)} }
                         for r in newer {
                             option { key: "{r.version}", value: "{r.version}", selected: chosen.as_ref() == Some(&r.version),
-                                "{r.version}"
-                                if r.testing { " (de prueba)" }
+                                if r.testing { {words::testing(&r.version)} } else { "{r.version}" }
                             }
                         }
                     }
@@ -382,31 +388,28 @@ fn Releases(view: ServerView) -> Element {
                         class: "btn",
                         aria_busy: busy(),
                         disabled: !busy() && (!ready || chosen.is_none()),
-                        title: if !ready { "Apaga antes el servidor" },
+                        title: if !ready { t!("Turn off the server first") },
                         onclick: move |_| if !busy() { asking.set(true) },
-                        if busy() { "Actualizando" Wait {} } else { "Actualizar" }
+                        if busy() { {t!("Updating")} Wait {} } else { {t!("Update")} }
                     }
                 }
             }
         }
         if let Some(version) = chosen.filter(|_| asking()) {
             Confirm {
-                title: "¿Pasar a la {version}?",
-                text: format!(
-                    "{}Antes se guarda una copia, porque el mundo ya no podrá volver a la {}. Tus amigos también tendrán que usar la {version}.",
-                    if testing { "Es de prueba y puede fallar. " } else { "" },
-                    record.version,
-                ),
-                action: "Actualizar",
+                title: t!("Change to {version}?"),
+                text: words::phrases(&[
+                    if testing { t!("It's for testing and may fail.") } else { "" },
+                    &t!("A backup is made first, because the world can no longer go back to {version}.", version = record.version),
+                    &t!("Your friends will also have to use {version}."),
+                ]),
+                action: t!("Update"),
                 onaccept: update,
                 onclose: move |()| asking.set(false),
             }
         }
     }
 }
-
-const DAYS: [(&str, &str); 7] =
-    [("L", "Lunes"), ("M", "Martes"), ("X", "Miércoles"), ("J", "Jueves"), ("V", "Viernes"), ("S", "Sábado"), ("D", "Domingo")];
 
 fn clock(minutes: u16) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
@@ -420,8 +423,8 @@ fn minutes(text: &str) -> Option<u16> {
 #[component]
 fn Timetable(id: String, schedule: Option<Schedule>, before: Option<Schedule>) -> Element {
     let id = use_hook(|| id);
-    // Al borrar una hora, o si no se pudo guardar, sigue la que había: dibujarla otra
-    // vez la vuelve a escribir.
+    // On clearing a time, or if it could not be saved, the previous one stays: drawing it again
+    // writes it back.
     let mut round = use_signal(|| 0);
     let _ = round();
     let set = use_callback(move |schedule| {
@@ -433,8 +436,8 @@ fn Timetable(id: String, schedule: Option<Schedule>, before: Option<Schedule>) -
         return rsx! {
             div {
                 Switch {
-                    label: "Encender y apagar solo",
-                    help: "A las horas que elijas, si bonfire está abierto.",
+                    label: t!("Turn on and off by itself"),
+                    help: t!("At the hours you choose, if bonfire is open."),
                     on: false,
                     onchange: move |_| set(Some(before.unwrap_or(Schedule { days: [true; 7], on: 18 * 60, off: 0 }))),
                 }
@@ -442,25 +445,29 @@ fn Timetable(id: String, schedule: Option<Schedule>, before: Option<Schedule>) -
         };
     };
     let now = Local::now().naive_local();
-    let soon = plan.next(now).map_or("Elige al menos un día.".into(), |e| {
-        format!("Lo próximo: se {} {}.", if e.on { "enciende" } else { "apaga" }, words::coming(e.at, now))
+    let soon = plan.next(now).map_or(t!("Choose at least one day.").into(), |e| {
+        let when = words::coming(e.at, now);
+        if e.on { t!("Next: it turns on {when}.") } else { t!("Next: it turns off {when}.") }
     });
-    let late = if plan.off <= plan.on { "Es la hora del día siguiente. " } else { "" };
+    let late = if plan.off <= plan.on { t!("It's that hour of the next day.") } else { "" };
+    let warned = t!("Anyone playing gets a warning 5 minutes before and another 1 minute before.");
+    // "M T W T F S S", in one text: each language shortens its days in its own way.
+    let letters = t!("M T W T F S S").split_whitespace().zip(words::DAYS);
     rsx! {
         div {
             Switch {
-                label: "Encender y apagar solo",
-                help: "A las horas que elijas, si bonfire está abierto.",
+                label: t!("Turn on and off by itself"),
+                help: t!("At the hours you choose, if bonfire is open."),
                 on: true,
                 onchange: move |_| set(None),
             }
-            Setting { label: "Días", help: soon,
-                div { class: "days", role: "group", aria_label: "Días en que se enciende",
-                    for (i, (letter, name)) in DAYS.into_iter().enumerate() {
-                        label { key: "{name}", title: name,
+            Setting { label: t!("Days"), help: soon,
+                div { class: "days", role: "group", aria_label: t!("Days it turns on"),
+                    for (i, (letter, name)) in letters.enumerate() {
+                        label { key: "{name}", title: tr(name),
                             input {
                                 r#type: "checkbox",
-                                aria_label: name,
+                                aria_label: tr(name),
                                 checked: plan.days[i],
                                 onclick: move |e| turn(&e, || {
                                     let mut plan = plan;
@@ -473,9 +480,9 @@ fn Timetable(id: String, schedule: Option<Schedule>, before: Option<Schedule>) -
                     }
                 }
             }
-            Setting { label: "Se enciende", r#for: "horario-on",
+            Setting { label: t!("Turns on"), r#for: "schedule-on",
                 input {
-                    id: "horario-on",
+                    id: "schedule-on",
                     class: "input",
                     r#type: "time",
                     value: clock(plan.on),
@@ -485,9 +492,9 @@ fn Timetable(id: String, schedule: Option<Schedule>, before: Option<Schedule>) -
                     },
                 }
             }
-            Setting { label: "Se apaga", help: "{late}Quien esté jugando recibe un aviso 5 minutos antes y otro 1 minuto antes.", r#for: "horario-off",
+            Setting { label: t!("Turns off"), help: words::phrases(&[late, warned]), r#for: "schedule-off",
                 input {
-                    id: "horario-off",
+                    id: "schedule-off",
                     class: "input",
                     r#type: "time",
                     value: clock(plan.off),
@@ -506,7 +513,7 @@ fn More(view: ServerView) -> Element {
     let id = use_hook(|| view.id.clone());
     let mut name = use_signal(String::new);
     let mut saved = use_signal(|| false);
-    // La plantilla que se perdería al guardar esta.
+    // The template that would be lost by saving this one.
     let mut twin = use_signal(|| None::<String>);
     let busy = use_signal(|| false);
     let (for_template, for_folder, for_copy, for_export) = (id.clone(), id.clone(), id.clone(), id.clone());
@@ -523,16 +530,16 @@ fn More(view: ServerView) -> Element {
     let ready = view.record.build.is_some() && view.phase != Phase::Installing;
     rsx! {
         div {
-            Setting { label: "Hacer una copia o llevarlo a otro PC", help: "Con el mundo o sin él. Los amigos no pasan a la copia.",
+            Setting { label: t!("Duplicate it or take it to another PC"), help: t!("With the world or without it. Friends don't go to the copy."),
                 div { class: "row",
-                    button { class: "btn", disabled: !ready, onclick: move |_| ask(Ask::Copy(for_copy.clone())), Icon { svg: icon::COPY } "Copiar" }
-                    button { class: "btn", disabled: !ready, onclick: move |_| ask(Ask::Export(for_export.clone())), Icon { svg: icon::UPLOAD } "Exportar" }
+                    button { class: "btn", disabled: !ready, onclick: move |_| ask(Ask::Copy(for_copy.clone())), Icon { svg: icon::COPY } {t!("Duplicate")} }
+                    button { class: "btn", disabled: !ready, onclick: move |_| ask(Ask::Export(for_export.clone())), Icon { svg: icon::UPLOAD } {t!("Export")} }
                 }
             }
             Setting {
-                label: "Guardar como plantilla",
-                help: "Podrás elegir estos mismos ajustes al crear otro servidor.",
-                r#for: "plantilla",
+                label: t!("Save as a template"),
+                help: t!("You will be able to choose these same settings when you create another server."),
+                r#for: "template",
                 form {
                     class: "order",
                     onsubmit: move |e| {
@@ -543,62 +550,62 @@ fn More(view: ServerView) -> Element {
                         }
                     },
                     input {
-                        id: "plantilla",
+                        id: "template",
                         class: "input",
                         maxlength: "32",
                         autocomplete: "off",
-                        placeholder: if saved() { "Guardada" } else { "Nombre" },
+                        placeholder: if saved() { t!("Saved") } else { t!("Name") },
                         value: "{name}",
                         oninput: move |e| {
                             saved.set(false);
                             name.set(e.value());
                         },
                     }
-                    button { class: "btn", r#type: "submit", disabled: name().trim().is_empty(), "Guardar" }
+                    button { class: "btn", r#type: "submit", disabled: name().trim().is_empty(), {t!("Save")} }
                 }
             }
-            Setting { label: "Archivos del servidor", help: "El mundo, la configuración y los registros.",
+            Setting { label: t!("Server files"), help: t!("The world, the configuration and the logs."),
                 button {
                     class: "btn",
                     onclick: move |_| if let Some(folder) = check(engine().server_folder(&for_folder)) { reveal(&folder) },
                     Icon { svg: icon::FOLDER }
-                    "Abrir la carpeta"
+                    {t!("Open the folder")}
                 }
             }
             if ready && !own {
                 Setting {
-                    label: "Descargar otra vez el programa",
-                    help: "Por si no enciende porque le falta un archivo o se dañó. El mundo, los mods y los ajustes no cambian.",
+                    label: t!("Download the program again"),
+                    help: t!("In case it doesn't turn on because a file is missing or damaged. The world, the mods and the settings don't change."),
                     button {
                         class: "btn",
                         aria_busy: busy(),
                         disabled: !busy() && (!view.phase.idle() || view.job.is_some()),
-                        title: if view.phase.alive() { "Apaga antes el servidor" },
+                        title: if view.phase.alive() { t!("Turn off the server first") },
                         onclick: move |_| {
                             let id = for_program.clone();
-                            // En la ventana no cambia nada: si no se dice, no se sabe.
-                            go(busy, async move { engine().reinstall(&id).await }, |()| say("El programa del servidor ya está otra vez en su sitio.".into()));
+                            // Nothing changes in the window: if it is not said, nobody knows.
+                            go(busy, async move { engine().reinstall(&id).await }, |()| say(t!("The server's program is back in its place.").into()));
                         },
-                        if busy() { "Descargando" Wait {} } else { Icon { svg: icon::DOWNLOAD } "Descargar" }
+                        if busy() { {t!("Downloading")} Wait {} } else { Icon { svg: icon::DOWNLOAD } {t!("Download it again")} }
                     }
                 }
             }
             Setting {
-                label: "Borrar el servidor",
-                help: if view.phase.alive() { "Apágalo antes." } else { "Va a la papelera de tu PC, con el mundo y las copias." },
+                label: t!("Delete the server"),
+                help: if view.phase.alive() { t!("Turn it off first.") } else { t!("It goes to the recycle bin of your PC, with the world and the backups.") },
                 button {
                     class: "btn btn-danger",
                     disabled: view.phase.alive() || view.phase == Phase::Installing,
                     onclick: move |_| ask(Ask::Delete(id.clone())),
-                    "Borrar"
+                    {t!("Delete")}
                 }
             }
         }
         if let Some(old) = twin() {
             Confirm {
-                title: "¿Cambiar «{old}» por esta?",
-                text: "Ya tienes una plantilla con ese nombre. Los servidores que hiciste con ella no cambian.",
-                action: "Cambiarla",
+                title: t!("Replace “{old}” with this one?"),
+                text: t!("You already have a template with that name. The servers you made with it don't change."),
+                action: t!("Replace it"),
                 onaccept: move |()| save(()),
                 onclose: move |()| twin.set(None),
             }

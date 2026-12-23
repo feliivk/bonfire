@@ -1,4 +1,4 @@
-//! La portada: cada servidor es un campamento, y se juntan por grupos.
+//! The home page: each server is a camp, and they are gathered into groups.
 
 use crate::app::{Page, SNAP, open};
 use crate::camp::{Camp, Den, Light};
@@ -11,9 +11,10 @@ use dioxus::prelude::*;
 use engine::art::{Flame, Icon as Look};
 use engine::land::Land;
 use engine::{GuestPhase, GuestView, HostState, Phase, ServerView, Snapshot};
+use i18n::t;
 use std::collections::BTreeMap;
 
-/// Los servidores por grupos, en orden alfabético. Los sueltos van al final.
+/// The servers by group, in alphabetical order. Ungrouped ones go last.
 pub fn grouped(snap: &Snapshot) -> Vec<(String, Vec<ServerView>)> {
     let mut groups: BTreeMap<(bool, String), (String, Vec<ServerView>)> = BTreeMap::new();
     for server in &snap.servers {
@@ -28,7 +29,7 @@ pub fn grouped(snap: &Snapshot) -> Vec<(String, Vec<ServerView>)> {
     groups
 }
 
-/// El campamento que esté encendido y quienes jueguen, sean del servidor que sean.
+/// Whichever camp is on and whoever is playing, from any server.
 #[component]
 pub fn Scene(children: Element) -> Element {
     let snap = SNAP.read();
@@ -59,7 +60,7 @@ pub fn Home() -> Element {
     rsx! {
         Scene {
             div { class: "camp-name",
-                h1 { "Servidores" }
+                h1 { {t!("Servers")} }
                 if own {
                     p { class: "status", role: "status", "data-tone": if on > 0 { "on" } else { "off" },
                         i {}
@@ -69,7 +70,7 @@ pub fn Home() -> Element {
             }
             div { class: "row",
                 if own {
-                    button { class: "btn btn-main", onclick: move |_| open(Page::Create), Icon { svg: icon::PLUS } "Crear servidor" }
+                    button { class: "btn btn-main", onclick: move |_| open(Page::Create), Icon { svg: icon::PLUS } {t!("Create server")} }
                 }
                 Gear {}
             }
@@ -81,7 +82,7 @@ pub fn Home() -> Element {
             if !snap.guests.is_empty() {
                 section { class: "group",
                     if own {
-                        h2 { "De tus amigos" }
+                        h2 { {t!("From your friends")} }
                     }
                     ul { class: "tiles",
                         for guest in &snap.guests {
@@ -94,14 +95,14 @@ pub fn Home() -> Element {
     }
 }
 
-/// `named` es si hay algún grupo: sin ellos, el título sobra.
+/// `named` is whether there is any group: without one, the title is not needed.
 #[component]
 fn Group(name: String, servers: Vec<ServerView>, named: bool) -> Element {
     let key = use_hook(|| name.clone());
     let mut folded = use_signal(|| engine().prefs().folded.contains(&key));
     let mut renaming = use_signal(|| false);
     let shut = named && folded();
-    let label = if name.is_empty() { "Sin grupo" } else { name.as_str() };
+    let label = if name.is_empty() { t!("No group") } else { name.as_str() };
     let fold = {
         let key = key.clone();
         move |_| {
@@ -125,8 +126,8 @@ fn Group(name: String, servers: Vec<ServerView>, named: bool) -> Element {
                         button {
                             r#type: "button",
                             class: "btn btn-s btn-quiet btn-icon",
-                            aria_label: "Cambiar el nombre del grupo {name}",
-                            title: "Cambiar el nombre",
+                            aria_label: t!("Rename the group {name}"),
+                            title: t!("Rename"),
                             onclick: move |_| renaming.set(true),
                             Icon { svg: icon::EDIT }
                         }
@@ -151,7 +152,7 @@ fn Group(name: String, servers: Vec<ServerView>, named: bool) -> Element {
 fn GroupName(old: String, onclose: EventHandler<()>) -> Element {
     let mut name = use_signal(|| old.clone());
     rsx! {
-        Dialog { title: "Nombre del grupo", onclose,
+        Dialog { title: t!("Name of the group"), onclose,
             form {
                 class: "stack",
                 onsubmit: move |e| {
@@ -161,20 +162,20 @@ fn GroupName(old: String, onclose: EventHandler<()>) -> Element {
                     }
                 },
                 div { class: "field",
-                    label { class: "hidden-text", r#for: "nombre-grupo", "Nombre del grupo" }
+                    label { class: "hidden-text", r#for: "group-name", {t!("Name of the group")} }
                     input {
-                        id: "nombre-grupo",
+                        id: "group-name",
                         class: "input",
                         maxlength: "32",
                         autocomplete: "off",
                         value: "{name}",
                         oninput: move |e| name.set(e.value()),
                     }
-                    p { class: "help", "Si lo dejas vacío, el grupo se deshace." }
+                    p { class: "help", {t!("If you leave it empty, the group is undone.")} }
                 }
                 div { class: "row row-end",
-                    button { r#type: "button", class: "btn btn-quiet", onclick: move |_| onclose.call(()), "Cancelar" }
-                    button { r#type: "submit", class: "btn btn-main", "Guardar" }
+                    button { r#type: "button", class: "btn btn-quiet", onclick: move |_| onclose.call(()), {t!("Cancel")} }
+                    button { r#type: "submit", class: "btn btn-main", {t!("Save")} }
                 }
             }
         }
@@ -190,9 +191,9 @@ fn Tile(view: ServerView) -> Element {
     let (here, power_id) = (target.clone(), id.clone());
     let busy = matches!(view.phase, Phase::Installing | Phase::Stopping) || view.job.is_some();
     let (svg, verb, what) = match view.phase {
-        Phase::NotInstalled(_) => (icon::RELOAD, "Volver a instalar", Do::Install),
-        Phase::Starting(_) | Phase::On | Phase::Orphan => (icon::POWER, "Apagar", Do::Stop),
-        _ => (icon::POWER, "Encender", Do::Start),
+        Phase::NotInstalled(_) => (icon::RELOAD, t!("Install again"), Do::Install),
+        Phase::Starting(_) | Phase::On | Phase::Orphan => (icon::POWER, t!("Turn off"), Do::Stop),
+        _ => (icon::POWER, t!("Turn on"), Do::Start),
     };
     let done = view.job.as_ref().and_then(|job| Some(job.done as f64 / job.total?.max(1) as f64));
     rsx! {
@@ -245,7 +246,7 @@ fn GuestTile(view: GuestView) -> Element {
             button { r#type: "button", class: "tile-open", onclick: move |_| open(Page::Guest(id)),
                 Den { land: view.land, flame: view.flame, light, campers: news.map(|n| n.players.clone()).unwrap_or_default() }
                 strong { title: "{view.name}", "{view.name}" }
-                span { class: "small muted", if view.version.is_empty() { "De un amigo" } else { "{game} {view.version}" } }
+                span { class: "small muted", if view.version.is_empty() { {t!("From a friend")} } else { "{game} {view.version}" } }
             }
             div { class: "tile-foot",
                 p { class: "status small", "data-tone": tone.id(), i {} span { "{state}" } }
@@ -264,20 +265,20 @@ fn Welcome() -> Element {
         div { class: "page",
             div { class: "welcome",
                 div { class: "stack",
-                    h1 { "Juega con tus amigos sin tocar el router." }
+                    h1 { {t!("Play with your friends without touching the router.")} }
                     p { class: "lead",
-                        "Montas el servidor en este PC y le pasas un código a cada amigo. Sin abrir puertos, sin cuentas y sin pagar."
+                        {t!("You set up the server on this PC and give a code to each friend. No opening ports, no accounts and no paying.")}
                     }
                     div { class: "row",
-                        button { class: "btn btn-main", onclick: move |_| open(Page::Create), "Crear servidor" }
-                        button { class: "btn", onclick: move |_| open(Page::Join), "Entrar con un código" }
+                        button { class: "btn btn-main", onclick: move |_| open(Page::Create), {t!("Create server")} }
+                        button { class: "btn", onclick: move |_| open(Page::Join), {t!("Join with a code")} }
                     }
-                    p { class: "small muted", "Por ahora, para {games}." }
+                    p { class: "small muted", {t!("For now, for {games}.")} }
                 }
                 ol { class: "steps",
-                    li { "Crea el servidor o trae uno que ya tengas." }
-                    li { "Invita a cada amigo con su propio código." }
-                    li { "Tu amigo abre bonfire en su PC, lo pega y entra al juego como siempre." }
+                    li { {t!("Create the server, or bring one you already have.")} }
+                    li { {t!("Invite each friend with their own code.")} }
+                    li { {t!("Your friend opens bonfire on their PC, pastes it and joins the game as always.")} }
                 }
             }
         }

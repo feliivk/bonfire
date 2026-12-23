@@ -1,91 +1,91 @@
-// Lo que sale mal: una descarga dañada, un servidor que no arranca y uno que se cae.
+// What goes wrong: a damaged download, a server that does not start and one that crashes.
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../remote.mjs';
-import { apagado, apagar, crear, encender, state } from '../steps.mjs';
-import { anchos } from '../review.mjs';
+import { isOff, turnOff, make, turnOn, state } from '../steps.mjs';
+import { checkWidths } from '../review.mjs';
 
 await run({}, async (p, ok) => {
   await p.resize(1180, 740);
-  writeFileSync(join(p.dir, 'rotos'), '');
-  await p.click('Crear servidor');
-  await p.text('Descarga de Minecraft');
-  await p.type('css:#nombre', 'Se rompe');
+  writeFileSync(join(p.dir, 'broken'), '');
+  await p.click('Create server');
+  await p.text('Download of Minecraft');
+  await p.type('css:#name', 'It breaks');
   await p.click('css:.summary .btn-main');
   await p.wait(200);
-  await p.shot('90-falta-aceptar');
-  ok(await p.js(`document.activeElement.type`) === 'checkbox', 'lleva a la casilla que falta');
+  await p.shot('90-not-accepted');
+  ok(await p.js(`document.activeElement.type`) === 'checkbox', 'goes to the box that is missing');
   await p.click('css:.summary input[type=checkbox]');
   await p.click('css:.summary .btn-main');
-  await p.until(`${state} === 'Sin instalar'`, 'sin instalar', 20000);
+  await p.until(`${state} === 'Not installed'`, 'not installed', 20000);
   await p.wait(200);
-  await p.shot('91-sin-instalar');
-  console.log('sin instalar:', await p.js(`document.querySelector('.notice').innerText`));
-  rmSync(join(p.dir, 'rotos'));
+  await p.shot('91-not-installed');
+  console.log('not installed:', await p.js(`document.querySelector('.notice').innerText`));
+  rmSync(join(p.dir, 'broken'));
   await p.wait(150);
-  await p.click('Reintentar');
-  await apagado(p, 'instalado al reintentar');
+  await p.click('Try again');
+  await isOff(p, 'installed on trying again');
   await p.wait(550);
 
-  const files = join(p.dir, 'bonfire', 'servidores', 'se-rompe', 'servidor');
-  writeFileSync(join(files, 'falla.txt'), 'java.lang.UnsupportedClassVersionError: algo raro');
+  const files = join(p.dir, 'bonfire', 'servidores', 'it-breaks', 'servidor');
+  writeFileSync(join(files, 'fail.txt'), 'java.lang.UnsupportedClassVersionError: something odd');
   await p.click('css:.camp-head .btn-main');
-  await p.until(`${state} === 'Se cerró'`, 'se cerró', 20000);
+  await p.until(`${state} === 'Crashed'`, 'crashed', 20000);
   await p.wait(200);
-  await p.shot('92-no-arranca');
-  console.log('no arranca:', await p.js(`document.querySelector('.notice').innerText`));
-  ok(await p.js(`document.querySelectorAll('.toast').length`) === 0, 'no lo cuenta dos veces');
-  await p.click('Ver la consola');
+  await p.shot('92-does-not-start');
+  console.log('does not start:', await p.js(`document.querySelector('.notice').innerText`));
+  ok(await p.js(`document.querySelectorAll('.toast').length`) === 0, 'it is not told twice');
+  await p.click('See the console');
   await p.wait(300);
-  await p.shot('93-consola-con-errores');
-  await p.click('Avisos y errores');
+  await p.shot('93-console-with-errors');
+  await p.click('Warnings and errors');
   await p.wait(200);
-  ok(await p.js(`[...document.querySelectorAll('.log [data-level]')].every(e => ['warn', 'error'].includes(e.dataset.level))`), 'solo avisos y errores');
-  rmSync(join(files, 'falla.txt'));
+  ok(await p.js(`[...document.querySelectorAll('.log [data-level]')].every(e => ['warn', 'error'].includes(e.dataset.level))`), 'only warnings and errors');
+  rmSync(join(files, 'fail.txt'));
   await p.wait(550);
-  await encender(p);
+  await turnOn(p);
 
   await p.type('css:.console .order .input', 'crash');
   await p.key('Enter', 'Enter', 13);
-  await p.until(`${state} !== 'Encendido, sin nadie jugando'`, 'caído');
-  await p.until(`${state} === 'Encendido, sin nadie jugando'`, 'encendido de nuevo', 20000);
+  await p.until(`${state} !== 'On, nobody playing'`, 'down');
+  await p.until(`${state} === 'On, nobody playing'`, 'on again', 20000);
   await p.wait(550);
 
-  // Las flechas traen lo ya escrito, y al bajar vuelve lo que estaba a medias.
+  // The arrows bring back what was already typed, and going down returns what was half typed.
   const order = `document.querySelector('.console .order .input').value`;
   const arrow = way => p.key('Arrow' + way, 'Arrow' + way, way === 'Up' ? 38 : 40);
   await p.type('css:.console .order .input', 'say ho');
   await arrow('Down');
-  ok(await p.js(order) === 'say ho', 'bajar sin haber subido no borra nada');
+  ok(await p.js(order) === 'say ho', 'going down without having gone up deletes nothing');
   await arrow('Up');
-  ok(await p.js(order) === 'crash', 'subir trae lo último');
+  ok(await p.js(order) === 'crash', 'going up brings the last one');
   await arrow('Up');
   await arrow('Down');
-  ok(await p.js(order) === 'say ho', 'y al bajar vuelve lo que se escribía: ' + await p.js(order));
-  await apagar(p);
+  ok(await p.js(order) === 'say ho', 'and going down brings back what was being typed: ' + await p.js(order));
+  await turnOff(p);
 
-  // Un sitio que no contesta no se confunde con uno que no tiene nada.
-  await crear(p, 'Sin respuesta', { kind: 'Fabric', version: '26.3' });
-  const down = join(p.dir, 'caidos');
+  // A site that does not answer is not confused with one that has nothing.
+  await make(p, 'No answer', { kind: 'Fabric', version: '26.3' });
+  const down = join(p.dir, 'down');
   const back = async () => { rmSync(down); await p.wait(120); };
   const fall = async () => { writeFileSync(down, ''); await p.wait(120); };
   await fall();
   await p.click('Mods');
-  await p.text('Reintentar');
+  await p.text('Try again');
   await p.wait(200);
-  await p.shot('94-buscar-sin-respuesta');
-  await anchos(p, ok)('sin-respuesta', [320]);
+  await p.shot('94-search-without-answer');
+  await checkWidths(p, ok)('no-answer', [320]);
   await back();
-  await p.click('Reintentar');
-  await p.until(`document.querySelectorAll('button.hit').length > 0`, 'resultados al reintentar');
+  await p.click('Try again');
+  await p.until(`document.querySelectorAll('button.hit').length > 0`, 'results on trying again');
   await fall();
   await p.click('css:button.hit');
-  await p.text('No se pudieron consultar');
+  await p.text('Couldn\'t look them up');
   await p.wait(350);
-  await p.shot('95-ficha-sin-respuesta');
+  await p.shot('95-sheet-without-answer');
   await back();
   await p.click('css:.dialog .link');
-  await p.until(`document.querySelector('#version-mod')?.value`, 'versiones al reintentar');
+  await p.until(`document.querySelector('#mod-version')?.value`, 'versions on trying again');
   await p.key('Escape', 'Escape', 27);
-  await p.until(`!document.querySelector('.dialog')`, 'cerrado');
+  await p.until(`!document.querySelector('.dialog')`, 'closed');
 });

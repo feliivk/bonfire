@@ -1,4 +1,4 @@
-//! La ventana del sistema: su aspecto, lo que carga y lo que pasa al cerrarla.
+//! The system window: how it looks, what it loads and what happens when it is closed.
 
 use crate::app::turning_off;
 use crate::{engine, pics};
@@ -8,6 +8,7 @@ use dioxus::desktop::{Config, WindowBuilder, WindowCloseBehaviour, icon_from_mem
 use dioxus::prelude::*;
 use engine::shortcut::Order;
 use engine::update;
+use i18n::{Language, t};
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -19,20 +20,20 @@ use tokio::time::{sleep, timeout};
 
 pub const TITLE: &str = "bonfire";
 pub const ICON: &[u8] = include_bytes!("../assets/bonfire.png");
-/// El color de `--color-night`, para lo que se ve antes de que cargue la página.
+/// The color of `--color-night`, for what shows before the page loads.
 const NIGHT: (u8, u8, u8) = (11, 20, 27);
 
-/// Con el que otro bonfire encuentra esta ventana. Por el título no vale: una
-/// carpeta abierta en el Explorador puede llamarse igual.
+/// What another bonfire finds this window by. The title will not do: a folder open in Explorer may
+/// be called the same.
 #[cfg(windows)]
 const CLASS: &str = "BonfireVentana";
 
-/// Va delante del número del programa al que este releva.
+/// Goes before the process number of the program this one takes over from.
 pub const AFTER: &str = "--tras";
-/// Con qué se vuelve a abrir al actualizar. Solo hace falta en los ensayos.
+/// What it reopens with after updating. Only needed in rehearsals.
 pub static AGAIN: OnceLock<Vec<String>> = OnceLock::new();
 
-/// Lo que pidieron los accesos directos y la ventana todavía no hizo.
+/// What the shortcuts asked for and the window has not done yet.
 static ORDERS: Mutex<VecDeque<Order>> = Mutex::new(VecDeque::new());
 static ORDERED: Notify = Notify::const_new();
 
@@ -41,7 +42,7 @@ pub fn give(order: Order) {
     ORDERED.notify_one();
 }
 
-/// Espera a que pidan algo desde fuera.
+/// Waits for something to be asked from outside.
 pub async fn next_order() -> Order {
     loop {
         if let Some(order) = ORDERS.lock().unwrap().pop_front() {
@@ -51,27 +52,27 @@ pub async fn next_order() -> Order {
     }
 }
 
-/// Avisa cuando alguien pulsa la X.
+/// Notifies when someone clicks the X.
 static CLOSING: Notify = Notify::const_new();
-/// Cuántas veces se pulsó, y hasta cuál se enteró la página.
+/// How many times it was clicked, and up to which one the page has heard about.
 static PRESSED: AtomicU32 = AtomicU32::new(0);
 static HEARD: AtomicU32 = AtomicU32::new(0);
-/// Lo que se espera a que la página conteste antes de darla por caída.
+/// How long to wait for the page to answer before giving it up as down.
 const PATIENCE: Duration = Duration::from_secs(4);
-/// Avisa cuando la minimizan y tiene que ir junto al reloj.
+/// Notifies when it is minimized and has to go next to the clock.
 pub static MINIMIZING: Notify = Notify::const_new();
-/// Avisa cuando Windows se apaga y hay que guardar antes.
+/// Notifies when Windows is shutting down and there is saving to do first.
 pub static ENDING: Notify = Notify::const_new();
-/// Ya se apagó todo: la próxima vez se cierra de verdad.
+/// Everything is off now: next time it really closes.
 static LEAVING: AtomicBool = AtomicBool::new(false);
-/// Se abrió con el PC, y empieza junto al reloj.
+/// It was opened along with the PC, and starts next to the clock.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
-/// Es un ensayo: queda fuera de la pantalla, no le quita el foco a nadie y no pone
-/// nada en la barra de tareas ni junto al reloj.
+/// It is a rehearsal: it stays off screen, takes focus from nobody and puts nothing on the taskbar
+/// or next to the clock.
 static ASIDE: AtomicBool = AtomicBool::new(false);
 
-/// Espera a que alguien pulse la X, y a que la página conteste: esto sigue
-/// corriendo aunque ella se haya caído, y entonces nadie vería la pregunta.
+/// Waits for someone to click the X, and for the page to answer: this keeps running even if the
+/// page has crashed, and then nobody would see the question.
 pub async fn closing() {
     loop {
         CLOSING.notified().await;
@@ -83,8 +84,8 @@ pub async fn closing() {
     }
 }
 
-/// Quien pregunta si cerrar es la página. Si el navegador se cayó, no hay a quién
-/// preguntar: se hace con un aviso de Windows, para que no quede sin salida.
+/// The page is what asks whether to close. If the browser crashed, there is nobody to ask: a
+/// Windows notice does it, so that there is still a way out.
 fn press_close() {
     let this = PRESSED.fetch_add(1, Ordering::Relaxed) + 1;
     CLOSING.notify_one();
@@ -94,7 +95,7 @@ fn press_close() {
         if heard() || PRESSED.load(Ordering::Relaxed) > this {
             return;
         }
-        let question = "La ventana dejó de funcionar. ¿Guardar los mundos, apagar los servidores y cerrar?";
+        let question = t!("The window stopped working. Save the worlds, turn off the servers and close?");
         if tokio::task::spawn_blocking(|| agrees(question)).await.unwrap_or(false) && !heard() {
             stop_all().await;
             std::process::exit(0);
@@ -110,19 +111,18 @@ pub fn aside() -> bool {
     ASIDE.load(Ordering::Relaxed)
 }
 
-/// Lo que el navegador trae de serie y aquí estorba.
+/// What the browser brings by default and gets in the way here.
 const SCRIPT: &str = r#"
-document.documentElement.lang = 'es';
 document.documentElement.spellcheck = false;
-// El botón derecho sobre una dirección, un código o un renglón lo elige entero, si no
-// había nada elegido debajo. Así su menú trae «Copiar».
+// The right button on an address, a code or a line selects all of it, unless something was
+// already selected there. That way its menu brings “Copy”.
 addEventListener('contextmenu', e => {
   const line = e.target.closest('.address, .code, .log [data-level], .prose :is(h3, p, li)'), chosen = getSelection();
   const under = r => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
   if (line && (chosen.isCollapsed || ![...chosen.getRangeAt(0).getClientRects()].some(under))) chosen.selectAllChildren(line);
 }, true);
 for (const kind of ['dragover', 'drop']) addEventListener(kind, e => e.preventDefault());
-// Con la rueda, un enlace se abriría en una ventana suelta y no en el navegador.
+// With the wheel, a link would open in a loose window and not in the browser.
 addEventListener('auxclick', e => {
   const link = e.button === 1 && e.target.closest('a[href]');
   if (!link) return;
@@ -132,26 +132,26 @@ addEventListener('auxclick', e => {
 addEventListener('keydown', e => {
   if (e.key === 'F5' || e.key === 'F7' || ((e.ctrlKey || e.metaKey) && 'rpjgu'.includes(e.key.toLowerCase()))) e.preventDefault();
 }, true);
-// Lo que mide un punto de la pantalla, para que los píxeles del dibujo ocupen
-// puntos enteros. Cambia al pasar a otro monitor y con el tamaño de los ajustes.
+// How much one dot of the screen measures, so that the pixels of the drawing take up whole
+// dots. It changes when moving to another monitor and with the size in the settings.
 (function dot() {
   document.documentElement.style.setProperty('--dot', 1 / devicePixelRatio + 'px');
   matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', dot, { once: true });
 })();
-// Un dibujo que no llega deja ver el que tiene detrás.
+// A drawing that does not arrive lets the one behind it be seen.
 for (const kind of ['error', 'load']) addEventListener(kind, e => {
   if (e.target.tagName === 'IMG') e.target.toggleAttribute('data-broken', kind === 'error');
 }, true);
-// Los menús se recorren con las flechas, y al cerrarlos se vuelve a donde se estaba.
+// Menus are walked with the arrows, and on closing them focus goes back to where it was.
 window.menu = {
   items: () => [...document.querySelectorAll('.menu [role=menuitem]:not(:disabled)')],
   open() { this.from = document.activeElement; this.items()[0]?.focus({ preventScroll: true }); },
   close() { this.from?.focus({ preventScroll: true }); this.from = null; },
 };
-// Al quitar un diálogo el foco se perdería: vuelve a donde se estaba al abrirlo.
+// On removing a dialog the focus would be lost: it goes back to where it was on opening it.
 window.dialogs = {
   open() {
-    // Puede haber otro abierto debajo, como al pulsar la X con uno a la vista.
+    // There may be another one open underneath, as when pressing the X with one in sight.
     const one = document.querySelector('dialog:not([open])');
     if (!one) return;
     one.from = document.activeElement === document.body ? this.last : document.activeElement;
@@ -164,7 +164,7 @@ new MutationObserver(changes => {
   dialogs.last = gone.from;
   if (document.activeElement === document.body) gone.from.focus({ preventScroll: true });
 }).observe(document.documentElement, { childList: true, subtree: true });
-// Pulsar fuera dos veces con uno ocupado lo cierra sin preguntar. Vuelve a salir.
+// Clicking outside twice while one is busy closes it without asking. It comes back.
 addEventListener('close', e => {
   if (e.target.tagName === 'DIALOG') setTimeout(() => e.target.isConnected && !e.target.open && e.target.showModal(), 60);
 }, true);
@@ -182,28 +182,27 @@ addEventListener('keydown', e => {
 
 fn head() -> String {
     format!(
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"{}\"><link rel=\"icon\" href=\"data:,\"><style>{}{}{}</style><script>{SCRIPT}</script>",
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"{}\"><link rel=\"icon\" href=\"data:,\"><style>{}{}{}</style><script>document.documentElement.lang = '{}';{SCRIPT}</script>",
         pics::policy(),
         pics::css(),
         include_str!("../assets/tokens.css"),
-        include_str!("../assets/app.css")
+        include_str!("../assets/app.css"),
+        Language::current().code()
     )
 }
 
-/// Lo que se apaga es lo mismo que apaga wry. Lo que se enciende son barras de
-/// desplazamiento por encima: las otras quitan sitio y mueven la escena.
-/// El idioma es el de los textos de bonfire, no el de Windows: así los campos de
-/// hora van de 0 a 24, como todas las horas que se muestran.
-const BROWSER_ARGS: &str = "--lang=es --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+/// What is turned off is the same that wry turns off. What is turned on are scroll bars that go on
+/// top: the others take up room and move the scene.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --enable-features=OverlayScrollbar,FluentOverlayScrollbar,FluentScrollbar";
 
-/// Donde no llega ningún monitor.
+/// Where no monitor reaches.
 const NOWHERE: PhysicalPosition<i32> = PhysicalPosition::new(-20_000, 0);
 
-/// Con todo al 100 %. Más estrecha no caben los botones.
+/// With everything at 100%. Any narrower and the buttons do not fit.
 const NARROWEST: f64 = 400.0;
 
-/// En un ensayo llegan más argumentos para el navegador.
+/// In a rehearsal more arguments arrive for the browser.
 pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) -> ! {
     HIDDEN.store(hidden, Ordering::Relaxed);
     let mut window = WindowBuilder::new()
@@ -211,9 +210,9 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
         .with_visible(!hidden)
         .with_inner_size(LogicalSize::new(1180.0, 780.0))
         .with_min_inner_size(LogicalSize::new(NARROWEST, 480.0))
-        // Es de noche siempre: con el tema claro, los botones de la barra no se verían.
+        // It is always night: with the light theme, the title bar buttons would not be visible.
         .with_theme(Some(Theme::Dark))
-        // Dioxus la deja siempre encima mientras se desarrolla.
+        // Dioxus always keeps it on top during development.
         .with_always_on_top(false);
     if aside() {
         window = window.with_position(NOWHERE).with_focused(false).with_focusable(false);
@@ -226,19 +225,26 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
     let config = Config::new()
         .with_window(window)
         .with_menu(None)
-        .with_icon(icon_from_memory(ICON).expect("el icono es un PNG"))
+        .with_icon(icon_from_memory(ICON).expect("the icon is a PNG"))
         .with_custom_head(head())
         .with_background_color((NIGHT.0, NIGHT.1, NIGHT.2, 255))
         .with_data_directory(engine().folder().join("ventana"))
         .with_disable_drag_drop_handler(true)
-        // En Windows se elige qué trae, en `menus.rs`.
+        // On Windows what it contains is chosen, in `menus.rs`.
         .with_disable_context_menu(cfg!(not(windows)))
         .with_close_behaviour(WindowCloseBehaviour::WindowHides)
         .with_tray_icon_show_window_on_click(false)
-        .with_windows_browser_args(format!("{BROWSER_ARGS} {}", rehearsal.unwrap_or_default()))
+        // The language is the one of bonfire and not the one of Windows: the hours that are
+        // written go like the ones that are shown. With another one, from the next time.
+        .with_windows_browser_args(format!(
+            "--lang={} {BROWSER_ARGS} {}",
+            Language::current().code(),
+            rehearsal.unwrap_or_default()
+        ))
         .with_on_window(move |window, _| {
             if aside() {
-                // Al crearla no se hace caso de un sitio sin monitor, y saldría a la vista.
+                // On creating it, a position with no monitor is ignored, and it would show up in
+                // view.
                 window.set_outer_position(NOWHERE);
             } else {
                 fit(&window);
@@ -249,7 +255,7 @@ pub fn launch(root: fn() -> Element, hidden: bool, rehearsal: Option<String>) ->
     dioxus::desktop::launch::launch_virtual_dom(VirtualDom::new(root), config)
 }
 
-/// En pantallas pequeñas, que quepa entera y centrada.
+/// On small screens, make it fit whole and centered.
 fn fit(window: &Window) {
     let Some(screen) = window.current_monitor() else { return };
     let (scale, size) = (screen.scale_factor(), screen.size());
@@ -257,7 +263,7 @@ fn fit(window: &Window) {
     if most_wide < 1180.0 || most_high < 780.0 {
         window.set_inner_size(LogicalSize::new(most_wide.min(1180.0), most_high.min(780.0)));
     }
-    // En Linux la coloca el escritorio, y aquí todavía no se sabe cuánto mide.
+    // On Linux the desktop places it, and its size is not yet known here.
     if cfg!(not(windows)) {
         return;
     }
@@ -269,8 +275,8 @@ fn fit(window: &Window) {
     ));
 }
 
-/// Fuera de Windows no se puede frenar el cierre: la ventana se esconde, y si
-/// hay algo encendido vuelve a salir para preguntar.
+/// Outside Windows the close cannot be held back: the window hides, and if something is on it comes
+/// out again to ask.
 pub fn use_close_button() {
     #[cfg(not(windows))]
     dioxus::desktop::use_wry_event_handler(|event, _| {
@@ -298,8 +304,8 @@ pub fn starts_hidden() -> bool {
     HIDDEN.load(Ordering::Relaxed)
 }
 
-/// Agranda o achica todo lo que hay en la ventana. Un número raro en el archivo
-/// de ajustes la dejaría sin poder usarse.
+/// Enlarges or shrinks everything in the window. An odd number in the settings file would leave it
+/// unusable.
 pub fn zoom(percent: u16) {
     let factor = f64::from(percent.clamp(50, 200)) / 100.0;
     let window = window();
@@ -307,14 +313,14 @@ pub fn zoom(percent: u16) {
     window.set_min_inner_size(Some(LogicalSize::new(NARROWEST * factor, 480.0)));
 }
 
-/// Cada servidor tiene su propio límite, y guardar un mundo grande lleva minutos.
-/// Este es por si algo se atasca.
+/// Each server has its own limit, and saving a large world takes minutes. This one is in case
+/// something gets stuck.
 async fn stop_all() {
     let limit = if turning_off(&engine().snapshot()).is_empty() { 60 } else { 1200 };
     let _ = timeout(Duration::from_secs(limit), tokio::spawn(engine().shutdown())).await;
 }
 
-/// Apaga lo que quede y cierra el programa. Con `next`, lo releva ese otro.
+/// Turns off whatever is left and closes the program. With `next`, that other one takes over.
 pub async fn leave(next: Option<&Path>) {
     stop_all().await;
     if let Some(program) = next {
@@ -322,13 +328,13 @@ pub async fn leave(next: Option<&Path>) {
             let mut start = std::process::Command::new(program);
             start.args(AGAIN.get().into_iter().flatten()).args([AFTER, &std::process::id().to_string()]).spawn()
         };
-        // A veces el antivirus no deja abrirla.
+        // Sometimes the antivirus will not let it open.
         if let Err(e) = open() {
             if update::back(program).is_ok() {
-                complain(&format!("Windows no dejó abrir la versión nueva, así que vuelve la que tenías.\n\n{e}"));
+                complain(&t!("Windows didn't let the new version open, so the one you had comes back.\n\n{e}"));
                 let _ = open();
             } else {
-                complain(&format!("La versión nueva ya está puesta, pero no se pudo abrir. Ábrela tú.\n\n{e}"));
+                complain(&t!("The new version is installed, but it couldn't be opened. Open it yourself.\n\n{e}"));
             }
         }
     }
@@ -338,11 +344,11 @@ pub async fn leave(next: Option<&Path>) {
     window.close();
 }
 
-/// Un aviso de Windows, para cuando no hay ventana donde contarlo. En un ensayo
-/// no sale en la pantalla de nadie: queda escrito.
+/// A Windows notice, for when there is no window to report it in. In a rehearsal it shows on
+/// nobody's screen: it is written down.
 fn box_of(text: &str) -> Option<MessageDialog> {
     if aside() {
-        eprintln!("aviso: {text}");
+        eprintln!("warning: {text}");
         return None;
     }
     Some(MessageDialog::new().set_title(TITLE).set_description(text))
@@ -358,33 +364,32 @@ fn agrees(question: &str) -> bool {
     box_of(question).is_none_or(|asked| asked.set_buttons(MessageButtons::YesNo).show() == MessageDialogResult::Yes)
 }
 
-/// La página de Microsoft donde se descarga.
-const WEBVIEW: &str = "https://developer.microsoft.com/es-es/microsoft-edge/webview2/consumer/";
+/// The Microsoft page where it is downloaded.
+const WEBVIEW: &str = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
 
-/// La ventana se dibuja con el navegador que trae Windows. Si no está, Dioxus se
-/// cerraría sin decir nada.
+/// The window is drawn with the browser that comes with Windows. If it is missing, Dioxus would
+/// close without a word.
 pub fn can_open() -> bool {
     if dioxus::desktop::wry::webview_version().is_ok() {
         return true;
     }
-    let question = "A este Windows le falta WebView2, la pieza de Microsoft con la que se dibuja la ventana. \
-        Instálala y vuelve a abrir bonfire.\n\n¿Abrir la página para descargarla?";
+    let question = t!(
+        "This Windows is missing WebView2, the Microsoft component that draws the window. Install it and open bonfire again.\n\nOpen the page to download it?"
+    );
     if agrees(question) {
         crate::ui::browse(WEBVIEW);
     }
     false
 }
 
-/// Que las bibliotecas que se piden por su nombre salgan de la carpeta de Windows,
-/// y no de la de este programa. Va lo primero de todo. `build.rs` hace lo mismo con
-/// las que se cargan antes de llegar aquí.
+/// Makes libraries requested by name come from the Windows folder, not from this program's. Goes
+/// before everything else. `build.rs` does the same with those loaded before getting here.
 pub fn trust_only_windows() {
     #[cfg(windows)]
     native::trust_only_windows();
 }
 
-/// Trae al frente el bonfire que ya estaba abierto con esa carpeta y le pasa lo
-/// que se pidió.
+/// Brings to the front the bonfire already open with that folder and passes it what was asked.
 pub fn bring_to_front(folder: &Path, order: Option<&Order>) -> bool {
     #[cfg(windows)]
     return native::bring_to_front(folder, order);
@@ -413,15 +418,15 @@ mod native {
         WM_QUERYENDSESSION, WM_SYSCOMMAND,
     };
 
-    /// Distingue nuestros mensajes de los de otros programas.
+    /// Tells our messages apart from other programs'.
     const OURS: usize = 0xB0F1_4E01;
-    /// Una ruta larga de Windows y el nombre de un servidor caben de sobra.
+    /// A long Windows path and a server name fit with room to spare.
     const LONGEST: u32 = 4096;
-    /// Pide volver de junto al reloj. Va aparte porque mientras se atiende a otro
-    /// programa no se puede tocar el navegador.
+    /// Asks to come back from next to the clock. Kept separate because the browser cannot be
+    /// touched while another program is being served.
     const BACK: u32 = WM_APP + 0x0F1;
-    /// Windows avisa antes a los de número más alto. Los demás tienen 0x280: así
-    /// se guarda el mundo antes de que cierre Java.
+    /// Windows warns those with a higher number first. The rest have 0x280: that way the world is
+    /// saved before it closes Java.
     const FIRST: u32 = 0x3FF;
 
     fn wide(text: &str) -> Vec<u16> {
@@ -429,18 +434,18 @@ mod native {
     }
 
     pub fn trust_only_windows() {
-        // SAFETY: no recibe punteros, y se llama antes de abrir otros hilos.
+        // SAFETY: takes no pointers, and is called before starting other threads.
         unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
     }
 
-    /// Barra de título del color de la noche, y aviso al pulsar la X.
+    /// Title bar in the color of the night, and a notice when the X is clicked.
     pub fn dress(window: &Window) {
         let hwnd = window.hwnd() as HWND;
         let colors =
             [(DWMWA_USE_IMMERSIVE_DARK_MODE, 1u32), (DWMWA_CAPTION_COLOR, u32::from_le_bytes([NIGHT.0, NIGHT.1, NIGHT.2, 0]))];
-        // SAFETY: `hwnd` es de esta ventana y vive más que las llamadas; cada
-        // valor es un entero de 4 bytes, como se declara. Windows 10 no conoce
-        // el color y devuelve un error que da igual.
+        // SAFETY: `hwnd` belongs to this window and outlives the calls; each value is a 4-byte
+        // integer, as declared. Windows 10 does not know the color and returns an error that does
+        // not matter.
         unsafe {
             for (what, value) in colors {
                 DwmSetWindowAttribute(hwnd, what as u32, (&raw const value).cast(), 4);
@@ -450,15 +455,15 @@ mod native {
         }
     }
 
-    /// La saca de la barra de tareas. No se le pide a tao, que no se entera de todas
-    /// las formas de minimizarla.
+    /// Takes it off the taskbar. tao is not asked, since it does not learn of every way of
+    /// minimizing it.
     pub fn restore(window: &Window) {
         unfold(window.hwnd() as HWND);
     }
 
-    /// Solo si está minimizada: si no, dejaría de estar maximizada.
+    /// Only if it is minimized: otherwise it would stop being maximized.
     fn unfold(hwnd: HWND) {
-        // SAFETY: con una ventana que ya no exista, Windows no hace nada.
+        // SAFETY: with a window that no longer exists, Windows does nothing.
         unsafe {
             if IsIconic(hwnd) != 0 {
                 ShowWindow(hwnd, if aside() { SW_SHOWNOACTIVATE } else { SW_RESTORE });
@@ -468,8 +473,8 @@ mod native {
 
     unsafe extern "system" fn guard(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
         if message == WM_CLOSE && !LEAVING.load(Ordering::Relaxed) {
-            // Junto al reloj la página está parada, y no se puede preguntar.
-            // SAFETY: es un mensaje sin datos para esta misma ventana.
+            // Next to the clock the page is stopped, and cannot be asked. SAFETY: it is a message
+            // with no data for this same window.
             unsafe { PostMessageW(hwnd, BACK, 0, 0) };
             press_close();
             return 0;
@@ -483,9 +488,9 @@ mod native {
             MINIMIZING.notify_one();
             return 0;
         }
-        // Soltar Alt abre el menú de la ventana, que aquí no se ve. El navegador
-        // espera a que se cierre, y la página se queda parada hasta el próximo
-        // clic. Con Alt y la barra espaciadora sí se abre: `l` trae esa tecla.
+        // Releasing Alt opens the window menu, which is not visible here. The browser waits for it
+        // to close, and the page stays stopped until the next click. With Alt and the space bar it
+        // does open: `l` carries that key.
         if asked(SC_KEYMENU) && l == 0 {
             return 0;
         }
@@ -494,27 +499,27 @@ mod native {
             return 0;
         }
         if message == WM_COPYDATA {
-            // SAFETY: con este mensaje, `l` apunta a una estructura que Windows
-            // mantiene viva mientras se atiende.
+            // SAFETY: with this message, `l` points to a structure that Windows keeps alive while
+            // it is handled.
             if let Some(text) = unsafe { (l as *const COPYDATASTRUCT).as_ref().and_then(|data| words(data)) } {
                 let ours = hear(text);
                 if ours {
-                    // SAFETY: es un mensaje sin datos para esta misma ventana.
+                    // SAFETY: it is a message with no data for this same window.
                     unsafe { PostMessageW(hwnd, BACK, 0, 0) };
                 }
                 return LRESULT::from(ours);
             }
         }
-        // SAFETY: es la llamada que Windows pide para lo que no se atiende aquí.
+        // SAFETY: it is the call Windows asks for with whatever is not handled here.
         unsafe { DefSubclassProc(hwnd, message, w, l) }
     }
 
-    /// Windows se apaga con un servidor encendido: se le pide que espere, se guarda
-    /// todo y se sale. No se cuenta con la página, que puede estar escondida.
+    /// Windows is shutting down with a server on: it is asked to wait, everything is saved and the
+    /// program exits. The page is not counted on, as it may be hidden.
     fn save_first(hwnd: HWND) {
-        let why = wide("Guardando los mundos. Se cierra solo al terminar.");
-        // SAFETY: el texto termina en cero y Windows lo copia; el mensaje es para
-        // esta misma ventana. Tiene que estar a la vista: si no, no espera.
+        let why = wide(t!("Saving the worlds. It closes by itself when it finishes."));
+        // SAFETY: the text ends in zero and Windows copies it; the message is for this same window.
+        // It has to be in view: otherwise Windows does not wait.
         unsafe {
             ShutdownBlockReasonCreate(hwnd, why.as_ptr());
             PostMessageW(hwnd, BACK, 0, 0);
@@ -526,22 +531,20 @@ mod native {
         });
     }
 
-    /// El texto de uno de nuestros mensajes. Lo puede mandar cualquiera, así que
-    /// no se da nada por bueno.
+    /// The text of one of our messages. Anyone can send it, so nothing is taken on trust.
     ///
-    /// # Safety
-    /// `data` tiene que venir de un `WM_COPYDATA` que se está atendiendo.
+    /// # Safety `data` must come from a `WM_COPYDATA` that is being handled.
     unsafe fn words(data: &COPYDATASTRUCT) -> Option<&str> {
         if data.dwData != OURS || data.lpData.is_null() || data.cbData > LONGEST {
             return None;
         }
-        // SAFETY: Windows copió `cbData` bytes en `lpData` para este proceso.
+        // SAFETY: Windows copied `cbData` bytes into `lpData` for this process.
         let raw = unsafe { std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize) };
         std::str::from_utf8(raw).ok()
     }
 
-    /// La primera línea es la carpeta que busca quien pregunta; el resto, lo que
-    /// pide. Contesta si esa carpeta es la de esta ventana.
+    /// The first line is the folder the asker is looking for; the rest, what they ask. Answers
+    /// whether that folder is this window's.
     fn hear(text: &str) -> bool {
         let mut lines = text.split('\n');
         let ours = lines.next().is_some_and(|folder| Path::new(folder) == engine().folder());
@@ -561,8 +564,8 @@ mod native {
         let mut hwnd = std::ptr::null_mut();
         loop {
             let mut ours = 0;
-            // SAFETY: el nombre termina en cero, y tanto él como el mensaje
-            // siguen vivos durante las llamadas, que esperan la respuesta.
+            // SAFETY: the name ends in zero, and both it and the message stay alive during the
+            // calls, which wait for the reply.
             unsafe {
                 hwnd = FindWindowExW(std::ptr::null_mut(), hwnd, class.as_ptr(), std::ptr::null());
                 if hwnd.is_null() {

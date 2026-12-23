@@ -1,8 +1,8 @@
-//! Qué puertos están ocupados en este PC, sin que el cortafuegos pregunte nada.
+//! Which ports are taken on this PC, without the firewall asking anything.
 //!
-//! Windows deja abrir 127.0.0.1:P aunque otro programa tenga 0.0.0.0:P. Si ese
-//! programa fuera el propio servidor (probando en un solo PC), el túnel se
-//! conectaría consigo mismo sin fin. Por eso se mira también la IP general.
+//! Windows allows opening 127.0.0.1:P even if another program has 0.0.0.0:P. If that program were
+//! the server itself (testing on a single PC), the tunnel would connect to itself endlessly. That
+//! is why the general IP is checked too.
 
 use crate::wire::{Port, Proto};
 use std::io;
@@ -11,7 +11,7 @@ use std::net::IpAddr;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use tokio::net::TcpSocket;
 
-/// Si un programa podría abrir ese puerto en este PC.
+/// Whether a program could open that port on this PC.
 pub fn port_is_free(port: Port) -> bool {
     let local = (Ipv4Addr::LOCALHOST, port.number);
     match port.proto {
@@ -32,20 +32,19 @@ pub(crate) fn tcp_taken(port: u16) -> bool {
         let Ok(socket) = socket else { return false };
         #[cfg(unix)]
         let _ = socket.set_reuseaddr(true);
-        // Sin `listen`, así el cortafuegos no pregunta nada.
+        // Without `listen`, so the firewall asks nothing.
         matches!(socket.bind(addr), Err(e) if e.kind() == io::ErrorKind::AddrInUse)
     };
     probe(TcpSocket::new_v4(), (Ipv4Addr::UNSPECIFIED, port).into())
         || probe(TcpSocket::new_v6(), (Ipv6Addr::UNSPECIFIED, port).into())
 }
 
-/// Con UDP basta abrirlo un instante en 0.0.0.0 para que Windows pregunte si el
-/// programa puede recibir visitas, así que se busca en su lista de puertos.
+/// With UDP, opening it for an instant on 0.0.0.0 is enough for Windows to ask whether the program
+/// may receive visitors, so it is looked up in its list of ports.
 #[cfg(windows)]
 pub(crate) fn udp_taken(port: u16) -> bool {
     use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
-    // Cada fila son números de 32 bits: la IP (1 o 4), en IPv6 la zona, el
-    // puerto y el programa.
+    // Each row is 32-bit numbers: the IP (1 or 4), in IPv6 the zone, the port and the program.
     let listed = |family: u16, ip: usize, port_at: usize| {
         let table = udp_table(family);
         let rows = table.get(1..).unwrap_or_default().chunks_exact(port_at + 2);
@@ -55,17 +54,17 @@ pub(crate) fn udp_taken(port: u16) -> bool {
     listed(AF_INET, 1, 1) || listed(AF_INET6, 4, 5)
 }
 
-/// La lista de puertos UDP abiertos: cuántos hay y, detrás, sus filas.
+/// The list of open UDP ports: how many there are and, after that, their rows.
 #[cfg(windows)]
 fn udp_table(family: u16) -> Vec<u32> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedUdpTable, UDP_TABLE_OWNER_PID};
-    // SAFETY: `bytes` es lo que mide lo que hay en `into`, y Windows no escribe más.
+    // SAFETY: `bytes` is the size of what there is in `into`, and Windows writes no more.
     let ask = |into, bytes: &mut u32| unsafe { GetExtendedUdpTable(into, bytes, 0, family.into(), UDP_TABLE_OWNER_PID, 0) };
     table(ask).unwrap_or_default()
 }
 
-/// Una tabla de Windows, que solo la da entera si cabe. La primera vez dice cuánto
-/// ocupa, y puede crecer entre una y otra.
+/// A Windows table, which it only gives whole if it fits. The first time it says how much it takes
+/// up, and it can grow between one call and the next.
 #[cfg(windows)]
 fn table(ask: impl Fn(*mut std::ffi::c_void, &mut u32) -> u32) -> Option<Vec<u32>> {
     let mut bytes = 0;
@@ -82,14 +81,14 @@ fn table(ask: impl Fn(*mut std::ffi::c_void, &mut u32) -> u32) -> Option<Vec<u32
     None
 }
 
-/// Si alguien está conectado de verdad al puerto `port` de este PC desde esa
-/// dirección. `None` si no se puede saber.
+/// Whether someone is really connected to port `port` of this PC from that address. `None` if it
+/// cannot be known.
 #[cfg(windows)]
 pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
     use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_CONNECTIONS};
     use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
     let rows = |family: u16, wide: usize| {
-        // SAFETY: `bytes` es lo que mide lo que hay en `into`, y Windows no escribe más.
+        // SAFETY: `bytes` is the size of what there is in `into`, and Windows writes no more.
         let ask = |into, bytes: &mut u32| unsafe {
             GetExtendedTcpTable(into, bytes, 0, family.into(), TCP_TABLE_OWNER_PID_CONNECTIONS, 0)
         };
@@ -100,9 +99,8 @@ pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
     let number = |cell: u32| u16::from_be(cell as u16);
     let bytes = |cells: &[u32]| cells.iter().flat_map(|part| part.to_ne_bytes()).collect::<Vec<u8>>();
     let from = SocketAddr::new(from.ip().to_canonical(), from.port());
-    // Cada fila son números de 32 bits. En IPv4: estado, IP y puerto de aquí, IP y
-    // puerto de allí, y el programa. En IPv6: IP de aquí (4), zona y puerto; IP de
-    // allí (4), zona y puerto; estado y programa.
+    // Each row is 32-bit numbers. In IPv4: state, IP and port here, IP and port there, and the
+    // program. In IPv6: IP here (4), zone and port; IP there (4), zone and port; state and program.
     let narrow = rows(AF_INET, 6)?.into_iter().any(|row| {
         let there = <[u8; 4]>::try_from(bytes(&row[3..4])).map(IpAddr::from);
         number(row[2]) == port && number(row[4]) == from.port() && there == Ok(from.ip())
@@ -118,15 +116,15 @@ pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
 pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
     let from = SocketAddr::new(from.ip().to_canonical(), from.port());
     let tables = ["/proc/net/tcp", "/proc/net/tcp6"].map(|table| std::fs::read_to_string(table).ok());
-    // El primero está siempre. Sin IPv6 falta el otro, y entonces nadie entra por ahí.
+    // The first is always there. Without IPv6 the other is missing, and then nobody comes in that
+    // way.
     tables[0].as_ref()?;
     let mut all = tables.iter().flatten().flat_map(|table| table.lines().filter_map(ends));
     Some(all.any(|(here, there)| here.port() == port && there == from))
 }
 
-/// Las dos puntas de una conexión, en la lista que hace Linux:
-/// `0: 0100007F:63DD 0100007F:A1B2 01 …`. Cada trozo de la IP es un número de 32 bits
-/// escrito como lo guarda este PC.
+/// The two ends of a connection, in the list Linux makes: `0: 0100007F:63DD 0100007F:A1B2 01 …`.
+/// Each piece of the IP is a 32-bit number written as this PC stores it.
 #[cfg(any(target_os = "linux", test))]
 fn ends(line: &str) -> Option<(SocketAddr, SocketAddr)> {
     let read = |cell: &str| {
@@ -167,11 +165,11 @@ mod tests {
         port_is_free(Port { proto, number })
     }
 
-    /// Un servidor de verdad abre su puerto en 0.0.0.0, y Windows dejaría abrirlo
-    /// otra vez en 127.0.0.1. Aquí se apartan sin escuchar y sin elegir número,
-    /// para que el cortafuegos no pregunte nada.
+    /// A real server opens its port on 0.0.0.0, and Windows would let it be opened again on
+    /// 127.0.0.1. Here they are set aside without listening and without choosing a number, so the
+    /// firewall asks nothing.
     #[test]
-    fn un_puerto_abierto_en_la_red_esta_ocupado() {
+    fn a_port_open_on_the_network_is_taken() {
         let tcp = TcpSocket::new_v4().unwrap();
         tcp.bind((Ipv4Addr::UNSPECIFIED, 0).into()).unwrap();
         assert!(!free(Proto::Tcp, tcp.local_addr().unwrap().port()));
@@ -181,13 +179,13 @@ mod tests {
             let number = udp.local_addr().unwrap().port();
             assert!(udp_taken(number) && !free(Proto::Udp, number), "{ip}");
             drop(udp);
-            assert!(!udp_taken(number) && free(Proto::Udp, number), "{ip}, ya cerrado");
+            assert!(!udp_taken(number) && free(Proto::Udp, number), "{ip}, already closed");
         }
     }
 
-    /// Lo que escribe un servidor en su consola se puede fingir; esto, no.
+    /// What a server writes in its console can be faked; this cannot.
     #[tokio::test]
-    async fn sabe_quien_esta_conectado() {
+    async fn knows_who_is_connected() {
         for home in [std::net::IpAddr::from(Ipv4Addr::LOCALHOST), Ipv6Addr::LOCALHOST.into()] {
             let door = tokio::net::TcpListener::bind((home, 0)).await.unwrap();
             let port = door.local_addr().unwrap().port();
@@ -200,14 +198,14 @@ mod tests {
             }
             assert_eq!(is_connected(port, from), Some(true), "{from}");
             let other = SocketAddr::new(from.ip(), from.port() ^ 1);
-            assert_eq!(is_connected(port, other), Some(false), "ese puerto no es suyo");
+            assert_eq!(is_connected(port, other), Some(false), "that port is not its own");
             assert_eq!(is_connected(port, "127.77.0.9:4000".parse().unwrap()), Some(false));
-            assert_eq!(is_connected(port ^ 1, from), Some(false), "ni está en otro servidor");
+            assert_eq!(is_connected(port ^ 1, from), Some(false), "nor is it in another server");
         }
     }
 
     #[test]
-    fn entiende_la_lista_de_conexiones_de_linux() {
+    fn understands_the_linux_connection_list() {
         let read = |line: &str| ends(line).map(|(here, there)| format!("{here} {there}"));
         let line = "   1: 0100007F:63DD 0200000A:A1B2 01 00000000:00000000 00:00000000 00000000  1000        0 4711 1";
         assert_eq!(read(line).as_deref(), Some("127.0.0.1:25565 10.0.0.2:41394"));
@@ -221,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn un_puerto_de_este_pc_tambien_esta_ocupado() {
+    fn a_port_of_this_pc_is_taken_too() {
         let udp = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         assert!(!free(Proto::Udp, udp.local_addr().unwrap().port()));
     }

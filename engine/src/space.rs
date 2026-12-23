@@ -1,4 +1,4 @@
-//! Cuánto ocupa bonfire en el disco.
+//! How much disk space bonfire takes up.
 
 use crate::engine::Engine;
 use crate::files::{Dirs, free_space};
@@ -9,13 +9,13 @@ use std::path::Path;
 pub struct Space {
     pub servers: u64,
     pub backups: u64,
-    /// Los Java, y lo que se bajó o se preparó de paso.
+    /// The Javas, and what was downloaded or prepared along the way.
     pub rest: u64,
-    /// Lo que queda en el disco, si se puede saber.
+    /// What is left on the disk, if it can be known.
     pub free: Option<u64>,
 }
 
-/// Un enlace a otra carpeta no cuenta: lo suyo está en otro sitio.
+/// A link to another folder does not count: its contents are somewhere else.
 fn weigh(dir: &Path) -> u64 {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
     let size = |entry: std::fs::DirEntry| match entry.file_type() {
@@ -32,7 +32,7 @@ fn measure(dirs: &Dirs) -> Space {
 }
 
 impl Engine {
-    /// Tarda con un mundo grande: se cuenta archivo por archivo.
+    /// Slow with a large world: it is counted file by file.
     pub async fn space(&self) -> Result<Space> {
         let dirs = self.0.dirs.clone();
         Ok(tokio::task::spawn_blocking(move || measure(&dirs)).await?)
@@ -45,10 +45,10 @@ mod tests {
     use crate::tree::tests::{put, temp};
 
     #[test]
-    fn cada_cosa_se_cuenta_una_vez() {
-        let dirs = Dirs { root: temp("espacio") };
-        put(&dirs.servers().join("isla/servidor/world"), "level.dat", "1234567");
-        put(&dirs.backups("isla"), "lunes.zip", "12345");
+    fn each_thing_is_counted_once() {
+        let dirs = Dirs { root: temp("space") };
+        put(&dirs.servers().join("island/servidor/world"), "level.dat", "1234567");
+        put(&dirs.backups("island"), "monday.zip", "12345");
         put(&dirs.java().join("21/bin"), "java.exe", "123");
         put(&dirs.root, "ajustes.json", "{}");
         let space = measure(&dirs);

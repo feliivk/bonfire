@@ -1,4 +1,4 @@
-//! Buscar en Modrinth y Hangar: lo que comparten los mods y los modpacks.
+//! Searching Modrinth and Hangar: what mods and modpacks share.
 
 use crate::ui::{Icon, Link, Pic, Retry, Segments, Wait, attempt, icon};
 use crate::{engine, words};
@@ -7,28 +7,29 @@ use dioxus::prelude::*;
 use engine::Results;
 use engine::providers::{Project, Provider, Sort};
 use engine::text::Block;
+use i18n::{mark, t, tr};
 use std::pin::Pin;
 use std::time::Duration;
 use tokio::time::sleep;
 
 pub type Answer = Pin<Box<dyn Future<Output = Results>>>;
 
-/// Una búsqueda que se hace sola al dejar de escribir y que puede traer más.
+/// A search that runs by itself when typing stops and can bring more.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Finding {
     pub found: Signal<Vec<Project>>,
     pub more: Signal<bool>,
     pub failed: Signal<Vec<(Provider, String)>>,
     pub busy: Signal<bool>,
-    /// La última página que se pidió. La primera es la cero.
+    /// The last page requested. The first one is zero.
     tried: Signal<usize>,
     pub next: Callback<()>,
-    /// Pide otra vez la que falló.
+    /// Requests the failed one again.
     again: Callback<()>,
 }
 
-/// `query` es lo que se busca y `ask` quien pregunta, por páginas. Mientras
-/// llega lo nuevo se sigue viendo lo anterior.
+/// `query` is what is searched for and `ask` does the asking, page by page. While the new results
+/// arrive, the previous ones stay visible.
 pub fn use_finding<Q: Clone + PartialEq + 'static>(
     query: impl Fn() -> Q + 'static,
     ask: impl Fn(Q, usize) -> Answer + Copy + 'static,
@@ -54,11 +55,11 @@ pub fn use_finding<Q: Clone + PartialEq + 'static>(
             if at == 0 {
                 found.set(got.found);
             } else {
-                // Entre una página y otra pueden haber subido algo nuevo.
+                // Something new may have been uploaded between one page and the next.
                 let new: Vec<Project> = got.found.into_iter().filter(|p| !found.peek().iter().any(|f| same(f, p))).collect();
                 found.write().extend(new);
             }
-            // Si no llegó nada, «Ver más» sigue ahí y pide la misma.
+            // If nothing arrived, "See more" is still there and asks for the same one.
             if at == 0 || !nothing {
                 page.set(at);
                 more.set(got.more);
@@ -68,7 +69,7 @@ pub fn use_finding<Q: Clone + PartialEq + 'static>(
         })));
     };
     use_effect(move || run(query(), 0, Duration::from_millis(300)));
-    // Lo prestado se suelta antes de `run`, que escribe en esas mismas señales.
+    // What is borrowed is released before `run`, which writes to those same signals.
     let mut ask_for = move |at: usize| {
         let query = query.peek().clone();
         run(query, at, Duration::ZERO);
@@ -88,7 +89,7 @@ fn same(a: &Project, b: &Project) -> bool {
     a.provider == b.provider && a.id == b.id
 }
 
-/// De qué sitio se busca. `None` es de todos.
+/// Which site to search. `None` is all of them.
 #[component]
 pub fn Sites(
     sites: Vec<Provider>,
@@ -98,11 +99,11 @@ pub fn Sites(
 ) -> Element {
     let mut options: Vec<(String, String)> = sites.iter().map(|s| (s.name().into(), s.name().into())).collect();
     if all {
-        options.insert(0, (String::new(), "Todos".into()));
+        options.insert(0, (String::new(), t!("All").into()));
     }
     rsx! {
         Segments {
-            label: "Dónde buscar",
+            label: t!("Where to search"),
             options,
             value: value.map_or("", Provider::name),
             onchange: move |name: String| onchange.call(Provider::ALL.into_iter().find(|p| p.name() == name)),
@@ -111,27 +112,27 @@ pub fn Sites(
 }
 
 const SORTS: [(Sort, &str, &str); 5] = [
-    (Sort::Relevance, "relevancia", "Por relevancia"),
-    (Sort::Popularity, "popularidad", "Por popularidad"),
-    (Sort::Downloads, "descargas", "Por descargas"),
-    (Sort::Updated, "actualizados", "Recién actualizados"),
-    (Sort::Newest, "publicados", "Recién publicados"),
+    (Sort::Relevance, "relevance", mark!("By relevance")),
+    (Sort::Popularity, "popularity", mark!("By popularity")),
+    (Sort::Downloads, "downloads", mark!("By downloads")),
+    (Sort::Updated, "updated", mark!("Recently updated")),
+    (Sort::Newest, "published", mark!("Recently published")),
 ];
 
-/// En qué orden salen.
+/// What order they come in.
 #[component]
 pub fn SortBy(value: Signal<Sort>) -> Element {
     rsx! {
         select {
             class: "select",
-            aria_label: "Ordenar",
+            aria_label: t!("Sort"),
             onchange: move |e| {
                 if let Some(new) = SORTS.iter().find(|s| s.1 == e.value()) {
                     value.set(new.0);
                 }
             },
             for (sort, id, label) in SORTS {
-                option { key: "{id}", value: "{id}", selected: sort == value(), "{label}" }
+                option { key: "{id}", value: "{id}", selected: sort == value(), {tr(label)} }
             }
         }
     }
@@ -157,7 +158,7 @@ pub fn SearchField(id: String, label: String, placeholder: String, value: Signal
     }
 }
 
-/// Lo encontrado, con lo que falló y el botón de seguir buscando.
+/// What was found, with what failed and the button to keep searching.
 #[component]
 pub fn Hits(finding: Finding, nothing: String, have: Callback<Project, bool>, onpick: EventHandler<Project>) -> Element {
     let list = finding.found.read();
@@ -165,7 +166,7 @@ pub fn Hits(finding: Finding, nothing: String, have: Callback<Project, bool>, on
     let first = (finding.tried)() == 0;
     let failed = (finding.failed)();
     let why = failed.iter().map(|(site, why)| format!("{}: {why}", site.name())).collect::<Vec<_>>().join(" ");
-    // Donde se estaba mirando: arriba al empezar, y junto a «Ver más» al seguir.
+    // Where the view was: at the top when starting, and next to "See more" when continuing.
     let trouble = rsx! {
         if !why.is_empty() && !busy {
             div { role: "alert", Retry { text: why, onretry: move |()| finding.again.call(()) } }
@@ -178,7 +179,8 @@ pub fn Hits(finding: Finding, nothing: String, have: Callback<Project, bool>, on
         if list.is_empty() {
             p { class: "muted", role: "status",
                 if busy {
-                    "Buscando "
+                    {t!("Searching")}
+                    " "
                     Wait {}
                 } else if failed.is_empty() {
                     "{nothing}"
@@ -198,7 +200,7 @@ pub fn Hits(finding: Finding, nothing: String, have: Callback<Project, bool>, on
             if (finding.more)() {
                 div { class: "row",
                     button { r#type: "button", class: "btn", aria_busy: busy, onclick: move |_| finding.next.call(()),
-                        if busy { "Buscando" Wait {} } else { "Ver más" }
+                        if busy { {t!("Searching")} Wait {} } else { {t!("See more")} }
                     }
                 }
             }
@@ -208,17 +210,17 @@ pub fn Hits(finding: Finding, nothing: String, have: Callback<Project, bool>, on
 
 #[component]
 fn Hit(project: Project, have: bool, onpick: EventHandler<()>) -> Element {
-    let updated = project.updated.map(|at| format!("Actualizado: {}", words::date(at)));
+    let updated = project.updated.map(|at| t!("Updated: {date}", date = words::date(at)));
     rsx! {
         button { r#type: "button", class: "hit", onclick: move |_| onpick.call(()),
             Pic { src: project.icon.clone().unwrap_or_default() }
             span { class: "hit-text",
                 strong { "{project.title}" }
                 span { class: "hit-about", "{project.summary}" }
-                span { class: "hit-facts nums", "{words::downloads(project.downloads)}, de {project.author}" }
+                span { class: "hit-facts nums", {t!("{downloads}, by {author}", downloads = words::downloads(project.downloads), author = project.author)} }
             }
             span { class: "hit-side nums",
-                span { if have { "Añadido" } else { "{project.provider.name()}" } }
+                span { if have { {t!("Added")} } else { "{project.provider.name()}" } }
                 if let Some(updated) = updated {
                     span { "{updated}" }
                 }
@@ -227,7 +229,7 @@ fn Hit(project: Project, have: bool, onpick: EventHandler<()>) -> Element {
     }
 }
 
-/// Cabecera de lo que se eligió.
+/// Header of what was chosen.
 #[component]
 pub fn Picked(src: String, title: String, about: String, #[props(default)] pixels: bool, children: Element) -> Element {
     rsx! {
@@ -242,7 +244,7 @@ pub fn Picked(src: String, title: String, about: String, #[props(default)] pixel
     }
 }
 
-/// Lo que cuenta su página, resumido, y cómo llegar a ella.
+/// What its page says, summarized, and how to get there.
 #[component]
 pub fn About(project: ReadSignal<Project>) -> Element {
     let detail = use_resource(move || {
@@ -257,7 +259,7 @@ pub fn About(project: ReadSignal<Project>) -> Element {
     rsx! {
         div { class: "prose selectable",
             if detail().is_none() {
-                p { class: "muted", role: "status", "Leyendo su página " Wait {} }
+                p { class: "muted", role: "status", {t!("Reading its page")} " " Wait {} }
             } else if body.is_empty() {
                 p { "{project().summary}" }
             }
@@ -279,7 +281,7 @@ pub fn About(project: ReadSignal<Project>) -> Element {
         }
         div { class: "row",
             if !page.is_empty() {
-                Link { page, "Su página en {project().provider.name()}" }
+                Link { page, {t!("Its page on {name}", name = project().provider.name())} }
             }
             for (name, url) in links {
                 Link { key: "{url}", page: url.clone(), "{name}" }

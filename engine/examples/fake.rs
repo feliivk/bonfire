@@ -1,9 +1,8 @@
-//! Un servidor de Minecraft de mentira para las pruebas: lee
-//! `server.properties`, escribe la misma consola y atiende su puerto. También
-//! hace de instalador de Forge y de NeoForge.
+//! A fake Minecraft server for tests: it reads `server.properties`, writes the same console and
+//! serves its port. It also acts as the Forge and NeoForge installer.
 //!
-//! Quien se conecta manda su nombre en la primera línea y ya «está jugando». Al
-//! salir se guarda lo que lleva, que es nada si escribió «muero» en el chat.
+//! Whoever connects sends their name on the first line and is then "playing". On leaving, what they
+//! are carrying is saved, which is nothing if they typed "muero" in the chat.
 
 use chrono::Local;
 use engine::loaders::{ARGS_FILE, HOMES};
@@ -20,12 +19,12 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Notify;
 use tokio::time::sleep;
 
-/// Como Java, sigue aunque ya nadie lea su consola.
+/// Like Java, it keeps going even if nobody reads its console any more.
 fn print(text: &str) {
     let _ = writeln!(std::io::stdout(), "{text}");
 }
 
-/// Forge escribe cada línea de otra manera.
+/// Forge writes each line another way.
 static FORGE: LazyLock<bool> = LazyLock::new(|| std::env::args().any(|a| a.starts_with("@libraries/net/")));
 
 fn say(level: &str, text: &str) {
@@ -36,12 +35,12 @@ fn say(level: &str, text: &str) {
     }
 }
 
-/// Lo que hace un instalador: dejar sus archivos en la carpeta donde se abre.
+/// What an installer does: leave its files in the folder where it is opened.
 fn install(jar: &Path) {
     let name = jar.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let mut parts = name.splitn(3, '-');
     let (Some(kind), Some(version), Some(loader)) = (parts.next(), parts.next(), parts.next()) else {
-        print("No es un instalador");
+        print("It is not an installer");
         exit(1);
     };
     let (_, home, prefixed) = HOMES[if kind == "forge" { 0 } else { 1 }];
@@ -49,7 +48,7 @@ fn install(jar: &Path) {
     let dir = Path::new(home).join(folder);
     print("Downloading libraries");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(ARGS_FILE), "-cp libraries/todo.jar\n").unwrap();
+    std::fs::write(dir.join(ARGS_FILE), "-cp libraries/all.jar\n").unwrap();
     std::fs::write(jar.file_name().unwrap().to_string_lossy().into_owned() + ".log", "").unwrap();
     print("The server installed successfully");
 }
@@ -58,12 +57,12 @@ fn info(text: &str) {
     say("INFO", text);
 }
 
-/// Si lo abren como a un launcher, deja escrito junto a él qué le pidieron.
+/// If it is opened like a launcher, it leaves written next to it what it was asked.
 fn launched() -> bool {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let asked = args.first().is_some_and(|a| a.starts_with("--launch") || a.starts_with("--import"));
     if asked {
-        let note = std::env::current_exe().unwrap().with_file_name("abierto.txt");
+        let note = std::env::current_exe().unwrap().with_file_name("opened.txt");
         std::fs::write(note, args.join("|") + ".").unwrap();
     }
     asked
@@ -78,10 +77,10 @@ fn property(name: &str) -> String {
     text.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).unwrap_or_default().to_string()
 }
 
-/// Con `voz.txt`, abre un chat de voz como el de verdad: si no puede, cierra el
-/// servidor entero, y lo hace guardando todo.
+/// With `voz.txt`, it opens a voice chat like the real one: if it cannot, it shuts the whole server
+/// down, and does so saving everything.
 async fn voice() -> Option<UdpSocket> {
-    let port = read("voz.txt").trim().parse::<u16>().ok()?;
+    let port = read("voice.txt").trim().parse::<u16>().ok()?;
     if let Ok(socket) = UdpSocket::bind(("127.0.0.1", port)).await {
         return Some(socket);
     }
@@ -94,11 +93,11 @@ async fn voice() -> Option<UdpSocket> {
     exit(1)
 }
 
-/// La carpeta del mundo, donde diga el archivo, como el de verdad.
+/// The world folder, wherever the file says, like the real one.
 static WORLD: LazyLock<String> =
     LazyLock::new(|| Some(property("level-name")).filter(|name| !name.is_empty()).unwrap_or("world".into()));
 
-/// Un archivo de dentro del mundo.
+/// A file inside the world.
 fn world(file: &str) -> String {
     format!("{}/{file}", *WORLD)
 }
@@ -106,18 +105,18 @@ fn world(file: &str) -> String {
 const ALLOWED: &str = "whitelist.json";
 const BANNED: &str = "banned-players.json";
 const OPERATORS: &str = "ops.json";
-/// Las cuentas de todos los que han entrado.
+/// The accounts of everyone who has joined.
 const KNOWN: &str = "usercache.json";
 
-/// Los nombres de una de esas listas.
+/// The names on one of those lists.
 fn listed(file: &str) -> Vec<String> {
     let list: Vec<Json> = serde_json::from_str(&read(file)).unwrap_or_default();
     list.iter().filter_map(|one| Some(one["name"].as_str()?.to_string())).collect()
 }
 
-/// Mete a alguien en una lista, o lo saca. Como en el de verdad, por su cuenta y no
-/// por su nombre; y se fía de la última que vio con ese nombre, aunque sea de cuando
-/// las cuentas se comprobaban de otra forma.
+/// Puts someone on a list, or takes them off. As in the real one, by account and not by name; and
+/// it trusts the last one it saw with that name, even if it is from when accounts were checked
+/// another way.
 fn enlist(file: &str, name: &str, inside: bool) {
     let seen: Vec<Json> = serde_json::from_str(&read(KNOWN)).unwrap_or_default();
     let seen = seen.iter().find(|one| one["name"] == name).and_then(|one| one["uuid"].as_str());
@@ -131,7 +130,7 @@ fn put(file: &str, name: &str, id: &str, inside: bool) {
     std::fs::write(file, serde_json::to_string_pretty(&all).unwrap()).unwrap();
 }
 
-/// Quien entra pasa a ser la última cuenta con ese nombre.
+/// Whoever joins becomes the latest account with that name.
 fn remember(name: &str) {
     let mut all: Vec<Json> = serde_json::from_str(&read(KNOWN)).unwrap_or_default();
     all.retain(|one| one["name"] != name);
@@ -139,7 +138,7 @@ fn remember(name: &str) {
     put(KNOWN, name, &account(name), true);
 }
 
-/// El número de una cuenta: uno si se comprueba con Mojang y otro si no.
+/// An account's number: one if it is checked with Mojang and another if not.
 fn account(name: &str) -> String {
     let sum = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |sum, b| (sum ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
     let kind = if property("online-mode") == "false" { 3 } else { 4 };
@@ -151,10 +150,10 @@ fn is_operator(name: &str) -> bool {
     all.iter().any(|one| one["uuid"] == account(name))
 }
 
-/// Lo primero que hace Minecraft al apagarse es cerrar su puerto.
+/// The first thing Minecraft does on turning off is close its port.
 static DOOR: Notify = Notify::const_new();
 
-/// El sitio de cada nombre: dos personas no caben, y la que llega echa a la otra.
+/// Each name's place: two people do not fit, and the one arriving kicks out the other.
 #[derive(Default)]
 struct Seat {
     taken: tokio::sync::Mutex<()>,
@@ -174,7 +173,7 @@ fn kick(player: &str) {
     }
 }
 
-/// Lo que guarda Minecraft de alguien: su nivel, lo que lleva y su cofre de ender.
+/// What Minecraft saves about someone: their level, what they carry and their ender chest.
 fn things(level: i32, items: &[(&str, i32)], chest: &[(&str, i32)]) -> Vec<u8> {
     let text = |t: &str| [&(t.len() as u16).to_be_bytes()[..], t.as_bytes()].concat();
     let named = |tag: u8, name: &str, body: &[u8]| [&[tag], &text(name)[..], body].concat();
@@ -196,7 +195,7 @@ fn things(level: i32, items: &[(&str, i32)], chest: &[(&str, i32)]) -> Vec<u8> {
     gz.finish().unwrap()
 }
 
-/// Al salir. Cada visita cuenta como una hora y cuarto.
+/// On leaving. Each visit counts as an hour and a quarter.
 fn keep(player: &str, dead: bool) {
     let id = account(player);
     let (file, stats) = (world(&format!("playerdata/{id}.dat")), world(&format!("stats/{id}.json")));
@@ -225,30 +224,30 @@ async fn main() {
     {
         return install(Path::new(installer));
     }
-    std::fs::write("argumentos.txt", args.join("\n")).unwrap();
+    std::fs::write("arguments.txt", args.join("\n")).unwrap();
     if !read("eula.txt").contains("eula=true") {
         info("You need to agree to the EULA in order to run the server. Go to eula.txt for more info.");
         return;
     }
     print("Starting org.bukkit.craftbukkit.Main");
     info("Starting minecraft server version 26.3");
-    if Path::new("cuelga.txt").exists() {
-        // Como con algunos mods: el juego se rompe y el programa sigue abierto.
+    if Path::new("hangs.txt").exists() {
+        // As with some mods: the game breaks and the program stays open.
         breaks("java.io.IOException: Unable to establish loopback connection");
         info("Stopping server");
         return sleep(Duration::from_secs(60)).await;
     }
-    if Path::new("falla.txt").exists() {
-        fail(&read("falla.txt"));
+    if Path::new("fail.txt").exists() {
+        fail(&read("fail.txt"));
     }
-    // Siempre dentro de este PC, diga lo que diga `server-ip`: si escuchara en la
-    // red, Windows preguntaría al usuario en cada prueba.
+    // Always inside this PC, whatever `server-ip` says: if it listened on the network, Windows
+    // would ask the user on every test.
     let port = property("server-port");
     let listener = match TcpListener::bind(format!("127.0.0.1:{port}")).await {
         Ok(listener) => listener,
         Err(e) => {
             say("WARN", "**** FAILED TO BIND TO PORT!");
-            say("WARN", &format!("The exception was: «{port}» {e}"));
+            say("WARN", &format!("The exception was: “{port}” {e}"));
             exit(1);
         }
     };
@@ -263,10 +262,10 @@ async fn main() {
         exit(1);
     }
     if !Path::new(&world("level.dat")).exists() {
-        std::fs::write(world("level.dat"), "mundo nuevo").unwrap();
+        std::fs::write(world("level.dat"), "new world").unwrap();
         std::fs::write(world("region/r.0.0.mca"), vec![7u8; 200_000]).unwrap();
     }
-    let wait = std::env::var("FALSO_ESPERA").ok().and_then(|t| t.parse().ok()).unwrap_or(200);
+    let wait = std::env::var("FAKE_WAIT").ok().and_then(|t| t.parse().ok()).unwrap_or(200);
     sleep(Duration::from_millis(wait)).await;
     info("Done (0.214s)! For help, type \"help\"");
     let _voice = voice().await;
@@ -281,55 +280,55 @@ async fn main() {
         }
     });
     tokio::spawn(async {
-        // Así se distingue un cierre ordenado de uno a la fuerza.
+        // This is how an orderly shutdown is told apart from a forced one.
         tokio::signal::ctrl_c().await.unwrap();
-        std::fs::write("apagado-limpio.txt", "").unwrap();
+        std::fs::write("clean-exit.txt", "").unwrap();
         info("Stopping server");
         exit(0);
     });
     let mut orders = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = orders.next_line().await {
-        // Con `lento.txt`, tarda esos milisegundos en atender cada una.
-        if let Ok(wait) = read("lento.txt").trim().parse() {
+        // With `lento.txt`, it takes that many milliseconds to serve each one.
+        if let Ok(wait) = read("slow.txt").trim().parse() {
             sleep(Duration::from_millis(wait)).await;
         }
         obey(&line);
     }
-    // Minecraft sigue encendido aunque se cierre quien lo abrió. Este no para
-    // siempre, para no quedarse ahí si una prueba falla.
-    let life = std::env::var("FALSO_VIDA").ok().and_then(|t| t.parse().ok()).unwrap_or(40);
+    // Minecraft stays on even if whoever opened it closes. This one does not stay forever, so as
+    // not to be left there if a test fails.
+    let life = std::env::var("FAKE_LIFE").ok().and_then(|t| t.parse().ok()).unwrap_or(40);
     sleep(Duration::from_secs(life)).await;
     drop(lock);
 }
 
-/// No arranca, con las palabras que diga `falla.txt`. Si empieza por
-/// «con x.jar» o «sin x.jar», solo pasa mientras ese mod esté o falte.
+/// It does not start, with the words `fail.txt` says. If it begins with "with x.jar" or "without
+/// x.jar", it only happens while that mod is there or missing.
 fn fail(text: &str) {
     let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
     let there = |name: &str| Path::new("mods").join(name.trim()).exists();
     match first.split_once(' ') {
-        Some(("con", name)) if !there(name) => return,
-        Some(("sin", name)) if there(name) => return,
-        Some(("con" | "sin", _)) => print(rest),
+        Some(("with", name)) if !there(name) => return,
+        Some(("without", name)) if there(name) => return,
+        Some(("with" | "without", _)) => print(rest),
         _ => say("ERROR", text.trim()),
     }
     exit(1);
 }
 
-/// Se rompe con las palabras de Minecraft.
+/// It breaks with Minecraft's words.
 fn breaks(why: &str) {
     say("ERROR", "Encountered an unexpected exception");
     print(why);
 }
 
 fn obey(line: &str) {
-    let mut log = std::fs::OpenOptions::new().create(true).append(true).open("ordenes.txt").unwrap();
+    let mut log = std::fs::OpenOptions::new().create(true).append(true).open("orders.txt").unwrap();
     writeln!(log, "{line}").unwrap();
     let words: Vec<&str> = line.split(' ').collect();
     match words[..] {
         ["stop"] => {
             info("Stopping the server");
-            if Path::new("cuelga-al-salir.txt").exists() {
+            if Path::new("hangs-on-exit.txt").exists() {
                 info("Stopping server");
                 DOOR.notify_one();
                 return info("ThreadedAnvilChunkStorage: All dimensions are saved");
@@ -337,12 +336,12 @@ fn obey(line: &str) {
             exit(0);
         }
         ["crash"] => {
-            breaks("java.lang.IllegalStateException: se rompió a propósito");
+            breaks("java.lang.IllegalStateException: broken on purpose");
             exit(3);
         }
-        // Minecraft muchas veces sale como si nada después de romperse.
-        ["crash", "limpio"] => {
-            breaks("java.lang.IllegalStateException: se rompió sin decirlo al salir");
+        // Minecraft often exits as if nothing had happened after breaking.
+        ["crash", "clean"] => {
+            breaks("java.lang.IllegalStateException: broken without saying so on exit");
             exit(0);
         }
         ["save-off"] => info("Automatic saving is now disabled"),
@@ -360,9 +359,9 @@ fn obey(line: &str) {
             enlist(OPERATORS, player, false);
             info(&format!("Made {player} no longer a server operator"));
         }
-        // Una línea cualquiera, como las que un jugador consigue que salgan.
-        ["escribe", level, ..] => say(level, &line["escribe ".len() + level.len() + 1..]),
-        ["whitelist", "add", "Nadie"] => info("That player does not exist"),
+        // Any old line, like the ones a player manages to make appear.
+        ["write", level, ..] => say(level, &line["write ".len() + level.len() + 1..]),
+        ["whitelist", "add", "Nobody"] => info("That player does not exist"),
         ["whitelist", "add", player] => {
             enlist(ALLOWED, player, true);
             info(&format!("Added {player} to the whitelist"));
@@ -415,19 +414,19 @@ async fn play(stream: TcpStream) {
     info(&format!("{name} joined the game"));
     info(&format!("{name}[/{from}] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)"));
     remember(&name);
-    let _ = write.write_all(b"hola\n").await;
+    let _ = write.write_all(b"hello\n").await;
     let mut dead = false;
     let why = loop {
         tokio::select! {
             line = lines.next_line() => match line {
                 Ok(Some(text)) => match text.strip_prefix("/op ") {
-                    // Quien es operador también da el permiso desde dentro.
+                    // Whoever is an operator also gives the permission from inside.
                     Some(other) if is_operator(&name) => {
                         enlist(OPERATORS, other, true);
                         info(&format!("[{name}: Made {other} a server operator]"));
                     }
                     _ => {
-                        dead |= text == "muero";
+                        dead |= text == "die";
                         info(&format!("<{name}> {text}"));
                     }
                 },
@@ -436,7 +435,7 @@ async fn play(stream: TcpStream) {
             () = seat.out.notified() => break "Kicked by an operator",
         }
     };
-    // Como el de verdad: dice que se fue y después guarda lo que llevaba.
+    // Like the real one: it says they left and then saves what they were carrying.
     info(&format!("{name} lost connection: {why}"));
     keep(&name, dead);
     info(&format!("{name} left the game"));

@@ -1,6 +1,6 @@
-bonfire incluye estas obras de otras personas.
+bonfire includes these works by other people.
 
-════ Departure Mono (letra de títulos y consola) ════
+════ Departure Mono (font of titles and the console) ════
 
 Copyright 2022–2024 Helena Zhang (helenazhang.com).
 
@@ -97,7 +97,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
-════ Instrument Sans (letra del texto) ════
+════ Instrument Sans (font of the text) ════
 
 Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans) InstrumentSans-Italic[wdth,wght].ttf: Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
 
@@ -194,7 +194,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
-════ Pixelarticons (iconos) ════
+════ Pixelarticons (icons) ════
 
 MIT License
 

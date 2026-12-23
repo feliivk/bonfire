@@ -1,47 +1,90 @@
-//! El perfil de un juego: cómo se instala, se arranca y se ajusta. Es un
-//! archivo TOML, así que añadir un juego no exige tocar el programa.
+//! A game's profile: how it is installed, started and adjusted. It is a TOML file, so adding a game
+//! does not require touching the program.
 
 use crate::properties::told;
 use crate::version::Version;
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use i18n::t;
 use regex_lite::Regex;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::ops::Deref;
 use tunnel::{Port, Proto};
+
+/// A text of the profile that people read. The file has it in English, and it comes out
+/// in the language in use: nobody has to remember to translate it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Text(String);
+
+impl Deref for Text {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        i18n::tr(&self.0)
+    }
+}
+
+impl fmt::Display for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self)
+    }
+}
+
+impl<S: Into<String>> From<S> for Text {
+    fn from(text: S) -> Text {
+        Text(text.into())
+    }
+}
+
+/// An order that also says something to whoever receives it: `{player}` and `{why}`.
+#[derive(Clone, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Farewell {
+    order: String,
+    why: Text,
+}
+
+impl Farewell {
+    /// Only the player is missing.
+    pub fn order(&self) -> String {
+        self.order.replace("{why}", &self.why)
+    }
+}
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub id: String,
     pub name: String,
-    /// Puertos que se comparten, como `tcp:25565`. El primero es el del juego.
+    /// Ports that are shared, such as `tcp:25565`. The first is the game's.
     #[serde(deserialize_with = "ports")]
     pub ports: Vec<Port>,
-    /// Los que abren por su cuenta algunos mods.
+    /// The ones some mods open on their own.
     #[serde(default)]
     pub side_ports: Vec<SidePort>,
-    /// Lo que hace el amigo dentro del juego para entrar.
-    pub join_steps: Vec<String>,
-    /// Con qué frase sale solo un servidor en el juego abierto en este PC.
+    /// What the friend does inside the game to join.
+    pub join_steps: Vec<Text>,
+    /// What phrase makes a server show up on its own in the game open on this PC.
     pub announce: Option<Announce>,
-    /// Los programas con los que se abre, como se llaman en el menú Inicio.
+    /// The programs it is opened with, as they are called in the Start menu.
     #[serde(default)]
     pub launchers: Vec<String>,
     pub terms: Option<Terms>,
-    /// De dónde se pueden traer mundos que ya existen en el PC.
+    /// Where worlds that already exist on the PC can be brought from.
     pub import: Option<Import>,
-    /// Lo que se enciende de entrada con un mapa hecho por otra persona.
+    /// What is turned on to start with for a map made by someone else.
     #[serde(default)]
     pub map_settings: BTreeMap<String, Value>,
     pub launch: Launch,
     pub log: LogRules,
     pub properties: Option<Properties>,
-    /// Imagen de 64×64 que el juego muestra junto al servidor.
+    /// 64×64 image the game shows next to the server.
     pub icon: Option<String>,
     pub backup: BackupRules,
-    /// Los archivos con quién puede entrar y quién manda. Son de este servidor y
-    /// de ahora: ni van en las copias ni pasan a otro.
+    /// The files with who can join and who is in charge. They belong to this server and to now:
+    /// they neither go in backups nor pass to another one.
     #[serde(default)]
     pub people: Vec<String>,
     pub operator: Option<Operator>,
@@ -55,39 +98,39 @@ pub struct Profile {
     pub problems: Vec<Problem>,
 }
 
-/// Un puerto de más que abre un mod, como el del chat de voz.
+/// An extra port a mod opens, such as the voice chat one.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SidePort {
-    /// Lo que va por ahí, para contárselo a la gente.
-    pub name: String,
+    /// What goes through it, to tell people.
+    pub name: Text,
     pub proto: Proto,
-    /// Los mods o plugins que lo abren. Su archivo se queda al quitarlos, y en ese
-    /// número puede haber después otra cosa.
+    /// The mods or plugins that open it. Their file stays when they are removed, and later there
+    /// may be something else on that number.
     pub mods: Vec<String>,
-    /// Los archivos donde el mod puede guardar el número.
+    /// The files where the mod may save the number.
     pub files: Vec<String>,
-    /// La línea que lo dice, con el grupo `port`. Cero o menos es el del juego.
+    /// The line that says it, with the group `port`. Zero or less is the game's.
     pub line: Pattern,
-    /// Es una página que se abre en el navegador.
+    /// It is a page opened in the browser.
     #[serde(default)]
     pub page: bool,
 }
 
-/// Lo que el juego escucha para saber que hay un servidor en casa.
+/// What the game listens to in order to know there is a server at home.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Announce {
     pub port: u16,
-    /// Con `{name}` y `{port}`.
+    /// With `{name}` and `{port}`.
     pub say: String,
 }
 
-/// Condiciones que el usuario acepta él mismo antes de crear el servidor.
+/// Terms the user accepts themselves before creating the server.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Terms {
-    pub label: String,
+    pub label: Text,
     pub url: String,
     pub file: String,
     pub content: String,
@@ -99,36 +142,36 @@ pub enum Import {
     Minecraft,
 }
 
-/// Una variante del servidor, por ejemplo Paper o Fabric.
+/// A variant of the server, for example Paper or Fabric.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Kind {
     pub id: String,
-    pub name: String,
-    pub summary: String,
+    pub name: Text,
+    pub summary: Text,
     pub source: Source,
-    /// Por debajo de esta versión no se ofrece.
+    /// Below this version it is not offered.
     pub oldest: String,
     pub addons: Option<Addons>,
-    /// Con esto en la consola ya guardó todo. Algunos mods dejan el programa
-    /// abierto para siempre; si después se calla, bonfire lo cierra. No se pone
-    /// en los que siguen escribiendo en el disco más tarde, como Paper.
+    /// With this in the console everything is saved. Some mods leave the program open forever; if
+    /// it then goes silent, bonfire closes it. Not set on those that keep writing to disk later,
+    /// such as Paper.
     pub saved: Option<Pattern>,
     pub shouts: Option<Shouts>,
-    /// No se ofrece al crear uno nuevo; solo sale al importar.
+    /// Not offered when creating a new one; only shows up when importing.
     #[serde(default)]
     pub hidden: bool,
 }
 
-/// Este tipo anuncia el servidor a toda la casa por su cuenta, aunque desde ella
-/// no se pueda entrar. Aquí dice dónde se apaga.
+/// This type announces the server to the whole home on its own, even if it cannot be joined from
+/// there. Here it says where that is turned off.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Shouts {
-    /// Con `{world}`. Si ninguno está, se escribe el último.
+    /// With `{world}`. If none exists, the last one is written.
     pub files: Vec<String>,
     pub key: String,
-    /// Ese archivo nuevo, con `{value}`. El juego le añade lo que falte.
+    /// That new file, with `{value}`. The game adds whatever is missing.
     pub new: Option<String>,
 }
 
@@ -140,12 +183,12 @@ pub enum Source {
     Fabric,
     Forge,
     NeoForge,
-    /// Lo trajo el usuario: no se descarga ni se actualiza.
+    /// The user brought it: it is neither downloaded nor updated.
     Own,
 }
 
 impl Source {
-    /// Quien entra también puede necesitar mods.
+    /// Whoever joins may need mods too.
     pub fn modded(self) -> bool {
         matches!(self, Source::Fabric | Source::Forge | Source::NeoForge)
     }
@@ -154,61 +197,68 @@ impl Source {
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Addons {
-    /// «Plugins» o «Mods».
-    pub title: String,
-    pub one: String,
+    /// "Plugins" or "Mods".
+    pub title: Text,
+    pub one: Text,
     pub folder: String,
-    /// Cómo se llama esto en Modrinth.
+    /// What this is called on Modrinth.
     pub project_type: String,
     pub loaders: Vec<String>,
     pub curseforge: Option<CurseForge>,
-    /// La plataforma en Hangar.
+    /// The platform on Hangar.
     pub hangar: Option<String>,
+}
+
+impl Addons {
+    /// Mods, and not plugins.
+    pub fn mods(&self) -> bool {
+        self.project_type == "mod"
+    }
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CurseForge {
-    /// La sección de su página.
+    /// The section of its page.
     pub class: String,
-    /// El número con el que su buscador llama a cada cargador de mods.
+    /// The number its search calls each mod loader by.
     pub loader: Option<u32>,
 }
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Launch {
-    /// Al arrancar se sustituyen `{java}`, `{memory}`, `{temp}`, `{jvm}`,
-    /// `{start}` y `{args}`. Las tres últimas pueden ser varias palabras.
+    /// On startup `{java}`, `{memory}`, `{temp}`, `{jvm}`, `{start}` and `{args}` are replaced. The
+    /// last three can be several words.
     pub command: Vec<String>,
     pub stop: String,
     pub stop_seconds: u64,
-    /// Mensaje para todos los que están jugando.
+    /// Message for everyone who is playing.
     pub say: Option<String>,
-    /// Lo que el juego pide delante de una orden y la consola no.
+    /// What the game requires in front of a command and the console does not.
     #[serde(default)]
     pub strip: String,
-    /// Lo que también se puede decir al abrirlo, y decide bonfire.
+    /// What can also be said on opening it, and bonfire decides.
     #[serde(default)]
     pub ours: Ours,
 }
 
-/// Con otro puerto no entraría nadie, y con otro mundo las copias guardarían el que
-/// no es.
+/// With another port nobody would get in, and with another world the backups would save the wrong
+/// one.
 #[derive(Clone, Default, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Ours {
     pub port: Vec<String>,
     pub address: Vec<String>,
     pub world: Vec<String>,
-    /// La carpeta de los mundos.
+    /// The worlds folder.
     pub worlds: Vec<String>,
 }
 
-/// Lo que se decía de eso en una orden escrita por otra persona.
+/// What was said about that in a command written by someone else.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub(crate) struct Said {
-    /// Tal como estaba.
+    /// Just as it was.
     pub words: Vec<String>,
     pub world: Option<String>,
     pub worlds: Option<String>,
@@ -216,7 +266,7 @@ pub(crate) struct Said {
 }
 
 impl Ours {
-    /// Separa lo que decide bonfire del resto de palabras.
+    /// Separates what bonfire decides from the rest of the words.
     pub(crate) fn part(&self, words: Vec<String>) -> (Vec<String>, Said) {
         let (mut rest, mut said) = (vec![], Said::default());
         let mut words = words.into_iter().peekable();
@@ -251,68 +301,67 @@ impl Ours {
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct LogRules {
-    /// Separa la hora y el nivel del texto. `trace` es lo que se pone delante de
-    /// cada línea de un error que escribió Java por su cuenta.
+    /// Separates the time and level from the text. `trace` is what is put in front of each line of
+    /// an error that Java wrote on its own.
     pub line: Pattern,
     pub ready: Pattern,
     pub joined: Pattern,
     pub left: Pattern,
-    /// Dice que se rompió y ya no va a seguir.
+    /// Says that it broke and is not going to carry on.
     pub broken: Pattern,
-    /// Lo que rompió, en las líneas de después: su texto va en `cause`.
+    /// What broke it, in the lines after: its text goes in `cause`.
     pub cause: Pattern,
-    /// Empieza a cerrarse.
+    /// It starts closing.
     pub closing: Pattern,
-    /// Un mod que se rompe al arrancar: `mod` es su nombre interno y `name`, el
-    /// que enseña.
+    /// A mod that breaks on startup: `mod` is its internal name and `name`, the one it shows.
     #[serde(default)]
     pub fails: Vec<Pattern>,
-    /// Un mod que no encuentra otro: `needs` es el que falta.
+    /// A mod that cannot find another: `needs` is the missing one.
     #[serde(default)]
     pub lacks: Vec<Pattern>,
     #[serde(default)]
     pub steps: Vec<Step>,
 }
 
-/// Lo que se muestra mientras arranca.
+/// What is shown while it starts.
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     pub pattern: Pattern,
-    pub text: String,
+    pub text: Text,
 }
 
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Properties {
     pub file: String,
-    /// Lo que bonfire escribe siempre: `{port}`, `{address}` y `{name}`.
+    /// What bonfire always writes: `{port}`, `{address}` and `{name}`.
     pub fixed: BTreeMap<String, String>,
-    /// La que dice si comprueba de quién es cada cuenta.
+    /// The one that says whether it checks whose each account is.
     pub accounts: Option<String>,
-    /// Las que se saben explicar. El resto se muestra con su nombre.
+    /// The ones that can be explained. The rest are shown with their name.
     #[serde(default)]
     pub known: Vec<Known>,
 }
 
-/// Una propiedad del archivo que no tiene ajuste propio.
+/// A property of the file that has no setting of its own.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 pub struct Known {
     pub key: String,
-    pub label: String,
+    pub label: Text,
     #[serde(default)]
-    pub help: String,
+    pub help: Text,
     #[serde(flatten)]
     pub input: Input,
     pub default: Value,
-    /// Una contraseña: no se enseña.
+    /// A password: it is not shown.
     #[serde(default)]
     pub secret: bool,
     pub from: Option<String>,
     pub until: Option<String>,
 }
 
-/// Una línea del archivo de propiedades, lista para dibujarla.
+/// A line of the properties file, ready to be drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Property {
     pub key: String,
@@ -326,10 +375,10 @@ pub struct Property {
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct BackupRules {
-    /// Rutas dentro de la carpeta del servidor que no se copian porque se
-    /// vuelven a descargar o a crear.
+    /// Paths inside the server folder that are not copied because they get downloaded or created
+    /// again.
     pub exclude: Vec<String>,
-    /// Lo que no puede faltar, dentro del mundo. Sin otro archivo, la copia sirve.
+    /// What cannot be missing, inside the world. Without another file, the backup is good.
     pub vital: Vec<String>,
     pub before: Vec<String>,
     pub saved: Pattern,
@@ -341,48 +390,48 @@ pub struct BackupRules {
 pub struct Operator {
     pub grant: String,
     pub revoke: String,
-    /// Para echar a quien usa el nombre de quien manda.
-    pub taken: String,
-    /// Un JSON con el `name` de cada uno.
+    /// For kicking whoever uses the name of someone in charge.
+    pub taken: Farewell,
+    /// A JSON with each one's `name`.
     pub file: String,
 }
 
-/// Quién ha jugado, cómo sacarlo y dónde guarda el juego lo de cada uno.
+/// Who has played, how to kick them and where the game keeps each one's things.
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Players {
-    pub kick: String,
-    /// Lo mismo, mientras se le devuelve lo suyo.
-    pub hold: String,
-    pub ban: String,
+    pub kick: Farewell,
+    /// The same, while their things are being given back.
+    pub hold: Farewell,
+    pub ban: Farewell,
     pub pardon: String,
-    /// Un JSON con el `name` de cada vetado.
+    /// A JSON with each banned one's `name`.
     pub banned: String,
-    /// Donde dice qué cuenta es cada nombre.
+    /// Where it says which account each name is.
     pub names: Vec<String>,
-    /// Lo que lleva cada uno, con `{world}` y `{id}`. Vale el primero que esté.
+    /// What each one carries, with `{world}` and `{id}`. The first one that exists counts.
     pub things: Vec<String>,
-    /// Lo que ha hecho, con el tiempo que lleva jugado.
+    /// What they have done, with how long they have played.
     pub stats: Vec<String>,
-    /// Lo que no cambia al devolverle a alguien lo que llevaba.
+    /// What does not change on giving someone back what they were carrying.
     pub stays: Vec<String>,
-    /// Dónde está. Tampoco cambia, si sigue con vida.
+    /// Where they are. Does not change either, if they are still alive.
     pub place: Vec<String>,
 }
 
-/// La lista del propio juego con quién puede entrar.
+/// The game's own list of who can join.
 #[derive(Clone, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Allowlist {
-    /// El ajuste que la enciende.
+    /// The setting that turns it on.
     pub setting: String,
-    /// Un JSON con el `name` de cada uno.
+    /// A JSON with each one's `name`.
     pub file: String,
     pub add: String,
     pub remove: String,
-    /// Dejó fuera a alguien por no estar: `player` y, si se ve, `ip`.
+    /// It left someone out for not being on it: `player` and, if shown, `ip`.
     pub refused: Pattern,
-    /// No hay ninguna cuenta con ese nombre.
+    /// There is no account with that name.
     pub unknown: Pattern,
 }
 
@@ -390,22 +439,22 @@ pub struct Allowlist {
 #[serde(deny_unknown_fields)]
 pub struct Group {
     pub id: String,
-    pub name: String,
+    pub name: Text,
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 pub struct Setting {
     pub key: String,
     pub group: String,
-    pub label: String,
-    pub help: String,
+    pub label: Text,
+    pub help: Text,
     #[serde(flatten)]
     pub input: Input,
     pub default: Value,
-    /// Solo cuenta al crear el mundo; después no se puede cambiar.
+    /// Only counts when the world is created; it cannot be changed afterwards.
     #[serde(default)]
     pub creation: bool,
-    /// Se pregunta también al crear un mundo, aunque se pueda cambiar después.
+    /// Also asked when creating a world, even if it can be changed later.
     #[serde(default)]
     pub asked: bool,
     pub targets: Vec<Target>,
@@ -416,28 +465,28 @@ pub struct Setting {
 pub enum Input {
     Toggle,
     Choice {
-        options: Vec<(String, String)>,
+        options: Vec<(String, Text)>,
     },
     Number {
         min: i64,
         max: i64,
         #[serde(default)]
-        unit: String,
+        unit: Text,
     },
     Text {
         max: usize,
     },
 }
 
-/// Dónde se guarda un ajuste, que cambia según la versión del juego.
+/// Where a setting is stored, which changes with the game version.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Target {
     pub from: Option<String>,
     pub until: Option<String>,
-    /// Clave del archivo de propiedades. Se lee al arrancar.
+    /// Key in the properties file. Read on startup.
     pub property: Option<String>,
-    /// Orden que lo cambia sin reiniciar.
+    /// Command that changes it without restarting.
     pub command: Option<String>,
     #[serde(default)]
     pub values: BTreeMap<String, String>,
@@ -446,25 +495,25 @@ pub struct Target {
 #[derive(Deserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct Template {
     pub id: String,
-    pub name: String,
+    pub name: Text,
     #[serde(default)]
-    pub summary: String,
+    pub summary: Text,
     #[serde(default)]
     pub settings: BTreeMap<String, Value>,
 }
 
-/// Un fallo conocido y lo que se puede hacer.
+/// A known failure and what can be done.
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Problem {
     pub pattern: Pattern,
-    pub title: String,
-    pub help: String,
-    /// Después de esto el servidor se cierra aunque ya estuviera encendido, y lo
-    /// hace guardando todo, como si alguien lo hubiera apagado.
+    pub title: Text,
+    pub help: Text,
+    /// After this the server closes even if it was already on, and does so saving everything, as if
+    /// someone had turned it off.
     #[serde(default)]
     pub closes: bool,
-    /// Lo causa un mod sin decir cuál.
+    /// A mod causes it without saying which.
     #[serde(default)]
     pub mods: bool,
 }
@@ -512,13 +561,13 @@ impl Input {
             (Input::Toggle, Value::Bool(_)) => true,
             (Input::Choice { options }, Value::Text(v)) => options.iter().any(|(id, _)| id == v),
             (Input::Number { min, max, .. }, Value::Int(v)) => (min..=max).contains(&v),
-            // Un salto de línea colaría otra orden en la consola del servidor.
+            // A line break would slip another command into the server console.
             (Input::Text { max }, Value::Text(v)) => v.chars().count() <= *max && !v.contains(char::is_control),
             _ => false,
         }
     }
 
-    /// Entiende un valor escrito en un archivo. `None` si no encaja.
+    /// Understands a value written in a file. `None` if it does not fit.
     pub fn read(&self, text: &str) -> Option<Value> {
         let value = match self {
             Input::Toggle => Value::Bool(text.trim().to_ascii_lowercase().parse().ok()?),
@@ -528,11 +577,11 @@ impl Input {
         self.accepts(&value).then_some(value)
     }
 
-    /// El control que mejor le va a un valor del que no se sabe nada.
+    /// The control that best suits a value nothing is known about.
     fn guess(text: &str) -> Input {
         match text {
             "true" | "false" => Input::Toggle,
-            _ if text.parse::<i64>().is_ok() => Input::Number { min: i64::MIN, max: i64::MAX, unit: String::new() },
+            _ if text.parse::<i64>().is_ok() => Input::Number { min: i64::MIN, max: i64::MAX, unit: Text::default() },
             _ => Input::Text { max: 2000 },
         }
     }
@@ -544,7 +593,7 @@ impl Target {
         self.values.get(&plain).cloned().unwrap_or(plain)
     }
 
-    /// Lo contrario de [`Target::text`].
+    /// The opposite of [`Target::text`].
     fn plain<'a>(&'a self, text: &'a str) -> &'a str {
         self.values.iter().find(|(_, v)| *v == text).map_or(text, |(plain, _)| plain)
     }
@@ -561,47 +610,53 @@ impl Setting {
     }
 
     pub fn check(&self, value: &Value) -> Result<()> {
-        ensure!(self.input.accepts(value), "«{value}» no vale para {}.", self.label);
+        ensure!(self.input.accepts(value), t!("“{value}” is not valid for {label}.", label = self.label));
         Ok(())
     }
 }
 
 impl Profile {
     pub fn parse(text: &str) -> Result<Profile> {
-        let profile: Profile = toml::from_str(text).map_err(|e| {
+        let mut profile: Profile = toml::from_str(text).map_err(|e| {
             let line = 1 + e.span().map_or(0, |s| text[..s.start].matches('\n').count());
-            anyhow!("Línea {line}: {}", e.message())
+            anyhow!("line {line}: {}", e.message())
         })?;
-        profile.check().with_context(|| format!("El perfil «{}» tiene un error", profile.id))?;
+        profile.check().with_context(|| format!("the profile {:?} has a mistake", profile.id))?;
+        // Text that starts written, such as the one of the server list, is read as well.
+        for setting in &mut profile.settings {
+            if let (Input::Text { .. }, Value::Text(text)) = (&setting.input, &mut setting.default) {
+                *text = i18n::tr(text).into();
+            }
+        }
         Ok(profile)
     }
 
     fn check(&self) -> Result<()> {
         let mut keys = BTreeSet::new();
         for s in &self.settings {
-            ensure!(keys.insert(&s.key), "el ajuste «{}» está repetido", s.key);
-            ensure!(self.groups.iter().any(|g| g.id == s.group), "no existe el grupo «{}»", s.group);
+            ensure!(keys.insert(&s.key), "the setting {:?} is there twice", s.key);
+            ensure!(self.groups.iter().any(|g| g.id == s.group), "there is no group {:?}", s.group);
             s.check(&s.default)?;
         }
         for t in &self.templates {
             for (key, value) in &t.settings {
-                self.setting(key).with_context(|| format!("la plantilla «{}» usa «{key}»", t.id))?.check(value)?;
+                self.setting(key).with_context(|| format!("the template {:?} uses {key:?}", t.id))?.check(value)?;
             }
         }
         for (key, value) in &self.map_settings {
-            self.setting(key).with_context(|| format!("los mapas usan «{key}»"))?.check(value)?;
+            self.setting(key).with_context(|| format!("maps use {key:?}"))?.check(value)?;
         }
         for kind in &self.kinds {
-            ensure!(Version::parse(&kind.oldest).is_some(), "«{}» no es una versión", kind.oldest);
+            ensure!(Version::parse(&kind.oldest).is_some(), "{:?} is not a version", kind.oldest);
         }
-        ensure!(!self.ports.is_empty() && !self.kinds.is_empty() && !self.templates.is_empty(), "faltan datos");
+        ensure!(!self.ports.is_empty() && !self.kinds.is_empty() && !self.templates.is_empty(), "there is something missing");
         if let Some(list) = &self.allowlist {
-            ensure!(keys.contains(&list.setting), "no existe el ajuste «{}»", list.setting);
+            ensure!(keys.contains(&list.setting), "there is no setting {:?}", list.setting);
         }
         Ok(())
     }
 
-    /// Lo que no va en una copia y, al volver a ella, se queda como esté.
+    /// What does not go in a backup and, on going back to it, stays as it is.
     pub(crate) fn uncopied(&self) -> Vec<String> {
         [&self.backup.exclude[..], &self.people].concat()
     }
@@ -613,7 +668,7 @@ impl Profile {
     pub fn kind(&self, id: &str) -> Result<&Kind> {
         match self.kinds.iter().find(|k| k.id == id) {
             Some(kind) => Ok(kind),
-            None => bail!("{} no tiene el tipo «{id}».", self.name),
+            None => bail!(t!("{name} doesn't have the type “{id}”.", name = self.name)),
         }
     }
 
@@ -621,7 +676,7 @@ impl Profile {
         chosen.get(&setting.key).filter(|v| setting.check(v).is_ok()).unwrap_or(&setting.default)
     }
 
-    /// Los ajustes que en esa versión son una línea del archivo.
+    /// The settings that in that version are a line of the file.
     fn lined<'a, 'v>(&'a self, version: &'v str) -> impl Iterator<Item = (&'a Setting, &'a Target, &'a String)> + use<'a, 'v> {
         self.settings.iter().filter_map(move |s| {
             let target = s.target(version)?;
@@ -629,8 +684,8 @@ impl Profile {
         })
     }
 
-    /// Lo que debe decir el archivo de propiedades del servidor. `own` es lo
-    /// que el usuario cambió a mano y gana a los ajustes.
+    /// What the server's properties file must say. `own` is what the user changed by hand and it
+    /// wins over the settings.
     pub fn properties(
         &self,
         version: &str,
@@ -647,8 +702,8 @@ impl Profile {
         out
     }
 
-    /// Reparte lo que ya decía un archivo: lo que tiene ajuste, a su ajuste; lo
-    /// que no encaja en él, a las propiedades tal como estaba.
+    /// Distributes what a file already said: what has a setting, to its setting; what does not fit
+    /// in it, to the properties just as it was.
     pub fn adopt(&self, version: &str, lines: &[(String, String)]) -> (BTreeMap<String, Value>, BTreeMap<String, String>) {
         let (mut settings, mut own) = (BTreeMap::new(), BTreeMap::new());
         for (setting, target, key) in self.lined(version) {
@@ -661,7 +716,7 @@ impl Profile {
         (settings, own)
     }
 
-    /// Las reglas que un mundo ya tenía, para no enseñar las de fábrica.
+    /// The rules a world already had, so as not to show the factory ones.
     pub fn adopt_rules(&self, version: &str, rules: &BTreeMap<String, String>) -> BTreeMap<String, Value> {
         let find = |s: &Setting| {
             let target = s.target(version).filter(|t| t.property.is_none())?;
@@ -671,13 +726,13 @@ impl Profile {
         self.settings.iter().filter_map(|s| Some((s.key.clone(), find(s)?))).collect()
     }
 
-    /// El ajuste que escribe esa línea, si hay uno, y su valor para ese texto.
+    /// The setting that writes that line, if there is one, and its value for that text.
     pub fn owner_of(&self, version: &str, key: &str) -> Option<&Setting> {
         self.lined(version).find(|(_, _, k)| *k == key).map(|(s, ..)| s)
     }
 
-    /// El archivo entero para editarlo: lo que ya tiene, lo que escriben los
-    /// ajustes y lo que se sabe que existe en esa versión.
+    /// The whole file for editing: what it already has, what the settings write and what is known
+    /// to exist in that version.
     pub fn listing(&self, version: &str, file: &[(String, String)], now: &BTreeMap<String, String>) -> Vec<Property> {
         let Some(rules) = &self.properties else { return vec![] };
         let fits = |k: &Known| Version::parse(version).is_some_and(|v| v.within(k.from.as_deref(), k.until.as_deref()));
@@ -690,12 +745,12 @@ impl Profile {
             let known = rules.known.iter().find(|k| k.key == *key);
             let owner = self.owner_of(version, key);
             let (label, help, input) = match (owner, known) {
-                (Some(s), _) => (Some(&s.label), s.help.as_str(), Some(&s.input)),
-                (_, Some(k)) => (Some(&k.label), k.help.as_str(), Some(&k.input)),
+                (Some(s), _) => (Some(&s.label), &*s.help, Some(&s.input)),
+                (_, Some(k)) => (Some(&k.label), &*k.help, Some(&k.input)),
                 _ => (None, "", None),
             };
             let text = written.or_else(|| known.map(|k| k.default.to_string())).unwrap_or_default();
-            // Un valor que no encaja en su control se enseña como está.
+            // A value that does not fit its control is shown as it is.
             let read = |i: &Input| {
                 let plain = match owner.and_then(|s| s.target(version)) {
                     Some(target) => target.plain(&text),
@@ -710,7 +765,7 @@ impl Profile {
             });
             Property {
                 key: key.clone(),
-                label: label.cloned(),
+                label: label.map(|l| l.to_string()),
                 help: help.into(),
                 input,
                 value,
@@ -720,9 +775,8 @@ impl Profile {
         keys.into_iter().filter(|k| !rules.fixed.contains_key(*k)).map(one).collect()
     }
 
-    /// Órdenes para los ajustes que no están en el archivo de propiedades y
-    /// cambiaron desde la última vez. Los que se tocan dentro del juego se
-    /// respetan. Devuelve la clave, el valor y la orden.
+    /// Commands for the settings that are not in the properties file and changed since last time.
+    /// Those touched inside the game are respected. Returns the key, the value and the command.
     pub fn commands(
         &self,
         version: &str,
@@ -745,7 +799,7 @@ impl Profile {
     }
 }
 
-/// Lo que se sustituye en los valores fijos del perfil.
+/// What is replaced in the profile's fixed values.
 pub struct Facts<'a> {
     pub port: u16,
     pub address: &'a str,

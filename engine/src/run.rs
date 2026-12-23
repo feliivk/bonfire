@@ -1,4 +1,4 @@
-//! Arrancar, escuchar y apagar el programa del servidor.
+//! Starting, listening to and turning off the server program.
 
 use crate::accounts::who;
 use crate::care::NotSaved;
@@ -13,6 +13,7 @@ use crate::profile::SidePort;
 use crate::server::{Phase, Player, Process, Record, Server, Side, Trouble, What, Who};
 use anyhow::{Context, Result, bail, ensure};
 use chrono::Local;
+use i18n::t;
 use regex_lite::Captures;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
@@ -24,37 +25,37 @@ use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
 use tunnel::{Host, Port, Proto, Store};
 
-/// Más caídas que estas en una hora y deja de encenderlo solo.
+/// More crashes than this in an hour and it stops turning it on by itself.
 const FALLS: usize = 3;
 
-/// Lo que cabe en una línea de la consola. Una más larga se corta.
+/// What fits in one console line. A longer one is cut.
 const WIDEST: u64 = 64 << 10;
-/// A cuántos se recuerda por no estar en la lista del juego.
+/// How many are remembered for not being on the game's list.
 const KNOCKS: usize = 50;
 
 const SECOND: Duration = Duration::from_secs(1);
 
-/// Lo que se espera a un programa que debería estar terminando, en segundos.
+/// How long to wait for a program that should be finishing, in seconds.
 #[derive(Clone, Copy)]
 struct Patience {
-    /// Sin que haga nada.
+    /// Without it doing anything.
     quiet: u64,
-    /// En total, aunque siga.
+    /// In total, even if it goes on.
     most: u64,
-    /// Escribir en el disco también es hacer algo.
+    /// Writing to disk is also doing something.
     disk: bool,
 }
 
-/// Ya no tiene nada que guardar: si se calla, está colgado.
+/// It has nothing left to save: if it goes quiet, it is hung.
 const SAVED: Patience = Patience { quiet: 15, most: 90, disk: false };
 
-/// Puede estar guardando. Un mundo grande tarda minutos, y no lo cuenta.
+/// It may be saving. A large world takes minutes, and it does not report it.
 fn saving(quiet: u64) -> Patience {
     Patience { quiet, most: quiet.max(600), disk: true }
 }
 
-/// Mira si un programa sigue haciendo algo. Cuenta vueltas de un segundo y no el
-/// reloj: si el PC se duerme, la hora salta y parecería que lleva horas quieto.
+/// Checks whether a program is still doing something. It counts one-second turns and not the clock:
+/// if the PC sleeps, the time jumps and it would look as if it had been still for hours.
 struct Eye {
     patience: Patience,
     system: Option<System>,
@@ -78,8 +79,8 @@ impl Eye {
         system.process(pid).map(|p| p.disk_usage().total_written_bytes)
     }
 
-    /// Una vuelta más. `lines` son las que lleva escritas en la consola. Dice si ya
-    /// no hay nada que esperar.
+    /// One more turn. `lines` are the ones it has written to the console so far. Says whether there
+    /// is nothing left to wait for.
     fn tired(&mut self, lines: u64) -> bool {
         let now = (lines, self.written().unwrap_or_default());
         self.still = if now == self.last { self.still + 1 } else { 0 };
@@ -88,7 +89,7 @@ impl Eye {
     }
 }
 
-/// Espera a que se cierre. Da `false` si parece que ya no lo va a hacer.
+/// Waits for it to close. Returns `false` if it looks like it is not going to.
 async fn settles(server: &Server, patience: Patience) -> bool {
     let mut running = server.running.subscribe();
     let mut eye = Eye::on(server.record().process, patience);
@@ -100,8 +101,8 @@ async fn settles(server: &Server, patience: Patience) -> bool {
     true
 }
 
-/// Cuándo empezó ese proceso. Windows reutiliza los números, así que con el
-/// número solo no basta para saber si es el mismo.
+/// When that process started. Windows reuses the numbers, so the number alone is not enough to know
+/// whether it is the same one.
 pub(crate) fn started(pid: u32) -> Option<u64> {
     let mut system = System::new().ok()?;
     let pid = Pid::from_u32(pid);
@@ -110,7 +111,7 @@ pub(crate) fn started(pid: u32) -> Option<u64> {
 }
 
 pub(crate) fn quiet(command: &mut Command) {
-    // CREATE_NO_WINDOW: sin esto se abriría una ventana negra.
+    // CREATE_NO_WINDOW: without this a black window would open.
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
     #[cfg(not(windows))]
@@ -127,22 +128,22 @@ impl Engine {
         self.start_reserved(server).await
     }
 
-    /// Quien llama ya tiene reservado el servidor.
+    /// The caller already has the server reserved.
     async fn start_reserved(&self, server: &Arc<Server>) -> Result<()> {
         self.still_open()?;
         match server.state().phase {
             Phase::Off | Phase::Crashed(_) => {}
-            Phase::Installing | Phase::NotInstalled(_) => bail!("Todavía no está instalado."),
-            Phase::Orphan => bail!("Quedó encendido de la última vez. Apágalo primero."),
+            Phase::Installing | Phase::NotInstalled(_) => bail!(t!("It's not installed yet.")),
+            Phase::Orphan => bail!(t!("It was left on last time. Turn it off first.")),
             Phase::Starting(_) | Phase::On | Phase::Stopping => return Ok(()),
         }
         let result = async {
-            // Con el mundo quieto, que es cuando se puede guardar.
+            // With the world still, which is when it can be saved.
             self.finish_cut(server).await?;
             self.keep_world(server).await?;
             {
                 let mut state = server.state();
-                state.phase = Phase::Starting("Preparando".into());
+                state.phase = Phase::Starting(t!("Getting ready").into());
                 state.fall = Fall::default();
             }
             self.changed(server);
@@ -151,18 +152,20 @@ impl Engine {
         let result = result.await;
         match &result {
             Ok(true) => {}
-            // Se arrepintió antes de que se abriera nada.
+            // They changed their mind before anything opened.
             Ok(false) => server.state().phase = Phase::Off,
             Err(e) => {
                 let trouble = match e.downcast_ref::<NotSaved>() {
                     Some(NotSaved(why)) => Trouble {
                         unsaved: true,
                         ..Trouble::new(
-                            "No se pudo guardar el mundo antes de abrirlo",
-                            format!("Le faltan mods que tenía la última vez, y al abrirlo así pierde lo que era de ellos. {why}"),
+                            t!("Couldn't save the world before opening it"),
+                            t!(
+                                "It's missing mods that it had last time, and if it opens like this it loses what was theirs. {why}"
+                            ),
                         )
                     },
-                    None => Trouble::new("No se pudo encender", explain(e)),
+                    None => Trouble::new(t!("Couldn't turn it on"), explain(e)),
                 };
                 server.state().phase = Phase::Crashed(trouble);
             }
@@ -171,13 +174,13 @@ impl Engine {
         result.map(drop)
     }
 
-    /// Da `false` si mientras se preparaba alguien lo apagó.
+    /// Returns `false` if someone turned it off while it was getting ready.
     async fn launch(&self, server: &Arc<Server>) -> Result<bool> {
         let record = server.record();
         let game = self.game(&record.game)?;
-        let build = record.build.as_ref().context("Todavía no está instalado.")?;
+        let build = record.build.as_ref().context(t!("It's not installed yet."))?;
         let java = {
-            let _working = self.work(server, "Preparando");
+            let _working = self.work(server, t!("Getting ready"));
             self.java_for(server, build).await?
         };
         let port = self.pick_port(Some(&server.id), game, record.port)?;
@@ -192,7 +195,7 @@ impl Engine {
         self.reset_operators(server, game, &launched)?;
 
         let line = command::build(&game.launch, &record, build, &java, self.temp())?;
-        let (program, args) = line.split_first().context("El perfil del juego no dice cómo arrancarlo.")?;
+        let (program, args) = line.split_first().context(t!("The game's profile doesn't say how to start it."))?;
         let mut command = Command::new(program);
         command.args(args).current_dir(server.files());
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -202,29 +205,29 @@ impl Engine {
         if !matches!(server.state().phase, Phase::Starting(_)) {
             return Ok(false);
         }
-        let mut child = command.spawn().with_context(|| format!("No se pudo abrir {program}"))?;
+        let mut child = command.spawn().with_context(|| t!("Couldn't open {program}"))?;
         let pid = child.id().unwrap_or_default();
         let process = started(pid).map(|started| Process { pid, started });
 
         let (send, inbox) = mpsc::unbounded_channel();
-        let stdin = child.stdin.take().context("sin entrada")?;
+        let stdin = child.stdin.take().context("no input")?;
         {
             let mut state = server.state();
             state.stdin = Some(send);
             state.launched = Some(launched);
             state.played = false;
         }
-        // Ya está abierto: aunque no se pueda apuntar, hay que vigilarlo. Solo se
-        // perdería reconocerlo si bonfire se cerrara de golpe.
+        // It is already open: even if it cannot be noted down, it has to be watched. All that would
+        // be lost is recognizing it if bonfire closed abruptly.
         server.mark(|r| r.process = process);
         server.running.send_replace(true);
         tokio::spawn(self.clone().watch(server.clone(), child, stdin, inbox));
         Ok(true)
     }
 
-    /// Los puertos que abren sus mods van siempre con el mismo número: se le quitan
-    /// a quien se pueda y, si los tiene otro servidor encendido, se dice cuál. El
-    /// de voz cierra el servidor entero cuando no puede abrir el suyo.
+    /// The ports its mods open always use the same number: they are taken from whoever can give
+    /// them up and, if another running server has them, it says which. The voice one shuts the
+    /// whole server down when it cannot open its own.
     async fn clear_sides(&self, server: &Arc<Server>, record: &Record) -> Result<()> {
         let (_, sides) = self.shared_ports(server, record)?;
         for (side, number) in sides.iter().filter(|(side, _)| !side.page) {
@@ -234,10 +237,10 @@ impl Engine {
                 same.then(|| state.record.name.clone())
             });
             if let Some(rival) = rival {
-                let what = side.name.to_lowercase();
-                bail!(
-                    "«{rival}» está encendido y usa el mismo puerto para su {what}, el {number}. Apágalo primero, o cambia ese número en la configuración del mod."
-                );
+                bail!(t!(
+                    "“{rival}” is on and uses the same port, {number} ({what}). Turn it off first, or change that number in the mod's configuration.",
+                    what = side.name
+                ));
             }
         }
         let numbers: Vec<u16> = sides.iter().map(|(_, number)| *number).collect();
@@ -259,7 +262,7 @@ impl Engine {
                 child.wait().await
             }
         };
-        // Un proceso hijo del juego podría dejar la salida abierta.
+        // A child process of the game could leave the output open.
         for reader in [out, err].into_iter().flatten() {
             let _ = timeout(Duration::from_secs(5), reader).await;
         }
@@ -271,7 +274,7 @@ impl Engine {
         let mut pipe = BufReader::new(pipe);
         let (mut raw, mut rest) = (vec![], false);
         while let Ok(1..) = (&mut pipe).take(WIDEST).read_until(b'\n', &mut raw).await {
-            // Lo que sobra de una muy larga no es otra línea.
+            // What is left over from a very long one is not another line.
             if !rest {
                 self.hear(&server, String::from_utf8_lossy(&raw).trim_end_matches(['\r', '\n']));
             }
@@ -280,11 +283,11 @@ impl Engine {
         }
     }
 
-    /// Entiende cada línea de la consola: si ya abrió, quién entró, qué falló.
+    /// Understands each console line: whether it has opened, who joined, what failed.
     fn hear(&self, server: &Arc<Server>, raw: &str) {
         let record = server.record();
         let Ok(game) = self.game(&record.game) else { return };
-        // Con gente dentro no se separa nada: lo que escriben podría fingir otra línea.
+        // With people inside nothing is split apart: what they type could fake another line.
         let starting = matches!(server.state().phase, Phase::Starting(_));
         if let Some(at) = log::seam(&game.log.line, raw).filter(|_| starting) {
             self.hear(server, &raw[..at]);
@@ -322,21 +325,21 @@ impl Engine {
             match &mut state.phase {
                 _ if sign == Some(Sign::Saved) => patience = Some(SAVED),
                 Phase::Starting(step) if sign == Some(Sign::Breaks) => {
-                    *step = "Algo falló. Cerrando".into();
+                    *step = t!("Something failed. Closing").into();
                     patience = Some(SAVED);
                 }
-                // Con un mundo abierto puede pasar mucho rato guardando callado.
+                // With an open world it can spend a long while saving in silence.
                 Phase::On if sign == Some(Sign::Closing) && broken => patience = Some(saving(game.launch.stop_seconds)),
                 Phase::Starting(_) if game.log.ready.0.is_match(text) => {
                     ready = true;
                     state.phase = Phase::On;
                     state.since = Some(Local::now().naive_local());
-                    // Si llegó hasta aquí, lo que se quejó no lo paraba.
+                    // If it got this far, what it complained about was not stopping it.
                     state.fall = Fall::default();
                 }
                 Phase::Starting(step) if !broken => {
                     if let Some(found) = game.log.steps.iter().find(|s| s.pattern.0.is_match(text)) {
-                        *step = found.text.clone();
+                        *step = found.text.to_string();
                     }
                 }
                 _ => {}
@@ -373,7 +376,7 @@ impl Engine {
             self.recall_operators(server, game);
             self.apply_settings(server);
             server.event(What::On);
-            // Los mods que abren un puerto escriben el número al arrancar.
+            // Mods that open a port write the number when they start.
             let record = server.record();
             if let Ok((_, sides)) = self.shared_ports(server, &record) {
                 server.state().sides = sides;
@@ -406,7 +409,7 @@ impl Engine {
         }
     }
 
-    /// Manda por la consola los ajustes que no van en un archivo.
+    /// Sends through the console the settings that do not go in a file.
     fn apply_settings(&self, server: &Server) {
         let record = server.record();
         let Ok(game) = self.game(&record.game) else { return };
@@ -417,8 +420,7 @@ impl Engine {
         }
     }
 
-    /// `forced`: hubo que cerrarlo desde aquí, así que su código de salida no dice
-    /// nada.
+    /// `forced`: it had to be closed from here, so its exit code says nothing.
     fn finished(&self, server: &Arc<Server>, status: Option<ExitStatus>, forced: bool) {
         self.refresh_addons(server);
         let loaders = self.loaders_of(&server.record()).unwrap_or_default();
@@ -428,10 +430,10 @@ impl Engine {
             let clean = status.is_some_and(|s| s.success()) || state.fall.saved && (forced || !state.fall.closes);
             let was_on = state.phase == Phase::On;
             let fall = std::mem::take(&mut state.fall);
-            // Encendido y con salida limpia: alguien escribió «stop» en el juego.
-            // Minecraft sale igual de limpio cuando se rompe, pero antes lo dice.
+            // On and with a clean exit: someone typed "stop" in the game. Minecraft exits just as
+            // cleanly when it breaks, but it says so first.
             let crash = state.phase != Phase::Stopping && (fall.broken || !(was_on && clean));
-            // Si llegó a abrir, sus mods estaban bien.
+            // If it got to open, its mods were fine.
             let fix = if was_on { None } else { fall.fix(&state.addons, &loaders) };
             let last = state.lines.iter().rev().filter(|l| l.level == Level::Error).find_map(|l| log::gist(&l.text));
             let trouble = Trouble { fix, ..fall.explain(last) };
@@ -467,11 +469,11 @@ impl Engine {
         }
     }
 
-    /// Lo enciende cuando termine lo que esté haciendo, si entonces todavía toca:
-    /// nadie va a volver a pulsar el botón.
+    /// Turns it on when it finishes what it is doing, if it is still called for then: nobody is
+    /// going to press the button again.
     ///
-    /// Encender lleva a vigilar, y vigilar a veces a encender otra vez. El
-    /// compilador necesita que ese círculo pase por una caja.
+    /// Turning on leads to watching, and watching sometimes to turning on again. The compiler needs
+    /// that circle to go through a box.
     pub(crate) fn start_boxed(
         &self,
         server: Arc<Server>,
@@ -480,13 +482,13 @@ impl Engine {
         let engine = self.clone();
         Box::pin(async move {
             let _busy = server.busy.lock().await;
-            // Mientras esperaba lo pudieron borrar.
+            // While it waited, it may have been deleted.
             engine.server(&server.id)?;
             if still(&server.state().phase) { engine.start_reserved(&server).await } else { Ok(()) }
         })
     }
 
-    /// Lo apaga bien, guardando el mundo. Si no responde, lo cierra a la fuerza.
+    /// Turns it off properly, saving the world. If it does not respond, it force closes it.
     pub async fn stop(&self, id: &str) -> Result<()> {
         let server = self.server(id)?;
         let orphan = {
@@ -499,9 +501,9 @@ impl Engine {
             orphan
         };
         self.changed(&server);
-        // Si hay una copia en marcha, se espera a que termine.
+        // If a backup is running, it waits for it to finish.
         let _busy = server.busy.lock().await;
-        // Estaba a medio encender, y no llegó a abrirse.
+        // It was halfway through turning on, and never got to open.
         if server.state().phase != Phase::Stopping {
             return Ok(());
         }
@@ -529,7 +531,7 @@ impl Engine {
         self.start(id).await
     }
 
-    /// Escribe una orden en la consola del servidor.
+    /// Types a command into the server console.
     pub fn command(&self, id: &str, text: &str) -> Result<()> {
         let server = self.server(id)?;
         let strip = &self.game(&server.record().game)?.launch.strip;
@@ -543,12 +545,12 @@ impl Engine {
         let sent = state.send(command);
         drop(state);
         self.touch();
-        if sent { Ok(()) } else { bail!("El servidor está apagado y no puede recibir órdenes.") }
+        if sent { Ok(()) } else { bail!(t!("The server is off and can't take commands.")) }
     }
 
-    /// Apaga todo antes de cerrar la ventana.
+    /// Turns everything off before closing the window.
     pub async fn shutdown(&self) {
-        // Desde aquí no se enciende nada más, y una copia a medias se deja.
+        // From here on nothing else is turned on, and a half-done backup is abandoned.
         self.0.closing.send_replace(true);
         let ids: Vec<String> = self.servers().iter().map(|s| s.id.clone()).collect();
         let stops: Vec<_> = ids
@@ -557,15 +559,15 @@ impl Engine {
                 let engine = self.clone();
                 tokio::spawn(async move {
                     let _ = engine.stop(&id).await;
-                    // Puede que ya se estuviera apagando por otro lado.
+                    // It may already have been turning off from somewhere else.
                     if let Ok(server) = engine.server(&id) {
                         let _ = server.running.subscribe().wait_for(|r| !r).await;
                         let host = server.host.lock().unwrap().take();
                         if let Some(host) = host {
                             host.shutdown().await;
                         }
-                        // Una copia o un cambio de modpack a medias se tendría que
-                        // deshacer al volver. Una instalación sigue por donde iba.
+                        // A half-done backup or modpack change would have to be undone on return.
+                        // An installation picks up where it was.
                         let installing = server.state().phase == Phase::Installing;
                         let limit = Duration::from_secs(if installing { 5 } else { 3600 });
                         let _ = timeout(limit, server.busy.lock()).await;
@@ -579,7 +581,7 @@ impl Engine {
         self.leave_all().await;
     }
 
-    // ── El que quedó encendido ────────────────────────────────
+    // ── The one left running ────────────────────────────────────────
 
     pub(crate) fn find_orphans(&self) {
         for server in self.servers() {
@@ -602,10 +604,12 @@ impl Engine {
         helper.arg("--apagar").arg(process.pid.to_string());
         quiet(&mut helper);
         let asked = helper.status().await.is_ok_and(|status| status.success());
-        // Sin enterarse no guardaría nada: a la fuerza no se cierra.
+        // Without finding out it would save nothing: it is not force closed.
         ensure!(
             asked || !alive(),
-            "No se le pudo pedir que se apague. Entra al juego con tu jugador y escribe /stop, y así guarda el mundo antes de cerrarse."
+            t!(
+                "Couldn't ask it to turn off. Join the game with your player and type /stop, so it saves the world before closing."
+            )
         );
         let mut eye = Eye::on(Some(process), patience);
         while alive() {
@@ -622,7 +626,7 @@ impl Engine {
         Ok(())
     }
 
-    /// El que quedó encendido ya no está.
+    /// The one left running is gone.
     pub(crate) fn orphan_gone(&self, server: &Server) {
         server.mark(|r| r.process = None);
         server.state().phase = Phase::Off;
@@ -630,17 +634,17 @@ impl Engine {
         self.changed(server);
     }
 
-    // ── La puerta para los amigos ─────────────────────────────
+    // ── The door for friends ────────────────────────────────────────
 
-    /// Sin conexión, el servidor funciona igual para quien está en este PC.
+    /// Without a connection, the server works just the same for whoever is on this PC.
     pub(crate) async fn host_or_warn(&self, server: &Arc<Server>) {
         if let Err(e) = self.host_ready(server).await {
-            server.state().push(Level::Error, &format!("Tus amigos no pueden entrar: {}", explain(&e)));
+            server.state().push(Level::Error, &t!("Your friends can't join: {explain}", explain = explain(&e)));
             self.touch();
         }
     }
 
-    /// Abre el túnel de este servidor o lo pone en el puerto actual.
+    /// Opens this server's tunnel or puts it on the current port.
     pub(crate) async fn host_ready(&self, server: &Arc<Server>) -> Result<()> {
         let _one = server.hosting.lock().await;
         let record = server.record();
@@ -666,8 +670,7 @@ impl Engine {
         Ok(())
     }
 
-    /// El puerto del juego y los que abren sus mods, con lo que va por cada uno
-    /// de estos.
+    /// The game's port and the ones its mods open, with what goes over each of the latter.
     fn shared_ports(&self, server: &Server, record: &Record) -> Result<(Vec<Port>, Vec<(Side, u16)>)> {
         let game = self.game(&record.game)?;
         let mut ports = vec![Port { proto: game.ports[0].proto, number: record.port }];
@@ -692,18 +695,18 @@ impl Engine {
         Ok((ports, sides))
     }
 
-    /// Un amigo solo puede pedir una cosa, y solo si tiene permiso.
+    /// A friend can only ask for one thing, and only with permission.
     fn answer(&self, server: &Arc<Server>, friend: &str, text: &str) -> String {
         let allowed = server.record().friends.get(friend).is_some_and(|a| a.can_start);
         if text != "encender" {
-            return REFUSALS[0].into();
+            return REFUSALS[0].0.into();
         }
         if !allowed {
-            return REFUSALS[1].into();
+            return REFUSALS[1].0.into();
         }
         {
-            // Si está a medias de otra cosa, se enciende al terminar: con pedirlo una
-            // vez basta.
+            // If it is in the middle of something else, it turns on when that ends: asking once is
+            // enough.
             let mut state = server.state();
             if !state.phase.idle() || std::mem::replace(&mut state.called, true) {
                 return "ok".into();
@@ -724,8 +727,8 @@ impl Engine {
     }
 }
 
-/// Con algunos mods, el programa sigue abierto aunque el juego haya terminado.
-/// Se cierra cuando se acaba la paciencia.
+/// With some mods, the program stays open even though the game has ended. It is closed when
+/// patience runs out.
 fn close_if_stuck(server: &Arc<Server>, patience: Patience, proto: Proto) {
     let server = server.clone();
     tokio::spawn(async move {
@@ -736,8 +739,8 @@ fn close_if_stuck(server: &Arc<Server>, patience: Patience, proto: Proto) {
             let state = server.state();
             (state.phase == Phase::On, state.record.port)
         };
-        // Lo primero que hace al terminar es cerrar su puerta. Si se puede seguir
-        // entrando, esa línea no era del juego.
+        // The first thing it does on finishing is close its port. If it can still be joined, that
+        // line was not from the game.
         if on && !tunnel::port_is_free(Port { proto, number }) {
             server.state().fall = Fall::default();
         } else {
@@ -764,25 +767,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn se_espera_mientras_haga_algo() {
+    fn waits_while_it_is_doing_something() {
         let mut eye = Eye::on(None, Patience { quiet: 3, most: 8, disk: false });
-        // Las líneas que lleva escritas en cada vuelta.
+        // The lines written so far at each turn.
         let turns = [1, 1, 1, 2, 2, 2].map(|lines| eye.tired(lines));
-        assert_eq!(turns, [false; 6], "habló a tiempo");
-        assert!(eye.tired(2), "lleva tres vueltas callado");
+        assert_eq!(turns, [false; 6], "it spoke in time");
+        assert!(eye.tired(2), "it has been silent for three rounds");
         let mut eye = Eye::on(None, Patience { quiet: 3, most: 8, disk: false });
-        assert_eq!((1..=8).find(|turn| eye.tired(*turn)), Some(8), "tampoco se espera para siempre");
+        assert_eq!((1..=8).find(|turn| eye.tired(*turn)), Some(8), "it does not wait forever either");
     }
 
     #[test]
-    fn guardar_callado_tambien_es_hacer_algo() {
+    fn saving_in_silence_is_also_doing_something() {
         let pid = std::process::id();
         let own = started(pid).map(|started| Process { pid, started });
         let mut eye = Eye::on(own, Patience { quiet: 2, most: 50, disk: true });
-        let file = std::env::temp_dir().join(format!("bonfire-guarda-{pid}"));
+        let file = std::env::temp_dir().join(format!("bonfire-guard-{pid}"));
         for turn in 0..5 {
             std::fs::write(&file, vec![turn; 1 << 20]).unwrap();
-            assert!(!eye.tired(7), "vuelta {turn}");
+            assert!(!eye.tired(7), "round {turn}");
         }
         std::fs::remove_file(&file).unwrap();
     }

@@ -1,5 +1,5 @@
-//! Lo que otros programas dejan en el PC de alguien que ya juega: las instancias
-//! de sus launchers y lo que bajó con el navegador.
+//! What other programs leave on the PC of someone who already plays: their launchers' instances and
+//! what they downloaded with the browser.
 
 use super::{addon, hex, packed, put};
 use engine::art::{self, Flame, Icon};
@@ -10,25 +10,25 @@ use sha1::{Digest, Sha1};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Un mundo de un jugador, difícil y sin perder nada al morir.
+/// A single-player world, on hard and keeping everything on death.
 pub fn world(folder: &Path, name: &str, version: &str) {
     put(folder, "level.dat", level(name, version, 0));
     put(folder, "region/r.0.0.mca", [7; 3000]);
 }
 
-/// El mapa que hizo otra persona, como se descarga: en una carpeta y para
-/// jugarlo sin romper nada.
+/// The map someone else made, as it is downloaded: in a folder and to be played without breaking
+/// anything.
 pub fn map(name: &str) -> Vec<u8> {
     let level = level(name, "1.20.1", 2);
     packed(&[
-        ("LEEME.txt", b"Gracias por jugar"),
-        ("La torre/level.dat", &level),
-        ("La torre/region/r.0.0.mca", &[8; 2000]),
-        ("La torre/datapacks/reglas.zip", b"cosas"),
+        ("README.txt", b"Thanks for playing"),
+        ("The tower/level.dat", &level),
+        ("The tower/region/r.0.0.mca", &[8; 2000]),
+        ("The tower/datapacks/rules.zip", b"things"),
     ])
 }
 
-/// El `level.dat` justo. `mode` es el modo de juego, por su número.
+/// The bare `level.dat`. `mode` is the game mode, by its number.
 fn level(name: &str, version: &str, mode: i32) -> Vec<u8> {
     let text = |t: &str| [&(t.len() as u16).to_be_bytes(), t.as_bytes()].concat();
     let tag = |id: u8, name: &str, body: &[u8]| [&[id][..], &text(name), body].concat();
@@ -49,7 +49,7 @@ fn level(name: &str, version: &str, mode: i32) -> Vec<u8> {
     out.finish().unwrap()
 }
 
-/// Un mod que solo dice cómo se llama, para un cargador.
+/// A mod that only says its name, for one loader.
 pub fn plain(loader: &str, id: &str, title: &str) -> Vec<u8> {
     match loader {
         "fabric" => packed(&[("fabric.mod.json", json!({ "id": id, "version": "1", "name": title }).to_string().as_bytes())]),
@@ -57,8 +57,8 @@ pub fn plain(loader: &str, id: &str, title: &str) -> Vec<u8> {
     }
 }
 
-/// Prism Launcher con el modpack con el que juega el usuario, que vino de
-/// CurseForge. Devuelve la carpeta donde están todas sus instancias.
+/// Prism Launcher with the modpack the user plays, which came from CurseForge. Returns the folder
+/// where all its instances are.
 pub fn prism(root: &Path) -> PathBuf {
     let dir = root.join("instances/Cursed Walking");
     let pieces = json!({ "formatVersion": 1, "components": [
@@ -70,14 +70,14 @@ pub fn prism(root: &Path) -> PathBuf {
                     ManagedPackType=flame\nManagedPackID=682001\nManagedPackName=Cursed Walking\nManagedPackVersionID=8603430\n\
                     ManagedPackVersionName=v3.3 (patch)\n";
     put(&dir, "instance.cfg", settings);
-    put(&dir, "flame/overrides.txt", "config/zombis.toml\ntacz/armas.json\nresourcepacks/carteles.zip\noptions.txt\n");
-    let icon = art::png(&art::icon(&Icon::Drawing("calavera".into()), Flame::Musgo, None)).unwrap();
+    put(&dir, "flame/overrides.txt", "config/zombies.toml\ntacz/weapons.json\nresourcepacks/signs.zip\noptions.txt\n");
+    let icon = art::png(&art::icon(&Icon::Drawing("calavera".into()), Flame::Moss, None)).unwrap();
     put(root, "icons/curseforge_1.png", icon);
     let game = dir.join("minecraft");
     let mods = [
         ("create-1.0.jar", addon("create", "1.0"), "Create", ""),
         ("jei-1.0.jar", addon("jei", "1.0"), "Just Enough Items (JEI)", "both"),
-        ("luces.jar", plain("forge", "luces", "Luces bonitas"), "Dynamic Lights", "client"),
+        ("lights.jar", plain("forge", "lights", "Pretty lights"), "Dynamic Lights", "client"),
         ("sodium-1.0.jar", addon("sodium", "1.0"), "Sodium", ""),
     ];
     for (at, (file, body, name, side)) in mods.iter().enumerate() {
@@ -92,60 +92,60 @@ pub fn prism(root: &Path) -> PathBuf {
         );
         put(&game, &format!("mods/.index/{file}.pw.toml"), card);
     }
-    put(&game, "mods/apagado.jar.disabled", plain("forge", "apagado", "Lo apagó el usuario"));
-    put(&game, "config/zombis.toml", "cuantos = 9\n");
-    put(&game, "tacz/armas.json", "{}");
-    for own in ["options.txt", "resourcepacks/carteles.zip", "logs/latest.log", "XaeroWaypoints/casa.txt", "mod_data/mio.dat"] {
-        put(&game, own, "del jugador");
+    put(&game, "mods/off.jar.disabled", plain("forge", "off", "Turned off by the user"));
+    put(&game, "config/zombies.toml", "many = 9\n");
+    put(&game, "tacz/weapons.json", "{}");
+    for own in ["options.txt", "resourcepacks/signs.zip", "logs/latest.log", "XaeroWaypoints/house.txt", "mod_data/mine.dat"] {
+        put(&game, own, "the player's");
     }
-    world(&game.join("saves/Refugio"), "El refugio", "1.20.1");
-    world(&game.join("saves/Futuro"), "Uno del futuro", "1.21.11");
+    world(&game.join("saves/Shelter"), "The shelter", "1.20.1");
+    world(&game.join("saves/Future"), "One from the future", "1.21.11");
     root.join("instances")
 }
 
-/// Los mods de un modpack de tamaño normal. Con cada versión cambia el primero.
+/// The mods of a normal-sized modpack. The first one changes with each version.
 pub fn dozen(version: &str) -> Vec<(String, Vec<u8>)> {
     let names =
-        ["Armas", "Brújula", "Cuevas", "Dragones", "Escaleras", "Faroles", "Grúas", "Hornos", "Islas", "Jaulas", "Kayaks"];
+        ["Weapons", "Compass", "Caves", "Dragons", "Stairs", "Lanterns", "Cranes", "Furnaces", "Islands", "Cages", "Kayaks"];
     let id = |name: &str| name.chars().filter(char::is_ascii).collect::<String>().to_lowercase();
     let mut all: Vec<_> = names.iter().skip(1).map(|n| (format!("{}-1.jar", id(n)), plain("forge", &id(n), n))).collect();
-    let first = format!("[[mods]]\nmodId=\"armas\"\nversion=\"{version}\"\ndisplayName=\"Armas\"\n");
-    all.push((format!("armas-{version}.jar"), packed(&[("META-INF/mods.toml", first.as_bytes())])));
+    let first = format!("[[mods]]\nmodId=\"weapons\"\nversion=\"{version}\"\ndisplayName=\"Weapons\"\n");
+    all.push((format!("weapons-{version}.jar"), packed(&[("META-INF/mods.toml", first.as_bytes())])));
     all
 }
 
-/// Una instancia de Prism Launcher con `mods`, que sigue a un modpack.
+/// A Prism Launcher instance with `mods`, which follows a modpack.
 pub fn instance(root: &Path, version: &str, forge: &str, mods: &[(String, Vec<u8>)]) -> PathBuf {
-    let dir = root.join("instances/Zombis");
+    let dir = root.join("instances/Zombies");
     let _ = std::fs::remove_dir_all(&dir);
     let pieces = json!({ "formatVersion": 1, "components": [
         { "uid": "net.minecraft", "version": "1.20.1" }, { "uid": "net.minecraftforge", "version": forge },
     ]});
     put(&dir, "mmc-pack.json", pieces.to_string());
     let settings = format!(
-        "[General]\nname=Zombis\nManagedPack=true\nManagedPackType=flame\nManagedPackID=7\nManagedPackName=Zombis\n\
+        "[General]\nname=Zombies\nManagedPack=true\nManagedPackType=flame\nManagedPackID=7\nManagedPackName=Zombies\n\
          ManagedPackVersionID=1\nManagedPackVersionName={version}\n"
     );
     put(&dir, "instance.cfg", settings);
     for (file, body) in mods {
         put(&dir, &format!("minecraft/mods/{file}"), body);
     }
-    put(&dir, "minecraft/config/zombis.toml", format!("version = {version}\n"));
+    put(&dir, "minecraft/config/zombies.toml", format!("version = {version}\n"));
     dir
 }
 
-/// El paquete para servidores de un modpack: todo menos Forge, y dentro de una
-/// carpeta de más, como el de verdad. Con `create` cambia la versión de un mod.
+/// A modpack's server pack: everything but Forge, and inside an extra folder, like the real one.
+/// With `create` one mod's version changes.
 pub fn server_pack(create: &str) -> Vec<u8> {
     let root = "Cursed Walking - 1.20.1 - v3.3 Server Pack";
     let (name, create, jei) = (format!("mods/create-{create}.jar"), addon("create", create), addon("jei", "1.0"));
     let files: [(&str, &[u8]); 8] = [
         ("eula.txt", b"#EULA\neula=false\n"),
         ("forge-auto-install.txt", b"minecraftVersion=1.20.1\nloaderType=Forge\nloaderVersion=47.4.0\n"),
-        ("server.jar", b"arranca otra cosa"),
+        ("server.jar", b"starts something else"),
         ("start_server.bat", b"java @user_jvm_args.txt -jar server.jar nogui\r\npause\r\n"),
         ("user_jvm_args.txt", b"# Memoria\r\n-Xms6G\r\n-Xmx6G\r\n-XX:+UseG1GC\r\n"),
-        ("config/zombis.toml", b"cuantos = 9\n"),
+        ("config/zombies.toml", b"many = 9\n"),
         (&name, &create),
         ("mods/jei-1.0.jar", &jei),
     ];
@@ -153,7 +153,7 @@ pub fn server_pack(create: &str) -> Vec<u8> {
     packed(&files.iter().map(|(n, b)| (n.as_str(), *b)).collect::<Vec<_>>())
 }
 
-/// El mismo modpack, pero el de jugar: solo la lista de los mods.
+/// The same modpack, but the one for playing: only the list of mods.
 pub fn client_pack() -> Vec<u8> {
     let manifest = json!({
         "minecraft": { "version": "1.20.1", "modLoaders": [{ "id": "forge-47.4.0", "primary": true }] },
@@ -161,5 +161,5 @@ pub fn client_pack() -> Vec<u8> {
         "files": [{ "projectID": 100, "fileID": 900, "required": true }, { "projectID": 101, "fileID": 901, "required": true }],
         "overrides": "overrides",
     });
-    packed(&[("manifest.json", manifest.to_string().as_bytes()), ("overrides/config/jei.toml", b"recetas = true\n")])
+    packed(&[("manifest.json", manifest.to_string().as_bytes()), ("overrides/config/jei.toml", b"recipes = true\n")])
 }

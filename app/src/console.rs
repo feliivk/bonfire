@@ -1,13 +1,14 @@
-//! Lo que dice el servidor, y dónde escribirle.
+//! What the server says, and where to type to it.
 
 use crate::engine;
 use crate::ui::{CopyButton, Segments, check};
 use dioxus::prelude::*;
 use engine::log::{Level, Line};
+use i18n::t;
 use std::time::Duration;
 use tokio::time::sleep;
 
-/// Las mismas que recuerda el motor.
+/// The same ones the engine remembers.
 const LINES: usize = 2000;
 
 #[component]
@@ -16,10 +17,10 @@ pub fn Console(id: String, on: bool) -> Element {
     let mut lines = use_signal(Vec::<Line>::new);
     let mut only_trouble = use_signal(|| false);
     let mut order = use_signal(String::new);
-    // Lo ya escrito, y por dónde se va al subir con las flechas.
+    // What has been typed, and how far up the arrows have gone.
     let mut past = use_signal(Vec::<String>::new);
     let mut at = use_signal(|| 0);
-    // Lo que estaba a medio escribir al empezar a subir.
+    // What was half typed when going up started.
     let mut half = use_signal(String::new);
     let from = id.clone();
     use_future(move || {
@@ -72,28 +73,28 @@ pub fn Console(id: String, on: bool) -> Element {
         div { class: "console",
             div { class: "spread",
                 Segments {
-                    label: "Qué líneas se ven",
-                    options: vec![("todo".into(), "Todo".into()), ("fallos".into(), "Avisos y errores".into())],
-                    value: if only_trouble() { "fallos" } else { "todo" },
-                    onchange: move |id: String| only_trouble.set(id == "fallos"),
+                    label: t!("Which lines are shown"),
+                    options: vec![("all".into(), t!("Everything").into()), ("trouble".into(), t!("Warnings and errors").into())],
+                    value: if only_trouble() { "trouble" } else { "all" },
+                    onchange: move |id: String| only_trouble.set(id == "trouble"),
                 }
                 CopyButton {
                     class: "btn-s",
-                    label: "Copiar todo",
+                    label: t!("Copy all"),
                     text: move |()| lines.read().iter().map(|l| format!("[{}] {}", l.time, l.text)).collect::<Vec<_>>().join("\n"),
                 }
             }
-            // En una caja con el orden al revés, el navegador se queda al final
-            // mientras llegan líneas y no se mueve si se sube a leer.
-            div { class: "log", tabindex: "0", role: "log", aria_label: "Consola del servidor",
+            // In a box with reversed order, the browser stays at the end while lines arrive and
+            // does not move if someone scrolls up to read.
+            div { class: "log", tabindex: "0", role: "log", aria_label: t!("Server console"),
                 if nothing {
                     p { class: "log-empty",
-                        if lines.read().is_empty() { "Aquí verás lo que dice el servidor cuando lo enciendas." } else { "Ningún aviso ni error." }
+                        if lines.read().is_empty() { {t!("What the server says shows up here once you turn it on.")} } else { {t!("No warnings or errors.")} }
                     }
                 } else {
                     div {
                         for line in lines.read().iter().filter(shown) {
-                            // Con un párrafo por renglón, al copiar varios saldrían líneas en blanco.
+                            // With one paragraph per line, copying several would give blank lines.
                             div {
                                 key: "{line.number}",
                                 "data-time": "{line.time}",
@@ -107,8 +108,8 @@ pub fn Console(id: String, on: bool) -> Element {
             form { class: "order", onsubmit: submit,
                 input {
                     class: "input",
-                    aria_label: "Orden para el servidor",
-                    placeholder: if on { "Escribe una orden, como «time set day»" } else { "Enciéndelo para escribirle" },
+                    aria_label: t!("Command for the server"),
+                    placeholder: if on { t!("Type a command, such as “time set day”") } else { t!("Turn it on to write to it") },
                     autocomplete: "off",
                     spellcheck: "false",
                     disabled: !on,
@@ -116,7 +117,7 @@ pub fn Console(id: String, on: bool) -> Element {
                     oninput: move |e| order.set(e.value()),
                     onkeydown: recall,
                 }
-                button { class: "btn", r#type: "submit", disabled: !on, "Enviar" }
+                button { class: "btn", r#type: "submit", disabled: !on, {t!("Send")} }
             }
         }
     }

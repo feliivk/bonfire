@@ -1,5 +1,5 @@
-//! Crear un servidor: de cero, con un modpack o trayendo uno que ya existía.
-//! Aquí está lo que comparten los tres caminos.
+//! Creating a server: from scratch, with a modpack or bringing one that already existed. What the
+//! three paths share is here.
 
 use crate::app::{Page, SNAP, open};
 use crate::camp::{Camp, Light};
@@ -14,6 +14,7 @@ use engine::art::Flame;
 use engine::land::Land;
 use engine::profile::Profile;
 use engine::{Found, NewServer, NewWay, Record};
+use i18n::{mark, t, tr};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
@@ -22,21 +23,23 @@ enum Way {
     Import,
 }
 
-const WAYS: [(Way, &str, &str); 3] =
-    [(Way::Scratch, "cero", "De cero"), (Way::Pack, "modpack", "Modpack"), (Way::Import, "importar", "Importar")];
+const WAYS: [(Way, &str, &str); 3] = [
+    (Way::Scratch, "cero", mark!("From scratch")),
+    (Way::Pack, "modpack", mark!("Modpack")),
+    (Way::Import, "importar", mark!("Import")),
+];
 
-/// Lo que se pone igual de las tres formas. No se pierde al cambiar de una a
-/// otra.
+/// What is set the same way in all three. It is not lost when switching from one to another.
 #[derive(Clone, Copy)]
 pub struct Draft {
     pub game: &'static Profile,
     pub name: Signal<String>,
-    /// El nombre que salió solo: se puede cambiar por otro sin preguntar.
+    /// The name that came up by itself: it can be replaced without asking.
     suggested: Signal<String>,
     pub flame: Signal<Flame>,
     land: Signal<Land>,
     group: Signal<String>,
-    /// Vacía mientras vale la recomendada.
+    /// Empty while the recommended one applies.
     pub memory: Signal<Option<u32>>,
     terms: Signal<bool>,
     tried: Signal<bool>,
@@ -49,7 +52,7 @@ impl PartialEq for Draft {
 }
 
 fn use_draft(game: &str) -> Draft {
-    let game = use_hook(|| engine().game(game).expect("sale de la lista de juegos"));
+    let game = use_hook(|| engine().game(game).expect("it comes from the list of games"));
     Draft {
         game,
         name: use_signal(String::new),
@@ -63,15 +66,14 @@ fn use_draft(game: &str) -> Draft {
     }
 }
 
-/// Lleva a lo primero que falta. Se marca al dibujar, que puede ser unos
-/// fotogramas después.
+/// Takes you to the first thing missing. It is marked on drawing, which may be a few frames later.
 const TO_MISSING: &str = r#"(function look(left) {
   const missing = document.querySelector('[aria-invalid="true"]');
   if (missing) missing.focus();
   else if (left) requestAnimationFrame(() => look(left - 1));
 })(30)"#;
 
-/// El primer color o paisaje que no use otro servidor.
+/// The first color or landscape no other server uses.
 fn spare<T: Copy + Default + PartialEq>(all: &[T], of: fn(&Record) -> T) -> T {
     let snap = SNAP.peek();
     let used = |one: &T| snap.servers.iter().any(|s| of(&s.record) == *one);
@@ -79,7 +81,7 @@ fn spare<T: Copy + Default + PartialEq>(all: &[T], of: fn(&Record) -> T) -> T {
 }
 
 impl Draft {
-    /// Propone un nombre sin pisar el que haya escrito el usuario.
+    /// Suggests a name without overwriting one the user has typed.
     pub fn suggest(mut self, name: &str) {
         let short = words::shorten(name, 32);
         if self.name.peek().trim().is_empty() || *self.name.peek() == *self.suggested.peek() {
@@ -92,8 +94,8 @@ impl Draft {
         (self.memory)().unwrap_or_else(|| engine::suggested_memory(engine::total_memory(), heavy))
     }
 
-    /// Lo manda crear si no falta nada; si falta, lleva a lo primero. `rest` es
-    /// si está lo propio de cada camino.
+    /// Has it created if nothing is missing; otherwise, goes to the first thing that is. `rest` is
+    /// whether each path's own part is there.
     pub fn send(mut self, heavy: bool, accepted: bool, rest: bool, way: impl FnOnce() -> Option<NewWay>) {
         self.tried.set(true);
         let terms = accepted || self.game.terms.is_none() || *self.terms.peek();
@@ -127,12 +129,12 @@ pub fn Create() -> Element {
     let games = engine().games();
     let mut game = use_signal(|| games[0].id.clone());
     let options = games.iter().map(|g| (g.id.clone(), g.name.clone())).collect::<Vec<_>>();
-    // Con otro juego, el formulario empieza de cero.
+    // With another game, the form starts from scratch.
     rsx! {
         for id in [game()] {
             Form { key: "{id}", game: id.clone(),
                 if games.len() > 1 {
-                    Segments { label: "Juego", options: options.clone(), value: id, onchange: move |id| game.set(id) }
+                    Segments { label: t!("Game"), options: options.clone(), value: id, onchange: move |id| game.set(id) }
                 }
             }
         }
@@ -144,7 +146,7 @@ fn Form(game: String, children: Element) -> Element {
     let draft = use_draft(&game);
     let mut way = use_signal(|| Way::Scratch);
     let here = use_here();
-    // Lo que ya existía y se eligió para traerlo.
+    // What already existed and was picked to bring over.
     let mut chosen = use_signal(|| None::<Found>);
     let take = move |found: Found| {
         let mut memory = draft.memory;
@@ -158,18 +160,18 @@ fn Form(game: String, children: Element) -> Element {
         Camp { land: (draft.land)(), flame: (draft.flame)(), light: Light::High,
             div { class: "camp-name",
                 h1 { "data-long": words::length(&name),
-                    if name.trim().is_empty() { "Un servidor nuevo" } else { "{name}" }
+                    if name.trim().is_empty() { {t!("A new server")} } else { "{name}" }
                 }
             }
         }
         div { class: "page",
             {children}
             Segments {
-                label: "Cómo empezar",
-                options: WAYS.iter().map(|(_, id, label)| (id.to_string(), label.to_string())).collect::<Vec<_>>(),
+                label: t!("How to start"),
+                options: WAYS.iter().map(|(_, id, label)| (id.to_string(), tr(label).to_string())).collect::<Vec<_>>(),
                 value: now,
                 onchange: move |id: String| {
-                    // Pulsar la misma no descarta lo que ya se eligió.
+                    // Clicking the same one does not discard what was already chosen.
                     if let Some(new) = WAYS.iter().find(|w| w.1 == id && w.0 != way()) {
                         chosen.set(None);
                         way.set(new.0);
@@ -188,7 +190,7 @@ fn Form(game: String, children: Element) -> Element {
     }
 }
 
-/// El nombre, el color y el paisaje.
+/// The name, the color and the landscape.
 #[component]
 pub fn Basics(draft: Draft) -> Element {
     let mut name = draft.name;
@@ -197,35 +199,35 @@ pub fn Basics(draft: Draft) -> Element {
     rsx! {
         div { class: "stack",
             div { class: "field",
-                label { r#for: "nombre", "Nombre" }
+                label { r#for: "name", {t!("Name")} }
                 input {
-                    id: "nombre",
+                    id: "name",
                     class: "input",
                     maxlength: "32",
                     autocomplete: "off",
-                    placeholder: "El que verán tus amigos",
+                    placeholder: t!("The one your friends will see"),
                     aria_invalid: missing,
-                    aria_describedby: "nombre-ayuda",
+                    aria_describedby: "name-help",
                     value: "{name}",
                     oninput: move |e| name.set(e.value()),
                 }
-                p { id: "nombre-ayuda", class: "help", "data-error": if missing { "" },
-                    if missing { "Ponle un nombre." } else { "Lo puedes cambiar después." }
+                p { id: "name-help", class: "help", "data-error": if missing { "" },
+                    if missing { {t!("Give it a name.")} } else { {t!("You can change it later.")} }
                 }
             }
             div { class: "field",
-                span { class: "label", "Color del fuego" }
+                span { class: "label", {t!("Color of the fire")} }
                 Flames { value: flame(), onchange: move |f| flame.set(f) }
             }
             div { class: "field",
-                span { class: "label", "Paisaje" }
+                span { class: "label", {t!("Landscape")} }
                 Lands { value: land(), flame: flame(), onchange: move |l| land.set(l) }
             }
         }
     }
 }
 
-/// Lo que casi nunca hace falta tocar.
+/// What almost never needs touching.
 #[component]
 pub fn Extras(draft: Draft, heavy: bool) -> Element {
     let mut memory = draft.memory;
@@ -233,25 +235,25 @@ pub fn Extras(draft: Draft, heavy: bool) -> Element {
         details { class: "more",
             summary {
                 div {
-                    strong { "Más opciones" }
-                    span { class: "small muted", "Grupo y memoria" }
+                    strong { {t!("More options")} }
+                    span { class: "small muted", {t!("Group and memory")} }
                 }
                 Icon { svg: icon::CHEVRON }
             }
             div { class: "more-body",
                 GroupField { value: draft.group }
                 div { class: "field",
-                    span { class: "label", "Memoria" }
+                    span { class: "label", {t!("Memory")} }
                     Memory { value: draft.memory(heavy), total: engine::total_memory(), onchange: move |mb| memory.set(Some(mb)) }
-                    p { class: "help", "Lo que puede gastar como máximo. Deja sitio para tu propio juego." }
+                    p { class: "help", {t!("The most it can use. Leave room for your own game.")} }
                 }
             }
         }
     }
 }
 
-/// El resumen de la derecha, con el botón. `accepted` es si las condiciones del
-/// juego ya se habían aceptado antes.
+/// The summary on the right, with the button. `accepted` is whether the game's terms had already
+/// been accepted.
 #[component]
 pub fn Summary(
     draft: Draft,
@@ -264,12 +266,14 @@ pub fn Summary(
 ) -> Element {
     let mut terms = draft.terms;
     let missing = draft.tried() && !terms();
+    let accept = t!("I accept {terms}.", terms = words::HOLE);
+    let (before, after) = accept.split_once(words::HOLE).unwrap_or((&accept, ""));
     rsx! {
         aside { class: "summary",
             h2 { "{title}" }
             dl { class: "facts",
                 {children}
-                dt { "Memoria" }
+                dt { {t!("Memory")} }
                 dd { {words::memory(draft.memory(heavy))} }
             }
             if let Some(conditions) = draft.game.terms.as_ref().filter(|_| !accepted) {
@@ -282,13 +286,13 @@ pub fn Summary(
                             onchange: move |e| terms.set(e.checked()),
                         }
                         span { class: "small",
-                            "Acepto "
+                            "{before}"
                             Link { page: conditions.url.clone(), "{conditions.label}" }
-                            "."
+                            "{after}"
                         }
                     }
                     p { class: "help", "data-error": "", role: "alert",
-                        if missing { "Sin aceptarlas, el servidor no arranca." }
+                        if missing { {t!("Unless you accept them, the server doesn't start.")} }
                     }
                 }
             }
@@ -297,7 +301,7 @@ pub fn Summary(
     }
 }
 
-/// Una opción con su explicación, de las que van una por línea.
+/// An option with its explanation, the kind listed one per line.
 #[component]
 pub fn Choice(
     group: String,

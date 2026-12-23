@@ -1,9 +1,9 @@
-//! Lo que un mod o un plugin dice de sí mismo dentro de su archivo: el nombre
-//! de verdad, la versión, el dibujo, lo que necesita y si es solo para quien
-//! juega.
+//! What a mod or a plugin says about itself inside its file: the real name, the version, the
+//! drawing, what it needs and whether it is only for players.
 
 use anyhow::{Context, Result};
 use chrono::{NaiveDate, NaiveDateTime};
+use i18n::t;
 use serde_json::Value as Json;
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek};
@@ -16,33 +16,33 @@ pub struct JarInfo {
     pub version: Option<String>,
     pub summary: String,
     pub author: String,
-    /// Dónde está el dibujo dentro del archivo.
+    /// Where the drawing is inside the file.
     pub icon: Option<String>,
-    /// Cuándo se compiló, si el archivo lo dice.
+    /// When it was compiled, if the file says.
     pub built: Option<NaiveDateTime>,
     pub client_only: bool,
-    /// Quien no lo tiene puede jugar igual, según dice él mismo.
+    /// Someone without it can play all the same, according to what it says itself.
     pub one_sided: bool,
-    /// Los cargadores para los que trae ficha. Vacío si no trae ninguna.
+    /// The loaders it carries a card for. Empty if it carries none.
     pub loaders: Vec<&'static str>,
-    /// Cómo se llama para los demás mods. Un archivo puede traer varios.
+    /// What other mods call it. A file may carry several.
     pub ids: Vec<String>,
-    /// Los que lleva dentro, metidos en sus propios archivos.
+    /// The ones it carries inside, packed into its own files.
     pub carried: Vec<String>,
-    /// Sin qué no arranca, y con qué cargador.
+    /// What it will not start without, and with which loader.
     pub needs: Vec<(&'static str, String)>,
 }
 
-/// Ningún archivo de datos de un mod pesa más que esto.
+/// No data file of a mod weighs more than this.
 const LIMIT: u64 = 4 << 20;
-/// Ni los mods que otro lleva dentro pesan más que esto.
+/// Nor do the mods another one carries inside weigh more than this.
 const CARRIED: u64 = 64 << 20;
-/// Entre todos los de dentro, cuántos se abren y cuánto pueden pesar.
+/// Among all those inside, how many are opened and how much they can weigh.
 const ROOM: (usize, u64) = (300, 512 << 20);
 
 type Reader = fn(&str) -> Option<JarInfo>;
 
-/// La ficha de cada cargador. Si hay varias, la primera da el nombre.
+/// The card for each loader. If there are several, the first gives the name.
 const CARDS: [(&str, &str, Reader); 7] = [
     ("META-INF/neoforge.mods.toml", "neoforge", neoforge),
     ("META-INF/mods.toml", "forge", forge),
@@ -53,7 +53,7 @@ const CARDS: [(&str, &str, Reader); 7] = [
     ("mcmod.info", "forge", old_forge),
 ];
 
-/// Lo que ya pone el propio cargador.
+/// What the loader itself already provides.
 const GIVEN: [&str; 11] = [
     "minecraft",
     "java",
@@ -84,14 +84,13 @@ fn open(path: &Path) -> Result<Zip<BufReader<File>>> {
     Ok(ZipArchive::new(BufReader::new(File::open(path)?))?)
 }
 
-/// Si es un programa de Java entero. El índice va al final: uno cortado no se
-/// abre.
+/// Whether it is a whole Java program. The index goes at the end: a cut off one will not open.
 pub fn is_program(path: &Path) -> bool {
     let manifest = open(path).ok().and_then(|mut zip| text(&mut zip, "META-INF/MANIFEST.MF"));
     manifest.is_some_and(|m| m.contains("Main-Class:"))
 }
 
-/// Lo que dicen sus fichas.
+/// What its cards say.
 fn cards<R: Read + Seek>(zip: &mut Zip<R>) -> Option<JarInfo> {
     let mut out: Option<JarInfo> = None;
     for (file, loader, understand) in CARDS {
@@ -100,7 +99,7 @@ fn cards<R: Read + Seek>(zip: &mut Zip<R>) -> Option<JarInfo> {
         found.needs.retain(|(_, id)| !GIVEN.contains(&id.as_str()));
         match &mut out {
             None => out = Some(JarInfo { loaders: vec![loader], ..found }),
-            // Los mods viejos dejan a veces su ficha antigua, que ya no cuenta.
+            // Old mods sometimes leave their old card, which no longer counts.
             Some(out) if out.loaders.contains(&loader) => {}
             Some(out) => {
                 out.loaders.push(loader);
@@ -112,7 +111,7 @@ fn cards<R: Read + Seek>(zip: &mut Zip<R>) -> Option<JarInfo> {
     out
 }
 
-/// Los mods que hay en los archivos de dentro, y en los de dentro de esos.
+/// The mods in the files inside, and in those inside them.
 fn carried<R: Read + Seek>(zip: &mut Zip<R>, deep: u8, room: &mut (usize, u64)) -> Vec<String> {
     let names = zip.file_names().filter_map(|n| n.ok().map(|n| n.into_owned()));
     let names: Vec<String> = names.filter(|n| n.ends_with(".jar")).collect();
@@ -140,21 +139,21 @@ fn carried<R: Read + Seek>(zip: &mut Zip<R>, deep: u8, room: &mut (usize, u64)) 
 }
 
 impl JarInfo {
-    /// Si un servidor que usa esos cargadores lo puede abrir. Lo que el archivo
-    /// no dice se da por bueno.
+    /// Whether a server using those loaders can open it. What the file does not say is taken as
+    /// fine.
     pub fn fits(&self, loaders: &[String]) -> bool {
         self.loaders.is_empty() || self.loaders.iter().any(|l| loaders.iter().any(|o| o == l))
     }
 
-    /// Por lo que dice de sí mismo, si quien juega también lo tiene que llevar.
-    /// Lo que además vale como plugin suele hacer su trabajo en el servidor.
+    /// Going by what it says about itself, whether the player has to carry it too. What also works
+    /// as a plugin usually does its job on the server.
     pub fn for_players(&self) -> bool {
         const MODS: [&str; 4] = ["forge", "neoforge", "fabric", "quilt"];
         let modded = !self.loaders.is_empty() && self.loaders.iter().all(|l| MODS.contains(l));
         modded && !self.client_only && !self.one_sided
     }
 
-    /// Si es otra versión de ese mismo mod.
+    /// Whether it is another version of that same mod.
     pub fn same(&self, other: &JarInfo) -> bool {
         self.ids.iter().any(|id| other.ids.contains(id))
     }
@@ -163,18 +162,18 @@ impl JarInfo {
         self.ids.iter().chain(&self.carried).any(|own| own.eq_ignore_ascii_case(id))
     }
 
-    /// Lo que pide con esos cargadores.
+    /// What it asks for with those loaders.
     pub fn needs_on<'a>(&'a self, loaders: &'a [String]) -> impl Iterator<Item = &'a str> {
         self.needs.iter().filter(|(on, _)| loaders.iter().any(|l| l == on)).map(|(_, id)| id.as_str())
     }
 }
 
 pub fn read(path: &Path) -> Result<JarInfo> {
-    let mut zip = open(path).with_context(|| format!("No se pudo leer {}", path.display()))?;
+    let mut zip = open(path).with_context(|| t!("Couldn't read {path}", path = path.display()))?;
     let mut info = cards(&mut zip).unwrap_or_default();
     info.carried = carried(&mut zip, 1, &mut ROOM.clone());
-    // Lo que falte puede estar en el manifiesto. La versión, además, se puede
-    // dejar para rellenar al compilar, y entonces la buena es la de ahí.
+    // What is missing may be in the manifest. The version, besides, can be left to be filled in at
+    // build time, and then the good one is the one there.
     let unfilled = info.version.as_ref().is_none_or(|v| v.contains("${") || v.is_empty());
     if unfilled || info.name.is_none() {
         let manifest = text(&mut zip, "META-INF/MANIFEST.MF").unwrap_or_default();
@@ -197,8 +196,8 @@ pub fn read(path: &Path) -> Result<JarInfo> {
     Ok(info)
 }
 
-/// La fecha del archivo más nuevo de dentro. Muchos se compilan con una fecha
-/// inventada para que salgan siempre iguales, y esa no cuenta.
+/// The date of the newest file inside. Many are built with a made-up date so they always come out
+/// identical, and that one does not count.
 fn built<R: Read + Seek>(zip: &mut Zip<R>) -> Option<NaiveDateTime> {
     let mut newest = None;
     for i in 0..zip.len() {
@@ -218,12 +217,12 @@ fn some(text: &str) -> Option<String> {
 }
 
 fn forge(text: &str) -> Option<JarInfo> {
-    // Forge exige decir si es obligatorio.
+    // Forge requires saying whether it is mandatory.
     toml_card(text, |need| need.get("mandatory").and_then(|m| m.as_bool()) == Some(true))
 }
 
 fn neoforge(text: &str) -> Option<JarInfo> {
-    // NeoForge lo da por obligatorio si no se dice nada.
+    // NeoForge takes it as mandatory if nothing is said.
     toml_card(text, |need| match (need.get("type").and_then(|t| t.as_str()), need.get("mandatory").and_then(|m| m.as_bool())) {
         (Some(kind), _) => kind.eq_ignore_ascii_case("required"),
         (None, told) => told.unwrap_or(true),
@@ -256,7 +255,7 @@ fn toml_card(text: &str, required: fn(&toml::Value) -> bool) -> Option<JarInfo> 
         author: authors,
         icon: string("logoFile"),
         client_only: data.get("clientSideOnly").and_then(|v| v.as_bool()).unwrap_or(false),
-        // Así dice que no pasa nada si el otro lado no lo tiene.
+        // That is how it says that it is fine if the other side does not have it.
         one_sided: string("displayTest").is_some_and(|t| ["IGNORE_SERVER_VERSION", "IGNORE_ALL_VERSION"].contains(&t.as_str())),
         ids,
         needs,
@@ -264,7 +263,7 @@ fn toml_card(text: &str, required: fn(&toml::Value) -> bool) -> Option<JarInfo> 
     })
 }
 
-/// Fabric perdona los saltos de línea dentro de los textos; JSON, no.
+/// Fabric forgives line breaks inside strings; JSON does not.
 fn json(text: &str) -> Option<Json> {
     serde_json::from_str(text).ok().or_else(|| {
         let flat: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
@@ -277,7 +276,7 @@ fn people(list: &Json) -> String {
     list.as_array().into_iter().flatten().filter_map(one).collect::<Vec<_>>().join(", ")
 }
 
-/// Un dibujo, o varios según el tamaño: entonces, el más grande.
+/// One drawing, or several by size: then, the largest.
 fn picture(icon: &Json) -> Option<String> {
     let biggest = || {
         let sizes = icon.as_object()?;
@@ -338,13 +337,13 @@ fn old_forge(text: &str) -> Option<JarInfo> {
     })
 }
 
-/// De `plugin.yml` solo hacen falta líneas sueltas del primer nivel.
+/// From `plugin.yml` only single lines of the first level are needed.
 fn bukkit(text: &str) -> Option<JarInfo> {
     let word = |key: &str| {
         let line = text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(':'))?;
         some(line.trim().trim_matches(['"', '\'']))
     };
-    // Las listas van en una línea, entre corchetes, o con un guion por línea.
+    // Lists go on one line, between brackets, or with one dash per line.
     let list = |key: &str| -> Vec<String> {
         let clean = |item: &str| some(item.trim().trim_matches(['"', '\'']));
         match word(key) {
@@ -366,9 +365,9 @@ fn bukkit(text: &str) -> Option<JarInfo> {
     })
 }
 
-/// El dibujo del mod, pequeño y en PNG.
+/// The mod's drawing, small and in PNG.
 pub fn picture_of(path: &Path, icon: &str) -> Result<Vec<u8>> {
-    let raw = entry(&mut open(path)?, icon).context("El dibujo no está.")?;
+    let raw = entry(&mut open(path)?, icon).context(t!("The picture is not there."))?;
     crate::art::thumbnail(&raw, 64)
 }
 
@@ -381,7 +380,7 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     fn jar(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
-        // Hay pruebas a la vez que usan el mismo nombre.
+        // Some tests use the same name at the same time.
         static MADE: AtomicUsize = AtomicUsize::new(0);
         let made = MADE.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("bonfire-{name}-{}-{made}.jar", std::process::id()));
@@ -407,9 +406,9 @@ mod tests {
     }
 
     #[test]
-    fn entiende_forge_con_la_version_en_otro_sitio() {
+    fn understands_forge_with_the_version_elsewhere() {
         let toml = "modLoader=\"javafml\"\nlogoFile=\"logo.png\"\n[[mods]]\nmodId=\"clumps\"\nversion=\"${file.jarVersion}\"\n\
-                    displayName=\"Clumps\"\nauthors=[\"Jared\",\"Otro\"]\ndescription='''\nJunta la\nexperiencia.\n'''\n";
+                    displayName=\"Clumps\"\nauthors=[\"Jared\",\"Other\"]\ndescription='''\nJoins the\nexperience.\n'''\n";
         let found = info(&[
             ("META-INF/mods.toml", toml),
             ("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nImplementation-Version: 12.0.0.4\r\n"),
@@ -417,7 +416,7 @@ mod tests {
         ]);
         assert_eq!(found.name.as_deref(), Some("Clumps"));
         assert_eq!(found.version.as_deref(), Some("12.0.0.4"));
-        assert_eq!((found.summary.as_str(), found.author.as_str()), ("Junta la experiencia.", "Jared, Otro"));
+        assert_eq!((found.summary.as_str(), found.author.as_str()), ("Joins the experience.", "Jared, Other"));
         assert_eq!(found.icon.as_deref(), Some("logo.png"));
         assert_eq!(found.built.unwrap().to_string(), "2025-11-03 10:20:30");
         assert!(!found.client_only);
@@ -425,60 +424,60 @@ mod tests {
     }
 
     #[test]
-    fn sabe_lo_que_necesita_y_lo_que_lleva_dentro() {
-        let need = |id: &str, more: &str| format!("[[dependencies.mapa]]\nmodId=\"{id}\"\n{more}\n");
+    fn knows_what_it_needs_and_what_it_carries_inside() {
+        let need = |id: &str, more: &str| format!("[[dependencies.map]]\nmodId=\"{id}\"\n{more}\n");
         let toml = format!(
-            "[[mods]]\nmodId=\"mapa\"\n[[mods]]\nmodId=\"mapa_extra\"\n{}{}{}{}{}{}",
+            "[[mods]]\nmodId=\"map\"\n[[mods]]\nmodId=\"map_extra\"\n{}{}{}{}{}{}",
             need("minecraft", "mandatory=true\nside=\"BOTH\""),
             need("architectury", "mandatory=true"),
-            need("bonito", "mandatory=false"),
-            need("pantalla", "mandatory=true\nside=\"CLIENT\""),
-            need("mapa_extra", "mandatory=true"),
-            need("biblioteca", "mandatory=true\nside=\"BOTH\""),
+            need("pretty", "mandatory=false"),
+            need("screen", "mandatory=true\nside=\"CLIENT\""),
+            need("map_extra", "mandatory=true"),
+            need("library", "mandatory=true\nside=\"BOTH\""),
         );
-        let card = |id: &str| format!("{{\"id\":\"{id}\",\"version\":\"1\",\"provides\":[\"{id}-viejo\"]}}");
-        let deep = zip_of(&[("fabric.mod.json", card("hondo").as_bytes())]);
-        let inner = zip_of(&[("META-INF/mods.toml", b"[[mods]]\nmodId=\"biblioteca\"\n"), ("META-INF/jars/h.jar", &deep)]);
-        let path = std::env::temp_dir().join(format!("bonfire-dentro-{}.jar", std::process::id()));
+        let card = |id: &str| format!("{{\"id\":\"{id}\",\"version\":\"1\",\"provides\":[\"{id}-old\"]}}");
+        let deep = zip_of(&[("fabric.mod.json", card("deep").as_bytes())]);
+        let inner = zip_of(&[("META-INF/mods.toml", b"[[mods]]\nmodId=\"library\"\n"), ("META-INF/jars/h.jar", &deep)]);
+        let path = std::env::temp_dir().join(format!("bonfire-inside-{}.jar", std::process::id()));
         std::fs::write(&path, zip_of(&[("META-INF/mods.toml", toml.as_bytes()), ("META-INF/jarjar/b.jar", &inner)])).unwrap();
         let found = read(&path).unwrap();
         std::fs::remove_file(path).unwrap();
         let (forge, fabric) = (["forge".to_string()], ["fabric".to_string()]);
-        assert_eq!(found.ids, ["mapa", "mapa_extra"]);
-        assert_eq!(found.carried, ["biblioteca", "hondo", "hondo-viejo"]);
-        assert_eq!(found.needs_on(&forge).collect::<Vec<_>>(), ["architectury", "biblioteca"]);
-        assert!(found.has("Biblioteca") && !found.has("architectury"));
+        assert_eq!(found.ids, ["map", "map_extra"]);
+        assert_eq!(found.carried, ["deep", "deep-old", "library"]);
+        assert_eq!(found.needs_on(&forge).collect::<Vec<_>>(), ["architectury", "library"]);
+        assert!(found.has("Library") && !found.has("architectury"));
         assert_eq!((found.fits(&forge), found.fits(&fabric), found.needs_on(&fabric).count()), (true, false, 0));
-        // NeoForge lo da por obligatorio si no dice nada.
+        // NeoForge takes it as mandatory if it says nothing.
         let neo = neoforge(
             "[[mods]]\nmodId=\"a\"\n[[dependencies.a]]\nmodId=\"b\"\n[[dependencies.a]]\nmodId=\"c\"\ntype=\"optional\"\n",
         );
         assert_eq!(neo.unwrap().needs, [("", "b".to_string())]);
-        // Uno para dos cargadores pide cosas distintas en cada uno.
+        // One made for two loaders asks for different things on each.
         let both = info(&[
-            ("META-INF/mods.toml", "[[mods]]\nmodId=\"dos\"\n[[dependencies.dos]]\nmodId=\"cloth_config\"\nmandatory=true\n"),
-            ("fabric.mod.json", "{\"id\":\"dos\",\"version\":\"1\",\"depends\":{\"cloth-config\":\"*\",\"fabricloader\":\"*\"}}"),
+            ("META-INF/mods.toml", "[[mods]]\nmodId=\"two\"\n[[dependencies.two]]\nmodId=\"cloth_config\"\nmandatory=true\n"),
+            ("fabric.mod.json", "{\"id\":\"two\",\"version\":\"1\",\"depends\":{\"cloth-config\":\"*\",\"fabricloader\":\"*\"}}"),
         ]);
         assert_eq!(
             (both.needs_on(&forge).collect::<Vec<_>>(), both.needs_on(&fabric).collect::<Vec<_>>()),
             (vec!["cloth_config"], vec!["cloth-config"])
         );
-        assert!(both.same(&JarInfo { ids: vec!["dos".into()], ..JarInfo::default() }) && !both.same(&found));
+        assert!(both.same(&JarInfo { ids: vec!["two".into()], ..JarInfo::default() }) && !both.same(&found));
     }
 
     #[test]
-    fn entiende_fabric_aunque_no_sea_json_del_todo() {
+    fn understands_fabric_even_if_not_quite_json() {
         let found = info(&[(
             "fabric.mod.json",
-            "{\"id\":\"zoom\",\"version\":\"5.0\",\"name\":\"Zoomify\",\"description\":\"Acerca\nla vista\",\"environment\":\"client\",\
-             \"authors\":[{\"name\":\"isXander\"},\"Otra\"],\"icon\":{\"16\":\"a.png\",\"128\":\"no-existe.png\"}}",
+            "{\"id\":\"zoom\",\"version\":\"5.0\",\"name\":\"Zoomify\",\"description\":\"Zooms\nthe view\",\"environment\":\"client\",\
+             \"authors\":[{\"name\":\"isXander\"},\"Other\"],\"icon\":{\"16\":\"a.png\",\"128\":\"not-there.png\"}}",
         )]);
-        assert_eq!((found.name.as_deref(), found.summary.as_str()), (Some("Zoomify"), "Acerca la vista"));
-        assert_eq!((found.author.as_str(), found.icon, found.client_only), ("isXander, Otra", None, true));
+        assert_eq!((found.name.as_deref(), found.summary.as_str()), (Some("Zoomify"), "Zooms the view"));
+        assert_eq!((found.author.as_str(), found.icon, found.client_only), ("isXander, Other", None, true));
     }
 
     #[test]
-    fn sabe_si_quien_juega_tambien_lo_necesita() {
+    fn knows_whether_the_player_needs_it_too() {
         let forge = |more: &str| info(&[("META-INF/mods.toml", &format!("[[mods]]\nmodId=\"a\"\n{more}"))]);
         let fabric =
             |side: &str| info(&[("fabric.mod.json", &format!("{{\"id\":\"a\",\"version\":\"1\",\"environment\":\"{side}\"}}"))]);
@@ -490,24 +489,24 @@ mod tests {
             !info(&[plugin]).for_players()
                 && !info(&[plugin, ("fabric.mod.json", "{\"id\":\"a\",\"version\":\"1\"}")]).for_players()
         );
-        assert!(!info(&[("nada.txt", "x")]).for_players(), "de lo que no se conoce no se dice nada");
+        assert!(!info(&[("nothing.txt", "x")]).for_players(), "about what is not known nothing is said");
     }
 
     #[test]
-    fn entiende_plugins_y_los_mods_viejos() {
+    fn understands_plugins_and_old_mods() {
         let plugin = info(&[(
             "plugin.yml",
-            "name: \"Chunky\"\nversion: 1.4.40\nmain: org.x.Y\ndescription: Genera el mapa\nauthors:\n  - pop4959\ndepend: [Vault, \"ProtocolLib\"]\ncommands:\n  name: no\n",
+            "name: \"Chunky\"\nversion: 1.4.40\nmain: org.x.Y\ndescription: Generates the map\nauthors:\n  - pop4959\ndepend: [Vault, \"ProtocolLib\"]\ncommands:\n  name: no\n",
         )]);
         assert_eq!(plugin.needs_on(&["bukkit".into()]).collect::<Vec<_>>(), ["Vault", "ProtocolLib"]);
         assert_eq!((plugin.name.as_deref(), plugin.version.as_deref()), (Some("Chunky"), Some("1.4.40")));
-        assert_eq!((plugin.summary.as_str(), plugin.author.as_str()), ("Genera el mapa", "pop4959"));
+        assert_eq!((plugin.summary.as_str(), plugin.author.as_str()), ("Generates the map", "pop4959"));
         let old = info(&[(
             "mcmod.info",
             "[{\"modid\":\"jei\",\"name\":\"Just Enough Items\",\"version\":\"4.16\",\"authorList\":[\"mezz\"]}]",
         )]);
         assert_eq!((old.name.as_deref(), old.author.as_str()), (Some("Just Enough Items"), "mezz"));
-        // Algunas bibliotecas solo lo cuentan en el manifiesto.
+        // Some libraries only say it in the manifest.
         let library = info(&[
             (
                 "META-INF/MANIFEST.MF",
@@ -517,9 +516,9 @@ mod tests {
         ]);
         assert_eq!((library.name.as_deref(), library.version.as_deref()), (Some("Music Triggers"), Some("7.0.4")));
         assert_eq!(library.icon.as_deref(), Some("logo.png"));
-        assert_eq!(info(&[("nada.txt", "x")]).name, None);
-        let broken = jar("roto", &[]);
-        std::fs::write(&broken, "esto no es un zip").unwrap();
+        assert_eq!(info(&[("nothing.txt", "x")]).name, None);
+        let broken = jar("broken", &[]);
+        std::fs::write(&broken, "this is not a zip").unwrap();
         assert!(read(&broken).is_err());
         std::fs::remove_file(broken).unwrap();
     }

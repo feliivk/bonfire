@@ -1,4 +1,4 @@
-//! Lo que bonfire hace solo: medir, seguir el horario y guardar copias.
+//! What bonfire does on its own: measure, follow the schedule and save backups.
 
 use crate::addons;
 use crate::backup::{self, Made, Plan, Print, Reason, Restored};
@@ -9,6 +9,7 @@ use crate::server::{Phase, Record, Same, Server, State, Usage, What};
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{Local, NaiveDateTime, TimeDelta};
+use i18n::t;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,29 +19,29 @@ use tokio::time::{sleep, timeout};
 
 const PULSE: Duration = Duration::from_secs(2);
 
-/// Minutos que se espera desde que se enciende hasta hacer una copia: mientras
-/// entra la gente, se notaría.
+/// Minutes to wait after turning on before making a backup: while people are joining, it would be
+/// felt.
 const CALM: i64 = 10;
-/// Y los que se espera para volver a intentar una que no salió.
+/// And how long to wait before retrying one that failed.
 const RETRY: i64 = 15;
 
-/// No se pudo guardar lo que hay ahora, y volver a una copia lo cambiaría.
+/// The current state could not be saved, and going back to a backup would change it.
 #[derive(Debug)]
 pub struct NotSaved(pub String);
 
 impl fmt::Display for NotSaved {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Antes de cambiarlo no se pudo guardar lo que hay ahora. {}", self.0)
+        write!(f, "{} {}", t!("What is there now couldn't be saved before changing it."), self.0)
     }
 }
 
 impl std::error::Error for NotSaved {}
 
-/// Si toca una copia automática. Las horas se cuentan desde la última copia y no
-/// desde que se encendió: jugando tres horas cada noche no llegaría nunca.
+/// Whether an automatic backup is due. Hours are counted from the last backup and not from turning
+/// on: playing three hours every night it would never come.
 fn backup_due(state: &State, now: NaiveDateTime) -> bool {
     let Some(hours) = state.record.backups.hours else { return false };
-    // Una hora que todavía no llega es de cuando el reloj del PC estaba mal.
+    // A time that has not arrived yet comes from when the PC clock was wrong.
     let apart = |at: Option<NaiveDateTime>, minutes: i64| {
         at.map(|at| (now - at).num_minutes()).is_none_or(|gone| gone < 0 || gone >= minutes)
     };
@@ -49,26 +50,26 @@ fn backup_due(state: &State, now: NaiveDateTime) -> bool {
     state.phase == Phase::On && state.played && apart(state.since, CALM) && apart(state.backup_tried, RETRY) && apart(last, every)
 }
 
-/// Atiende `--apagar <pid>`: pulsa Ctrl+C en otro programa. Va en un proceso
-/// aparte porque en Windows hay que entrar en la consola del otro. Devuelve
-/// si se pidió eso, y entonces el programa debe terminar.
+/// Handles `--apagar <pid>`: presses Ctrl+C in another program. It runs in a separate process
+/// because on Windows the other one's console has to be entered. Returns whether that was asked,
+/// and then the program must exit.
 pub fn interrupt_if_asked() -> bool {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() != Some("--apagar") {
         return false;
     }
     if !args.next().and_then(|p| p.parse().ok()).is_some_and(interrupt) {
-        // Quien lo pidió tiene que saber que el otro no se enteró.
+        // Whoever asked has to know that the other one did not get it.
         std::process::exit(1);
     }
     true
 }
 
-/// Los programas heredan de quien los abre si atienden Ctrl+C. Sin esto, un
-/// servidor podría no enterarse de que se le pide que se apague.
+/// Programs inherit from whoever opens them whether they respond to Ctrl+C. Without this, a server
+/// might not learn that it is being asked to turn off.
 pub(crate) fn listen_to_interrupts() {
     #[cfg(windows)]
-    // SAFETY: no usa punteros y solo cambia un permiso de este proceso.
+    // SAFETY: uses no pointers and only changes a permission of this process.
     unsafe {
         windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 0);
     }
@@ -79,8 +80,8 @@ fn interrupt(pid: u32) -> bool {
     use windows_sys::Win32::System::Console::{
         AttachConsole, CTRL_C_EVENT, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
     };
-    // SAFETY: son llamadas sin punteros. Solo afectan a este proceso, que
-    // existe para esto, y al programa que comparte la consola `pid`.
+    // SAFETY: they are calls without pointers. They only affect this process, which exists for
+    // this, and the program that shares console `pid`.
     unsafe {
         FreeConsole();
         if AttachConsole(pid) == 0 {
@@ -88,7 +89,7 @@ fn interrupt(pid: u32) -> bool {
         }
         SetConsoleCtrlHandler(None, 1);
         let sent = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0;
-        // La señal también llega aquí; hay que seguir vivo hasta entonces.
+        // The signal reaches here too; it has to stay alive until then.
         std::thread::sleep(Duration::from_millis(500));
         sent
     }
@@ -101,7 +102,7 @@ fn interrupt(pid: u32) -> bool {
 
 impl Engine {
     pub(crate) async fn tend(self) {
-        // Sin él solo se deja de ver cuánta memoria gasta.
+        // Without it, only seeing how much memory it uses is lost.
         let mut system = System::new().ok();
         let mut voice = None;
         loop {
@@ -135,7 +136,7 @@ impl Engine {
             usage.is_none() && state.phase == Phase::Orphan
         };
         if gone {
-            // Se cerró solo, o alguien lo cerró desde otro sitio.
+            // It closed on its own, or someone closed it from elsewhere.
             self.orphan_gone(server);
         }
         self.touch();
@@ -144,13 +145,13 @@ impl Engine {
     pub(crate) fn follow_schedule(&self, server: &Arc<Server>, now: NaiveDateTime) {
         let record = server.record();
         let Some(schedule) = record.schedule else { return };
-        // Al atrasar la hora se repite un rato que ya pasó. Uno muy lejano es de
-        // cuando el reloj del PC estaba mal.
+        // When the clock is set back, a stretch that already passed repeats. One very far off comes
+        // from when the PC clock was wrong.
         let done = |at| record.schedule_done.is_some_and(|done| done >= at && done <= now + TimeDelta::hours(2));
         if let Some(last) = schedule.last(now).filter(|last| !done(last.at)) {
             server.mark(|r| r.schedule_done = Some(last.at));
-            // Con el PC dormido a esa hora, se apaga al despertar. A quien lo encendió
-            // después no le toca.
+            // With the PC asleep at that time, it turns off on waking. Someone who turned it on
+            // later is not affected.
             let before = server.state().since.is_some_and(|since| since < last.at);
             if last.on {
                 tokio::spawn(self.start_boxed(server.clone(), |phase| phase.idle()));
@@ -164,13 +165,16 @@ impl Engine {
             && let Some(say) = &game.launch.say
         {
             let left = (next.at - now).num_seconds();
-            // Primero el aviso más urgente que toque.
+            // The most urgent warning due goes first.
             let Some(minutes) = [1, 5].into_iter().find(|m| left <= m * 60) else { return };
             let mut state = server.state();
             if state.phase == Phase::On && !state.players.is_empty() && state.warned != Some((next.at, minutes)) {
                 state.warned = Some((next.at, minutes));
-                let text = if minutes == 1 { "1 minuto".into() } else { format!("{minutes} minutos") };
-                state.send(&say.replace("{}", &format!("El servidor se apaga en {text}.")));
+                let text = match minutes {
+                    1 => t!("The server turns off in 1 minute.").into(),
+                    n => t!("The server turns off in {n} minutes."),
+                };
+                state.send(&say.replace("{}", &text));
             }
         }
     }
@@ -186,14 +190,14 @@ impl Engine {
         let (engine, server) = (self.clone(), server.clone());
         tokio::spawn(async move {
             let _busy = server.busy.lock().await;
-            // Mientras esperaba su turno se pudo apagar.
+            // While waiting its turn it may have been turned off.
             if server.state().phase != Phase::On {
                 return;
             }
             if let Err(e) = engine.make_backup(&server, Reason::Automatic, None).await {
                 let why = explain(&e);
                 let again = server.state().backup_trouble.replace(why.clone()).is_some_and(|before| before == why);
-                // Se intenta cada poco: basta con contarlo una vez.
+                // It is tried every so often: saying it once is enough.
                 if !again {
                     server.event(What::BackupFailed(why));
                 }
@@ -202,7 +206,7 @@ impl Engine {
         });
     }
 
-    // ── Copias ────────────────────────────────────────────────
+    // ── Backups ─────────────────────────────────────────────────────
 
     pub async fn backup(&self, id: &str) -> Result<()> {
         let server = self.server(id)?;
@@ -211,8 +215,8 @@ impl Engine {
         self.make_backup(&server, Reason::Manual, None).await.map(drop)
     }
 
-    /// La copia que ya lleva lo que hay ahora, o una nueva. Va antes de cualquier
-    /// cambio que lo pueda perder. `None` si no hay nada que perder.
+    /// The backup that already holds what there is now, or a new one. Goes before any change that
+    /// could lose it. `None` if there is nothing to lose.
     pub(crate) async fn safeguard(&self, server: &Arc<Server>, spare: Option<&str>) -> Result<Option<Made>> {
         let Some(now) = self.print(server).await? else { return Ok(None) };
         match self.kept(server, |then| then.all == now.all).await? {
@@ -221,18 +225,18 @@ impl Engine {
         }
     }
 
-    /// La última copia, si lleva lo que hace falta y se puede contar con ella.
+    /// The latest backup, if it holds what is needed and can be counted on.
     async fn kept(&self, server: &Server, fits: impl Fn(&Print) -> bool) -> Result<Option<String>> {
         self.relist(server);
         let copy = {
             let state = server.state();
-            // Las automáticas se van borrando solas, y esta tiene que durar.
+            // Automatic ones get deleted on their own, and this one has to last.
             let lasts = |file: &str| state.backups.iter().any(|b| b.file == file && b.reason != Reason::Automatic);
             let same = state.record.same.as_ref().filter(|same| fits(&same.print) && lasts(&same.copy));
             same.map(|same| same.copy.clone())
         };
         let Some(copy) = copy else { return Ok(None) };
-        // Alguien la pudo cambiar desde el Explorador.
+        // Someone may have changed it from Explorer.
         let archive = self.0.dirs.backups(&server.id).join(&copy);
         Ok(tokio::task::spawn_blocking(move || backup::opens(&archive)).await?.then_some(copy))
     }
@@ -243,17 +247,17 @@ impl Engine {
         tokio::task::spawn_blocking(move || backup::print(&root, &exclude, &record.world)).await?
     }
 
-    /// Mira otra vez qué copias hay.
+    /// Looks again at which backups there are.
     fn relist(&self, server: &Server) {
         let all = backup::list(&self.0.dirs.backups(&server.id));
         server.state().backups = all;
     }
 
-    /// Un mundo abierto sin uno de sus mods pierde lo que era de ese mod, y no
-    /// vuelve al ponerlo otra vez. Por eso antes se guarda. Si no se puede, el error
-    /// es [`NotSaved`].
+    /// A world opened without one of its mods loses what belonged to that mod, and it does not come
+    /// back on adding it again. So it is saved first. If that cannot be done, the error is
+    /// [`NotSaved`].
     pub(crate) async fn keep_world(&self, server: &Arc<Server>) -> Result<()> {
-        // Alguien le pudo cambiar el nombre a su carpeta, a mano.
+        // Someone may have renamed its folder by hand.
         renew::follow_world(server, self.game(&server.record().game)?)?;
         self.refresh_addons(server);
         let gone = {
@@ -265,8 +269,8 @@ impl Engine {
             return Ok(());
         }
         let save = async {
-            // Con otra versión del modpack cambia también su configuración, y el mundo
-            // ya está en la copia de antes. Dos veces serían cientos de megas de más.
+            // With another modpack version its configuration changes too, and the world is already
+            // in the earlier backup. Twice would be hundreds of extra megabytes.
             let now = self.print(server).await?.unwrap_or_default();
             if self.kept(server, |then| then.worlds == now.worlds).await?.is_none() {
                 self.make_backup(server, Reason::Safety, None).await?;
@@ -276,28 +280,27 @@ impl Engine {
         Ok(save.await.map_err(|e| NotSaved(explain(&e)))?)
     }
 
-    /// Abre el mundo sin guardarlo antes, aunque le falten mods.
+    /// Opens the world without saving it first, even if mods are missing.
     pub async fn start_unsaved(&self, id: &str) -> Result<()> {
         self.server(id)?.edit(|r| r.opened.clear())?;
         self.start(id).await
     }
 
-    /// Hace la copia y borra las que sobren, menos `spare`. Quien llama ya
-    /// tiene reservado el servidor.
+    /// Makes the backup and deletes the ones to spare, except `spare`. The caller already has the
+    /// server reserved.
     pub(crate) async fn make_backup(&self, server: &Arc<Server>, reason: Reason, spare: Option<&str>) -> Result<Made> {
         let game = self.game(&server.record().game)?;
         renew::follow_world(server, game)?;
         let (record, rules, exclude) = (server.record(), game.backup.clone(), game.uncopied());
-        let _working = self.work(server, "Haciendo una copia");
+        let _working = self.work(server, t!("Making a backup"));
         let say = |lines: &[String]| {
             let mut state = server.state();
             lines.iter().for_each(|l| _ = state.send(l));
         };
         let phase = server.state().phase.clone();
         let on = phase == Phase::On;
-        // A medio abrir o cerrar está escribiendo el mundo, y no se le puede pedir
-        // que espere.
-        ensure!(on || !phase.alive(), "Para hacer una copia, el servidor tiene que estar apagado o encendido del todo.");
+        // Halfway through turning on or off, it is writing the world, and cannot be asked to wait.
+        ensure!(on || !phase.alive(), t!("To make a backup, the server has to be either off or fully on."));
         if on {
             let saved = server.saved.notified();
             tokio::pin!(saved);
@@ -305,12 +308,12 @@ impl Engine {
             say(&rules.before);
             if timeout(Duration::from_secs(120), saved).await.is_err() {
                 say(&rules.after);
-                bail!("El servidor no terminó de guardar el mundo a tiempo. Prueba otra vez con menos gente jugando.");
+                bail!(t!("The server didn't finish saving the world in time. Try again with fewer people playing."));
             }
         }
-        // Con el servidor encendido siguen cambiando, y la huella no diría nada.
+        // With the server on they keep changing, and the fingerprint would say nothing.
         let print = if on { None } else { self.print(server).await? };
-        let progress = self.progress(server, "Haciendo una copia");
+        let progress = self.progress(server, t!("Making a backup"));
         let (root, dir, now) = (server.files(), self.0.dirs.backups(&server.id), Local::now().naive_local());
         let (target, version, world, engine) = (dir.clone(), record.version.clone(), record.world.clone(), self.clone());
         let result = tokio::task::spawn_blocking(move || {
@@ -326,20 +329,20 @@ impl Engine {
             say(&game.backup.after);
         }
         let Made { file: made, missed } = result??;
-        // Alguien pudo escribir «stop» en el juego: al cerrarse guarda el mundo, y
-        // la copia llevaría una parte de antes y otra de después.
+        // Someone may have typed "stop" in the game: on closing it saves the world, and the backup
+        // would hold one part from before and another from after.
         let cut = on && {
             let state = server.state();
             state.phase.idle() || state.fall.ending()
         };
         if cut {
             let _ = std::fs::remove_file(dir.join(&made));
-            bail!("El servidor se apagó mientras se hacía la copia, y así no serviría. Haz otra ahora.");
+            bail!(t!("The server turned off while the backup was being made, so it would be no good. Make another one now."));
         }
 
         let all = backup::list(&dir);
-        // La del modpack de antes hace falta mientras se pueda volver a él. Y la de
-        // ahora no es la más nueva si el reloj del PC iba adelantado.
+        // The one from the previous modpack is needed while it can be gone back to. And the current
+        // one is not the newest if the PC clock was ahead.
         let needed = [spare, record.before.as_ref().map(|b| b.copy.as_str()), Some(&made)];
         let extra = backup::surplus(&all, record.backups.keep, now);
         for old in extra.into_iter().filter(|b| !needed.contains(&Some(b.file.as_str()))) {
@@ -351,7 +354,7 @@ impl Engine {
             state.played = !state.players.is_empty();
             state.backup_trouble = None;
         }
-        // Los mismos cada vez se cuentan una sola.
+        // The same ones each time are counted only once.
         let news = !missed.is_empty() && server.state().missed != missed;
         if let Some(print) = print.filter(|_| missed.is_empty()) {
             server.mark(|r| r.same = Some(Same { copy: made.clone(), print }));
@@ -361,19 +364,20 @@ impl Engine {
         Ok(Made { file: made, missed })
     }
 
-    /// Vuelve a una copia. Antes guarda lo que hay ahora, por si acaso; si no se
-    /// puede, el error es [`NotSaved`]. Con `anyway` sigue. Lo que no cupo en esa
-    /// copia no se borra: lo de ahora queda entero en una carpeta aparte, y dice cuál.
+    /// Goes back to a backup. First it saves what there is now, just in case; if that cannot be
+    /// done, the error is [`NotSaved`]. With `anyway` it carries on. What did not fit in that
+    /// backup is not deleted: the current content stays whole in a separate folder, and it says
+    /// which.
     pub async fn restore(&self, id: &str, file: &str, anyway: bool) -> Result<Option<PathBuf>> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        ensure!(server.state().phase.idle(), "Apaga el servidor antes de restaurar una copia.");
+        ensure!(server.state().phase.idle(), t!("Turn off the server before restoring a backup."));
         self.finish_cut(&server).await?;
         self.bring_back(&server, file, anyway, |_| ()).await
     }
 
-    /// Quien llama ya tiene reservado el servidor, y está apagado. `also` se apunta
-    /// a la vez que el mundo queda puesto, o no se apunta.
+    /// The caller already has the server reserved, and it is off. `also` is recorded at the same
+    /// time the world is put in place, or not recorded.
     pub(crate) async fn bring_back(
         &self,
         server: &Arc<Server>,
@@ -384,27 +388,30 @@ impl Engine {
         self.relist(server);
         let record = server.record();
         let archive = backup::path(&self.0.dirs.backups(&server.id), file)?;
-        let chosen = server.state().backups.iter().find(|b| b.file == file).cloned().context("Esa copia ya no existe.")?;
+        let chosen =
+            server.state().backups.iter().find(|b| b.file == file).cloned().context(t!("That backup is no longer there."))?;
         ensure!(
             Version::parse(&chosen.version) <= Version::parse(&record.version),
-            "Esa copia es de la versión {} y el servidor está en la {}. Actualízalo antes.",
-            chosen.version,
-            record.version
+            t!(
+                "That backup is from {version} and the server is on {own}. Update it first.",
+                version = chosen.version,
+                own = record.version
+            )
         );
         let saved = self.safeguard(server, Some(file)).await;
         if let (Err(e), false) = (&saved, anyway) {
             return Err(NotSaved(explain(e)).into());
         }
-        let _working = self.work(server, "Restaurando la copia");
+        let _working = self.work(server, t!("Restoring the backup"));
         let (one, game) = (server.clone(), self.game(&record.game)?.clone());
-        // Quién entra y quién manda se queda como esté: en la copia puede seguir de
-        // operador alguien a quien ya se le quitó.
+        // Who can join and who is in charge stays as it is: in the backup someone may still be an
+        // operator after it was taken from them.
         let whole = saved.is_ok_and(|made| made.is_none_or(|made| made.missed.is_empty()));
         let (root, stays) = (server.files(), game.uncopied());
         let settle = move || renew::accept_world(&one, &game, also);
         let done = tokio::task::spawn_blocking(move || backup::restore(&archive, &root, &stays, !whole, &settle));
         let Restored { aside, odd } = done.await??;
-        // Ya está hecho: que no se pueda apuntar solo cuesta otra copia más adelante.
+        // It is already done: failing to record it only costs another backup later on.
         if let Ok(Some(print)) = self.print(server).await
             && odd.is_empty()
         {
@@ -416,11 +423,11 @@ impl Engine {
         Ok(aside)
     }
 
-    /// La manda a la papelera del sistema.
+    /// Sends it to the system recycle bin.
     pub async fn delete_backup(&self, id: &str, file: &str) -> Result<()> {
         let server = self.server(id)?;
         let archive = backup::path(&self.0.dirs.backups(id), file)?;
-        // La pudo borrar antes desde el Explorador.
+        // It may already have been deleted from Explorer.
         if archive.exists() {
             self.discard(&archive).await?;
         }
@@ -439,10 +446,10 @@ mod tests {
     use chrono::TimeDelta;
 
     #[test]
-    fn jugar_un_rato_cada_noche_tambien_hace_copias() {
-        let dir = temp("toca-copia");
-        Server::save_new(&dir, &Record::new("Isla".into(), "minecraft", "paper", "26.3")).unwrap();
-        let server = Server::load("isla".into(), dir.clone(), &Dirs { root: dir.clone() }).unwrap();
+    fn playing_a_while_every_night_also_makes_backups() {
+        let dir = temp("backup-due");
+        Server::save_new(&dir, &Record::new("Island".into(), "minecraft", "paper", "26.3")).unwrap();
+        let server = Server::load("island".into(), dir.clone(), &Dirs { root: dir.clone() }).unwrap();
         let now = Local::now().naive_local();
         let ago = |minutes: i64| now - TimeDelta::minutes(minutes);
         let copies = |minutes| {
@@ -450,24 +457,24 @@ mod tests {
         };
         let mut state = server.state();
         (state.phase, state.played, state.since) = (Phase::On, true, Some(ago(60)));
-        assert!(backup_due(&state, now), "todavía no hay ninguna");
+        assert!(backup_due(&state, now), "there are none yet");
         state.backups = copies(5 * 60);
-        assert!(!backup_due(&state, now), "son cada seis horas");
+        assert!(!backup_due(&state, now), "they are every six hours");
         state.backups = copies(7 * 60);
-        assert!(backup_due(&state, now), "aunque solo lleve una encendido");
+        assert!(backup_due(&state, now), "even if it has only been on for one");
         state.since = Some(ago(3));
-        assert!(!backup_due(&state, now), "acaba de abrir");
+        assert!(!backup_due(&state, now), "it has just opened");
         (state.since, state.backup_tried) = (Some(ago(60)), Some(ago(5)));
-        assert!(!backup_due(&state, now), "la última falló hace nada");
+        assert!(!backup_due(&state, now), "the last one failed a moment ago");
         state.backup_tried = Some(ago(20));
-        assert!(backup_due(&state, now), "se vuelve a intentar, sin esperar otras seis horas");
+        assert!(backup_due(&state, now), "it is tried again, without waiting another six hours");
         (state.backups, state.backup_tried) = (copies(-24 * 60), None);
-        assert!(backup_due(&state, now), "esa es de cuando el reloj iba adelantado");
+        assert!(backup_due(&state, now), "that one is from when the clock was ahead");
         state.backups.extend(copies(60));
-        assert!(!backup_due(&state, now), "hay otra de hace una hora");
+        assert!(!backup_due(&state, now), "there is another from an hour ago");
         state.backups = copies(7 * 60);
         state.played = false;
-        assert!(!backup_due(&state, now), "nadie jugó desde la última");
+        assert!(!backup_due(&state, now), "nobody has played since the last one");
         drop(state);
         std::fs::remove_dir_all(&dir).unwrap();
     }

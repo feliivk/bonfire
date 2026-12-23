@@ -1,4 +1,4 @@
-//! La ventana de bonfire. Lo que hace de verdad está en `motor`.
+//! The bonfire window. What it really does is in `motor`.
 
 mod about;
 mod addons;
@@ -37,6 +37,7 @@ mod world;
 
 use engine::shortcut::{HIDDEN, Order};
 use engine::{AlreadyOpen, Config, Engine, files, update};
+use i18n::t;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -50,16 +51,15 @@ static ENGINE: OnceLock<Engine> = OnceLock::new();
 static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
 
 fn engine() -> &'static Engine {
-    ENGINE.get().expect("el motor se abre antes que la ventana")
+    ENGINE.get().expect("the engine opens before the window")
 }
 
-/// Dónde está este programa. Se pregunta al abrirlo, porque al actualizarse
-/// cambia de nombre.
+/// Where this program is. Asked on opening it, because updating changes its name.
 fn program() -> &'static Path {
     PROGRAM.get_or_init(|| std::env::current_exe().unwrap_or_else(|_| "bonfire".into()))
 }
 
-/// La configuración de siempre: los sitios de verdad y la carpeta del usuario.
+/// The usual configuration: the real places and the user's folder.
 pub fn usual() -> Config {
     Config {
         dir: files::Dirs::usual(),
@@ -71,24 +71,24 @@ pub fn usual() -> Config {
     }
 }
 
-/// Para probar la ventana sin nadie delante: queda fuera de la pantalla y se
-/// maneja desde otro programa.
+/// For testing the window with nobody in front of it: it stays off screen and is driven from
+/// another program.
 pub struct Rehearsal {
-    /// Argumentos de más para el navegador, como el puerto de depuración.
+    /// Extra arguments for the browser, such as the debugging port.
     pub browser_args: String,
     pub started: fn(Engine),
-    /// Lo que se elige cuando se pide una carpeta o un archivo.
+    /// What gets picked when a folder or a file is asked for.
     pub picks: fn() -> Option<PathBuf>,
-    /// Las páginas y carpetas que se abrirían.
+    /// The pages and folders that would be opened.
     pub opens: fn(&str),
-    /// Lo que ofrecería el menú del botón derecho.
+    /// What the right-click menu would offer.
     pub menus: fn(&str),
-    /// Con qué se vuelve a abrir al actualizarse.
+    /// What it reopens with after updating.
     pub again: Vec<String>,
 }
 
-/// Sin consola, un fallo se llevaría la ventana sin decir nada. Queda apuntado en
-/// un archivo, en el sitio del que hubiera de otra vez.
+/// Without a console, a failure would take the window down without a word. It is written to a file,
+/// replacing any from a previous time.
 fn tell_of_crashes(folder: &Path) {
     static NOTES: Mutex<Option<File>> = Mutex::new(None);
     let (path, own, before) = (folder.join("fallo.txt"), std::thread::current().id(), std::panic::take_hook());
@@ -101,28 +101,30 @@ fn tell_of_crashes(folder: &Path) {
             let _ = writeln!(file, "bonfire {}, {}\n{what}\n", update::VERSION, chrono::Local::now().format("%F %T"));
         }
         drop(notes);
-        // Los de otros hilos no cierran el programa.
+        // Those from other threads do not close the program.
         if first && std::thread::current().id() == own {
-            window::complain(&format!(
-                "Algo falló en bonfire. Si la ventana se cierra, vuelve a abrirla: lo que estaba encendido sigue encendido.\n\n\
-                 El fallo quedó apuntado en {}",
-                path.display()
+            window::complain(&t!(
+                "Something failed in bonfire. If the window closes, open it again: what was on is still on.\n\nThe failure is written down in {path}",
+                path = path.display()
             ));
         }
     }));
 }
 
-/// Abre el motor y la ventana. No vuelve: al cerrarla termina el programa.
+/// Opens the engine and the window. It does not return: closing it ends the program.
 pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     if rehearsal.is_some() {
         window::stay_aside();
     }
+    // Before anything else: even what cannot open has to say why.
+    let language = engine::prefs::language_of(&config.dir);
+    language.speak();
     tell_of_crashes(&config.dir);
     if !window::can_open() {
         exit(1);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Si lo abrió la versión anterior para que la releve, que termine de cerrarse.
+    // If the previous version opened it to take over, let that one finish closing.
     let before = args.iter().skip_while(|a| *a != window::AFTER).nth(1);
     let updated = before.is_some();
     if let Some(pid) = before.and_then(|pid| pid.parse().ok()) {
@@ -131,17 +133,17 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
     let hidden = args.iter().any(|a| a == HIDDEN);
     let (folder, order) = (config.dir.clone(), Order::read(args));
 
-    // No se suelta nunca. Si algo falla en la ventana, soltarlo esperaría a que se
-    // apagaran los servidores: el programa ni terminaría ni dejaría abrir otro.
-    let runtime = Box::leak(Box::new(tokio::runtime::Runtime::new().expect("no se pudo preparar el programa")));
+    // Never dropped. If something fails in the window, dropping it would wait for the servers to
+    // turn off: the program would neither exit nor let another one open.
+    let runtime = Box::leak(Box::new(tokio::runtime::Runtime::new().expect("the program could not get ready")));
     let _inside = runtime.enter();
     let opened = files::adopt_old(&folder).and_then(|()| runtime.block_on(Engine::open(config)));
     match opened {
         Ok(engine) => _ = ENGINE.set(engine),
-        // Al encender el PC no hay nada que enseñar si ya estaba abierto.
+        // When the PC starts there is nothing to show if it was already open.
         Err(e) if e.is::<AlreadyOpen>() && hidden => exit(0),
         Err(e) if e.is::<AlreadyOpen>() => {
-            // Puede estar abriéndose todavía, sin ventana a la que pedirle nada.
+            // It may still be opening, with no window to ask anything of.
             let until = Instant::now() + Duration::from_secs(15);
             while !window::bring_to_front(&folder, order.as_ref()) {
                 if Instant::now() > until {
@@ -154,16 +156,22 @@ pub fn run(config: Config, rehearsal: Option<Rehearsal>) -> ! {
         }
         Err(e) => {
             let old = update::aside(program());
-            // Solo si se acaba de actualizar: en Descargas, un archivo con ese nombre
-            // puede haberlo dejado cualquier página.
+            // Only if it was just updated: in Downloads, any page may have left a file with that
+            // name.
             let back = if updated && old.is_file() {
-                format!("\n\nLa versión de antes sigue en {}. Quítale el .viejo del nombre para volver a ella.", old.display())
+                t!(
+                    "\n\nThe previous version is still in {path}. Remove .viejo from its name to go back to it.",
+                    path = old.display()
+                )
             } else {
                 String::new()
             };
-            window::complain(&format!("No se pudo abrir bonfire.\n\n{}{back}", engine::explain(&e)));
+            window::complain(&t!("Couldn't open bonfire.\n\n{explain}{back}", explain = engine::explain(&e)));
             exit(1);
         }
+    }
+    if engine().prefs().language.is_empty() {
+        let _ = engine().set_prefs(|p| p.language = language.code().into());
     }
     engine().mend_startup(program());
     if let Some(order) = order {

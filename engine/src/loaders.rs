@@ -1,8 +1,9 @@
-//! Forge y NeoForge no son un archivo que se abre: traen un instalador que
-//! monta el servidor, y lo que hay que ejecutar después cambia según la versión.
+//! Forge and NeoForge are not a file that gets opened: they bring an installer that sets up the
+//! server, and what has to be run afterwards changes with the version.
 
 use crate::profile::Source;
 use anyhow::{Context, Result, bail};
+use i18n::t;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -10,21 +11,21 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
-/// El archivo con todo lo que hay que decirle a Java, según el sistema.
+/// The file with everything that has to be told to Java, depending on the system.
 pub const ARGS_FILE: &str = if cfg!(windows) { "win_args.txt" } else { "unix_args.txt" };
 
-/// Baja unas cien bibliotecas; con una conexión lenta tarda.
+/// Downloads about a hundred libraries; with a slow connection it takes a while.
 const PATIENCE: Duration = Duration::from_secs(30 * 60);
 
-/// Qué cargador es y dónde deja sus archivos: la carpeta dentro de
-/// `libraries` y si su nombre lleva delante la versión de Minecraft.
+/// Which loader it is and where it leaves its files: the folder inside `libraries` and whether its
+/// name has the Minecraft version in front.
 pub const HOMES: [(Source, &str, bool); 3] = [
     (Source::Forge, "libraries/net/minecraftforge/forge", true),
     (Source::NeoForge, "libraries/net/neoforged/neoforge", false),
     (Source::NeoForge, "libraries/net/neoforged/forge", true),
 ];
 
-/// Cómo se arranca lo que dejó el instalador en `dir`.
+/// How to start what the installer left in `dir`.
 pub fn start(dir: &Path, source: Source, version: &str, loader: &str) -> Option<Vec<String>> {
     for (_, home, prefixed) in HOMES.iter().filter(|(s, ..)| *s == source) {
         let folder = if *prefixed { format!("{version}-{loader}") } else { loader.to_string() };
@@ -33,13 +34,13 @@ pub fn start(dir: &Path, source: Source, version: &str, loader: &str) -> Option<
             return Some(vec![format!("@{file}")]);
         }
     }
-    // Hasta la 1.16 quedaba un archivo suelto junto a los mods.
+    // Up to 1.16 a loose file was left next to the mods.
     let old = [format!("forge-{version}-{loader}.jar"), format!("forge-{version}-{loader}-universal.jar")];
     old.into_iter().find(|name| dir.join(name).is_file()).map(|name| vec!["-jar".into(), name])
 }
 
-/// Ejecuta el instalador dentro de `dir`. `hear` recibe lo que va diciendo, y si
-/// llega `stop` se cierra: solo, seguiría abierto y escribiendo ahí.
+/// Runs the installer inside `dir`. `hear` receives what it keeps saying, and if `stop` arrives it
+/// is closed: on its own, it would stay open and writing there.
 pub async fn install(
     java: &Path,
     installer: &Path,
@@ -52,8 +53,8 @@ pub async fn install(
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     crate::run::quiet(&mut command);
     crate::java::alone(&mut command);
-    let mut child = command.spawn().context("No se pudo abrir el instalador")?;
-    let mut lines = BufReader::new(child.stdout.take().context("sin salida")?).lines();
+    let mut child = command.spawn().context(t!("Couldn't open the installer"))?;
+    let mut lines = BufReader::new(child.stdout.take().context("no output")?).lines();
     let mut last = String::new();
     let work = async {
         while let Ok(Some(line)) = lines.next_line().await {
@@ -70,18 +71,18 @@ pub async fn install(
     };
     let status = match ended {
         Some(Ok(status)) => status?,
-        Some(Err(_)) => bail!("El instalador lleva media hora y no termina. Vuelve a intentarlo."),
+        Some(Err(_)) => bail!(t!("The installer has been running for half an hour and doesn't finish. Try again.")),
         None => {
             let _ = child.kill().await;
-            bail!("Se cerró bonfire antes de terminar.");
+            bail!(t!("bonfire closed before it finished."));
         }
     };
-    // Deja un registro con su propio nombre que no le sirve a nadie.
+    // Leaves a log with its own name that is of no use to anyone.
     if let Some(name) = installer.file_name() {
         let _ = std::fs::remove_file(dir.join(name).with_added_extension("log"));
     }
     if !status.success() {
-        bail!("El instalador no pudo terminar. Lo último que dijo fue: {}", last.trim());
+        bail!(t!("The installer couldn't finish. The last thing it said was: {last}", last = last.trim()));
     }
     Ok(())
 }
@@ -91,7 +92,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn encuentra_lo_que_deja_cada_instalador() {
+    fn finds_what_each_installer_leaves() {
         let dir = std::env::temp_dir().join(format!("bonfire-cargador-{}", std::process::id()));
         let put = |file: &str| {
             std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();

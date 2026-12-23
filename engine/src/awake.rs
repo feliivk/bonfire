@@ -1,10 +1,10 @@
-//! Que el PC no se duerma solo con un servidor encendido. A quien juega desde su
-//! casa Windows no lo cuenta como alguien usando este PC.
+//! Keeps the PC from going to sleep on its own with a server on. Windows does not count someone
+//! playing from their home as someone using this PC.
 
 use crate::engine::Engine;
 
-/// Mientras exista, Windows no lo duerme. La pantalla se apaga igual, y quien
-/// quiera dormirlo puede.
+/// While it exists, Windows does not put the PC to sleep. The screen still turns off, and anyone
+/// who wants to put it to sleep can.
 pub(crate) struct Awake(#[cfg_attr(windows, expect(dead_code, reason = "se suelta al soltarlo"))] native::Request);
 
 impl Engine {
@@ -24,10 +24,10 @@ mod native {
     use windows_sys::Win32::System::Power::{PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest};
     use windows_sys::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
 
-    /// Lo que Windows enseña a quien pregunta por qué no se duerme el PC.
-    const WHY: &str = "bonfire tiene un servidor encendido\0";
+    /// What Windows shows to whoever asks why the PC is not going to sleep.
+    const WHY: &str = "bonfire has a server running\0";
 
-    pub struct Request(#[expect(dead_code, reason = "al cerrarse se retira el pedido")] OwnedHandle);
+    pub struct Request(#[expect(dead_code, reason = "closing it withdraws the request")] OwnedHandle);
 
     impl Request {
         pub fn new() -> Option<Request> {
@@ -37,15 +37,15 @@ mod native {
                 Reason: REASON_CONTEXT_0 { SimpleReasonString: why.as_mut_ptr() },
                 ..Default::default()
             };
-            // SAFETY: `context` y el texto terminado en cero viven durante la llamada,
-            // que se queda con su propia copia.
+            // SAFETY: `context` and the zero-terminated text live during the call, which keeps its
+            // own copy.
             let handle = unsafe { PowerCreateRequest(&raw const context) };
             if handle.is_null() || handle == INVALID_HANDLE_VALUE {
                 return None;
             }
-            // SAFETY: es un identificador recién abierto que no tiene otro dueño.
+            // SAFETY: it is a freshly opened handle with no other owner.
             let request = unsafe { OwnedHandle::from_raw_handle(handle) };
-            // SAFETY: `request` sigue abierto.
+            // SAFETY: `request` is still open.
             let asked = unsafe { PowerSetRequest(request.as_raw_handle(), PowerRequestSystemRequired) };
             (asked != 0).then_some(Request(request))
         }
@@ -66,7 +66,7 @@ mod native {
 #[cfg(all(test, windows))]
 mod tests {
     #[test]
-    fn windows_acepta_el_pedido() {
+    fn windows_accepts_the_request() {
         assert!(super::native::Request::new().is_some());
     }
 }

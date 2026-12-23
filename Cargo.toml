@@ -1,21 +1,22 @@
 [workspace]
 resolver = "3"
-members = ["tunnel", "engine", "app", "app/xdo"]
+members = ["i18n", "i18n/macro", "tunnel", "engine", "app", "app/xdo"]
 
-# La ventana la pide en Linux, y ahí no abría en todas partes: lo cuenta `app/xdo/src/lib.rs`.
+# The window asks for it on Linux, and there it did not open everywhere: `app/xdo/src/lib.rs`
+# explains it.
 [patch.crates-io]
 libxdo = { path = "app/xdo" }
 
-# La versión de bonfire se cambia solo aquí.
+# The bonfire version is changed only here.
 [workspace.package]
 version = "0.3.8"
 license = "AGPL-3.0-only"
 repository = "https://github.com/feliivk/bonfire"
-# Nada de esto es una librería para otros: que no acabe en crates.io por descuido.
+# None of this is a library for others: keep it from ending up on crates.io by mistake.
 publish = false
 
-# Lo que Clippy pide y aquí no compensa: son piezas que se crean una a una, y
-# separarlas haría el código más largo.
+# What Clippy asks for and is not worth it here: they are pieces created one by one, and separating
+# them would make the code longer.
 [workspace.lints.clippy]
 large_enum_variant = "allow"
 too_many_arguments = "allow"

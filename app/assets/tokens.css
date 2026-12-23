@@ -1,5 +1,5 @@
-/* bonfire · colores, letras y medidas. Los fondos son el cielo, el suelo y la
- * hierba del dibujo, para que la ventana y la escena sean el mismo sitio. */
+/* bonfire · colors, type and sizes. The backgrounds are the sky, the ground and the
+ * grass of the drawing, so the window and the scene are the same place. */
 :root {
   color-scheme: dark;
 
@@ -35,10 +35,10 @@
   --font-body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, "DejaVu Sans Mono", ui-monospace, monospace;
 
-  /* Qué letra le toca a cada cosa está en «Letras», al principio de app.css. */
+  /* Which type goes to each thing is in "Type", at the top of app.css. */
   --text-sm: 0.875rem;
   --text-base: 1rem;
-  /* Departure Mono está dibujada sobre 11 px: sus tamaños son múltiplos. */
+  /* Departure Mono is drawn on 11 px: its sizes are multiples. */
   --text-pixel: 0.6875rem;
   --text-lg: 1.375rem;
   --text-xl: 2.0625rem;
@@ -59,11 +59,11 @@
   --control: 2.75rem;
   --control-s: 2.25rem;
   --rail: 15.5rem;
-  /* Hasta dónde llega el contenido en una ventana muy ancha. */
+  /* How far the content reaches in a very wide window. */
   --measure: 72rem;
   --rule-hair: 1px;
 
-  /* Esquinas comidas de un píxel, como las del dibujo. */
+  /* Corners with one pixel bitten off, like the drawing's. */
   --radius-control: 3px;
   --radius-panel: 6px;
 
@@ -78,9 +78,9 @@
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
 
-  /* El píxel del dibujo, de 1 a 6. Se ajusta a los puntos de la pantalla para
-   * que todos midan igual; `--dot` es uno de esos puntos, y lo pone window.rs.
-   * La centésima de menos es para que 4 no suba a 5 por un redondeo. */
+  /* The drawing's pixel, from 1 to 6. It snaps to the screen's dots so that
+   * they all measure the same; `--dot` is one of those dots, and window.rs sets it.
+   * The hundredth less is so that 4 does not round up to 5. */
   --dot: 1px;
   --px-2xs: round(nearest, 0.99px, var(--dot));
   --px-xs: round(up, 1.99px, var(--dot));

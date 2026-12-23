@@ -1,14 +1,15 @@
-//! De dónde salen los servidores: PaperMC, Mojang, los cargadores de mods y Java.
+//! Where servers come from: PaperMC, Mojang, the mod loaders and Java.
 
 pub use crate::http::Download;
 use crate::http::{Hash, Http, Missing};
 use crate::profile::Source;
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
+use i18n::t;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-/// Las direcciones base. Las pruebas ponen aquí un servidor de mentira.
+/// The base addresses. Tests put a fake server here.
 #[derive(Clone, Debug)]
 pub struct Endpoints {
     pub paper: String,
@@ -20,9 +21,9 @@ pub struct Endpoints {
     pub adoptium: String,
     pub modrinth: String,
     pub hangar: String,
-    /// Dónde se anuncian las versiones nuevas de bonfire.
+    /// Where new versions of bonfire are announced.
     pub news: Option<String>,
-    /// De quién se aceptan.
+    /// Who they are accepted from.
     pub keys: Vec<String>,
 }
 
@@ -47,19 +48,19 @@ impl Default for Endpoints {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
     pub version: String,
-    /// Todavía no hay ninguna compilación estable.
+    /// There is no stable build yet.
     pub testing: bool,
 }
 
-/// Todo lo necesario para instalar una versión concreta.
+/// Everything needed to install a specific version.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Build {
-    /// La compilación de Paper o la versión del cargador de mods.
+    /// The Paper build or the mod loader version.
     pub label: String,
     pub java: u32,
     pub jvm: Vec<String>,
     pub file: Download,
-    /// El archivo no es el servidor: lo monta en la carpeta donde se ejecuta.
+    /// The file is not the server: it sets it up in the folder where it runs.
     pub installer: bool,
 }
 
@@ -127,8 +128,8 @@ struct FabricEntry {
     stable: bool,
 }
 
-/// Una versión de NeoForge y el Minecraft para el que es. `21.1.200` va con la
-/// 1.21.1; desde que Minecraft usa el año, `26.4.1.5` va con la 26.4.1.
+/// A NeoForge version and the Minecraft it is for. `21.1.200` goes with 1.21.1; since Minecraft
+/// uses the year, `26.4.1.5` goes with 26.4.1.
 struct Neo {
     parts: Vec<u32>,
     testing: bool,
@@ -154,19 +155,19 @@ impl Neo {
     }
 }
 
-/// El Minecraft para el que es una versión de NeoForge.
+/// The Minecraft a NeoForge version is for.
 pub fn neoforge_game(name: &str) -> Option<String> {
     Neo::parse(name).map(|n| n.game)
 }
 
-/// La única versión que salió con el nombre y las rutas de Forge.
+/// The only version that came out with Forge's name and paths.
 const NEO_AS_FORGE: &str = "1.20.1";
 
-/// Cuántas versiones recientes se miran para saber si ya son estables.
+/// How many recent versions are checked to know whether they are stable yet.
 const RECENT: usize = 4;
 
 impl Sources {
-    /// De la más nueva a la más vieja, sin versiones preliminares.
+    /// From newest to oldest, without pre-release versions.
     pub async fn releases(&self, source: Source, oldest: &str) -> Result<Vec<Release>> {
         let stable = |version| Release { version, testing: false };
         let all: Vec<Release> = match source {
@@ -197,7 +198,7 @@ impl Sources {
                 }
                 games.into_iter().map(|(version, testing)| Release { version, testing }).collect()
             }
-            Source::Own => bail!("Ese servidor lo trajiste tú y no se actualiza desde aquí."),
+            Source::Own => bail!(t!("You brought that server yourself, and it's not updated from here.")),
         };
         let mut found: Vec<(Version, Release)> = all
             .into_iter()
@@ -217,9 +218,9 @@ impl Sources {
                 let url = format!("{}/v3/projects/paper/versions/{}/builds/latest", self.at.paper, release.version);
                 release.testing = match self.http.json::<Latest>(&url).await {
                     Ok(latest) => latest.channel != "STABLE",
-                    // Una versión recién anunciada puede no tener nada todavía.
+                    // A freshly announced version may have nothing yet.
                     Err(e) if e.is::<Missing>() => true,
-                    // Que no conteste no dice nada de la versión.
+                    // Not getting an answer says nothing about the version.
                     Err(e) => return Err(e),
                 };
                 if !release.testing {
@@ -227,19 +228,18 @@ impl Sources {
                 }
             }
         }
-        ensure!(!releases.is_empty(), "No hay ninguna versión disponible ahora mismo.");
+        ensure!(!releases.is_empty(), t!("There is no version available right now."));
         Ok(releases)
     }
 
-    /// `loader` es la versión exacta del cargador, si hace falta una concreta,
-    /// como en los modpacks.
+    /// `loader` is the exact loader version, if a specific one is needed, as in modpacks.
     pub async fn build(&self, source: Source, version: &str, loader: Option<&str>) -> Result<Build> {
-        // La versión acaba en una dirección y en una ruta del disco.
+        // The version ends up in an address and in a path on disk.
         let tame =
             |t: &str| t.len() < 40 && !t.contains("..") && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-+_".contains(c));
-        ensure!(tame(version) && loader.is_none_or(tame), "Esa versión no es válida.");
+        ensure!(tame(version) && loader.is_none_or(tame), t!("That version is not valid."));
         let build = self.look_up(source, version, loader).await?;
-        ensure!(tame(&build.label), "El nombre de esa versión no es válido.");
+        ensure!(tame(&build.label), t!("The name of that version is not valid."));
         Ok(build)
     }
 
@@ -255,9 +255,9 @@ impl Sources {
                 let (server, loaders, installers) =
                     tokio::try_join!(self.mojang_server(version), self.fabric("loader"), self.fabric("installer"))?;
                 let stable = |list: Vec<FabricEntry>| list.into_iter().find(|e| e.stable).map(|e| e.version);
-                let newest = stable(loaders).context("Fabric no ofrece ninguna versión estable ahora mismo.")?;
+                let newest = stable(loaders).context(t!("Fabric has no stable version available right now."))?;
                 let loader = loader.map_or(newest, Into::into);
-                let installer = stable(installers).context("Fabric no ofrece ningún instalador ahora mismo.")?;
+                let installer = stable(installers).context(t!("Fabric has no installer available right now."))?;
                 let url = format!("{}/v2/versions/loader/{version}/{loader}/{installer}/server/jar", self.at.fabric);
                 let file = Download::new(format!("Fabric {loader}"), url, Hash::Unknown, None);
                 Ok(Build { label: loader, java: server.0, jvm: vec![], file, installer: false })
@@ -268,7 +268,7 @@ impl Sources {
                     None => {
                         let promos = self.forge_promos().await?;
                         let of = |channel: &str| promos.get(&format!("{version}-{channel}")).cloned();
-                        of("recommended").or_else(|| of("latest")).context("Forge no tiene nada para esa versión todavía.")?
+                        of("recommended").or_else(|| of("latest")).context(t!("Forge has nothing for that version yet."))?
                     }
                 };
                 let base = format!("{}/net/minecraftforge/forge", self.at.forge_maven);
@@ -283,17 +283,17 @@ impl Sources {
                         let all = names.iter().filter_map(|n| Neo::parse(n.strip_prefix(prefix)?));
                         let fits = all.filter(|n| !prefix.is_empty() || n.game == version);
                         let best = fits.max_by_key(|n| (!n.testing, n.parts.clone()));
-                        best.context("NeoForge no tiene nada para esa versión todavía.")?.name
+                        best.context(t!("NeoForge has nothing for that version yet."))?.name
                     }
                 };
                 let base = format!("{}/releases/net/neoforged/{artifact}", self.at.neoforge);
                 self.maven_build("NeoForge", &base, artifact, &format!("{prefix}{label}"), version, label).await
             }
-            Source::Own => bail!("Ese servidor lo trajiste tú y no se actualiza desde aquí."),
+            Source::Own => bail!(t!("You brought that server yourself, and it's not updated from here.")),
         }
     }
 
-    /// Un instalador publicado con su huella al lado.
+    /// An installer published with its hash next to it.
     async fn maven_build(
         &self,
         name: &str,
@@ -306,7 +306,7 @@ impl Sources {
         let url = format!("{base}/{full}/{artifact}-{full}-installer.jar");
         let sum = format!("{url}.sha1");
         let (server, sum) = tokio::try_join!(self.mojang_server(version), self.http.text(&sum))
-            .with_context(|| format!("No se pudo preparar {name} {label}"))?;
+            .with_context(|| t!("Couldn't get {name} {label} ready"))?;
         let file = Download::new(format!("{name} {label}"), url, Hash::Sha1(sum.trim().into()), None);
         Ok(Build { label, java: server.0, jvm: vec![], file, installer: true })
     }
@@ -355,14 +355,14 @@ impl Sources {
         let builds_url = format!("{base}/builds");
         let (info, builds) = tokio::try_join!(self.http.json::<Info>(&base), self.http.json::<Vec<PaperBuild>>(&builds_url))?;
         let index = builds.iter().position(|b| b.channel == "STABLE").unwrap_or(0);
-        let mut build = builds.into_iter().nth(index).context("Paper no tiene nada para esa versión todavía.")?;
-        let file = build.downloads.remove("server:default").context("Paper no ofrece el servidor para esa versión.")?;
+        let mut build = builds.into_iter().nth(index).context(t!("Paper has nothing for that version yet."))?;
+        let file = build.downloads.remove("server:default").context(t!("Paper doesn't have the server for that version."))?;
         let java = info.version.java;
         Ok(Build {
             label: build.id.to_string(),
             java: java.version.minimum,
-            // Esa opción reserva toda la memoria de golpe. Tiene sentido en un
-            // servidor dedicado, no en el PC donde también se juega.
+            // That option reserves all the memory in one go. It makes sense on a dedicated server,
+            // not on the PC that is also used to play.
             jvm: java.flags.recommended.into_iter().filter(|f| !f.contains("AlwaysPreTouch")).collect(),
             file: Download::new(format!("Paper {version}"), file.url, Hash::Sha256(file.checksums.sha256), Some(file.size)),
             installer: false,
@@ -379,9 +379,9 @@ impl Sources {
             .versions
             .into_iter()
             .find(|v| v.id == version)
-            .with_context(|| format!("Mojang no tiene la versión {version}."))?;
+            .with_context(|| t!("Mojang doesn't have version {version}."))?;
         let mut info: MojangVersion = self.http.json(&entry.url).await?;
-        let server = info.downloads.remove("server").context("Mojang no ofrece servidor para esa versión.")?;
+        let server = info.downloads.remove("server").context(t!("Mojang doesn't have a server for that version."))?;
         Ok((info.java_version.map_or(8, |j| j.major_version), server))
     }
 
@@ -389,7 +389,7 @@ impl Sources {
         self.http.json(&format!("{}/v2/versions/{what}", self.at.fabric)).await
     }
 
-    /// El Java de Eclipse Temurin para este PC.
+    /// Eclipse Temurin's Java for this PC.
     pub async fn java(&self, major: u32) -> Result<Download> {
         #[derive(Deserialize)]
         struct Asset {
@@ -418,7 +418,7 @@ impl Sources {
             self.at.adoptium
         );
         let assets: Vec<Asset> = self.http.json(&url).await?;
-        let package = assets.into_iter().next().with_context(|| format!("No hay Java {major} para este PC."))?.binary.package;
+        let package = assets.into_iter().next().with_context(|| t!("There is no Java {major} for this PC."))?.binary.package;
         Ok(Download::new(format!("Java {major}"), package.link, Hash::Sha256(package.checksum), Some(package.size)))
     }
 }
@@ -428,7 +428,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn neoforge_dice_para_que_minecraft_es() {
+    fn neoforge_says_which_minecraft_it_is_for() {
         for (name, game, testing) in [
             ("20.2.93", "1.20.2", false),
             ("21.0.167", "1.21", false),

@@ -1,23 +1,23 @@
-// Entrar con el código de un amigo, de principio a fin y por internet.
+// Joining with a friend's code, from start to finish and over the internet.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../remote.mjs';
 
-await run({ env: { ENSAYO_RED: 'internet', ENSAYO_AMIGO: '27481' } }, async (p, ok) => {
+await run({ env: { REHEARSAL_NETWORK: 'internet', REHEARSAL_FRIEND: '27481' } }, async (p, ok) => {
   await p.resize(1180, 740);
-  const file = join(p.dir, 'codigo.txt');
+  const file = join(p.dir, 'code.txt');
   for (let i = 0; i < 400 && !existsSync(file); i++) await p.wait(100);
   const code = readFileSync(file, 'utf8').trim();
-  await p.click('Entrar con un código');
+  await p.click('Join with a code');
   await p.wait(200);
-  await p.shot('145-entrar');
-  // Como llega: dentro de un mensaje y con texto alrededor.
-  await p.type('css:#codigo', `Entra a mi servidor: ${code}`);
+  await p.shot('145-enter');
+  // As it arrives: inside a message and with text around it.
+  await p.type('css:#code', `Join my server: ${code}`);
   await p.key('Enter', 'Enter', 13);
-  await p.text('El código ya quedó unido a este PC', 40000);
+  await p.text('The code is now tied to this PC', 40000);
   await p.wait(500);
-  await p.shot('146-dentro', { full: true });
-  await p.click('Entendido');
-  await p.gone('El código ya quedó unido a este PC');
-  ok(await p.js(`document.querySelector('h1').innerText`) === 'La isla de Marta', 'es su servidor');
+  await p.shot('146-inside', { full: true });
+  await p.click('Got it');
+  await p.gone('The code is now tied to this PC');
+  ok(await p.js(`document.querySelector('h1').innerText`) === 'Isle of Marta', 'it is their server');
 });

@@ -1,4 +1,4 @@
-//! Un servidor desde cero: cómo se juega, de qué tipo y en qué mundo.
+//! A server from scratch: how it is played, what type and in which world.
 
 use crate::create::{Basics, Choice, Draft, Extras, Summary};
 use crate::settings::Rules;
@@ -9,6 +9,7 @@ use dioxus::prelude::*;
 use engine::NewWay;
 use engine::profile::Value;
 use engine::sources::Release;
+use i18n::t;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -18,14 +19,14 @@ pub fn Scratch(draft: Draft) -> Element {
     let templates = use_hook(|| engine().templates(&game.id));
     let mut template = use_signal(|| templates[0].id.clone());
     let mut kind = use_signal(|| game.kinds[0].id.clone());
-    // La versión elegida a mano, y para qué mundo: con otro se vuelve a la suya.
+    // The version chosen by hand, and for which world: with another one, it goes back to its own.
     let mut picked = use_signal(|| None::<(Option<PathBuf>, String)>);
     let start = use_start();
-    // Lo que se cambió a mano, por encima de la plantilla.
+    // What was changed by hand, on top of the template.
     let mut touched = use_signal(BTreeMap::<String, Value>::new);
 
-    // Cada lista va con su tipo: al cambiarlo, la que hay es del otro hasta que
-    // llega la suya.
+    // Each list goes with its type: on changing it, the one there belongs to the other until its
+    // own arrives.
     let releases = use_resource(move || {
         let of = kind();
         async move {
@@ -36,16 +37,16 @@ pub fn Scratch(draft: Draft) -> Element {
     let listed = use_memo(move || releases().filter(|(of, _)| *of == kind()).map(|(_, list)| list));
     let releases_now = use_memo(move || listed().flatten().unwrap_or_default());
     let world = use_memo(move || start.world(&releases_now.read()));
-    // Sale con el tipo de su misma lista: si cada uno se calculara por su lado, al
-    // cambiar de tipo se pediría por un momento la versión del otro.
+    // Comes out with the type from its own list: if each were computed separately, changing type
+    // would briefly ask for the other's version.
     let wanted = use_memo(move || {
         let (of, all) = releases().filter(|(of, _)| *of == kind())?;
         let (all, world) = (all?, world());
         let by_hand = picked().filter(|(of, _)| *of == world.as_ref().map(|w| w.folder.clone())).map(|(_, version)| version);
         let fits: Vec<&Release> = all.iter().filter(|r| world.as_ref().is_none_or(|w| w.fits(&r.version))).collect();
         let stable = |r: &&&Release| !r.testing;
-        // De entrada, la más nueva que ya sea estable. Para seguir un mundo, la
-        // más cercana a la suya: así no cambia nada al abrirlo.
+        // To start with, the newest one that is already stable. To carry on a world, the closest to
+        // its own: that way nothing changes on opening it.
         let usual = match &world {
             Some(w) if w.version.is_some() => fits.iter().rev().find(stable).or(fits.last()),
             _ => fits.iter().find(stable).or(fits.first()),
@@ -73,8 +74,8 @@ pub fn Scratch(draft: Draft) -> Element {
     let keeps = world().is_some() && start.keeps();
     let chosen = game.kind(&kind()).ok();
     let kind_name = chosen.map_or("", |k| &k.name);
-    // Los que llevan mods piden más memoria que los de plugins.
-    let heavy = chosen.and_then(|k| k.addons.as_ref()).is_some_and(|a| a.project_type == "mod");
+    // Those with mods ask for more memory than those with plugins.
+    let heavy = chosen.and_then(|k| k.addons.as_ref()).is_some_and(|a| a.mods());
 
     let submit = {
         let settings = settings.clone();
@@ -82,11 +83,11 @@ pub fn Scratch(draft: Draft) -> Element {
             e.prevent_default();
             draft.send(heavy, false, start.is_new() || world().is_some(), || {
                 let Some((kind, version)) = wanted() else {
-                    tell("Todavía no se sabe qué versiones hay. Revisa tu conexión y prueba otra vez.".into());
+                    tell(t!("It's not known yet which versions there are. Check your connection and try again.").into());
                     return None;
                 };
                 let mut settings = settings.clone();
-                // Lo de un mundo nuevo no le sirve a uno que ya está hecho.
+                // What belongs to a new world is no use to one already made.
                 if world().is_some() {
                     settings.retain(|key, _| !keeps && game.setting(key).is_some_and(|s| !s.creation && !s.asked));
                 }
@@ -99,12 +100,12 @@ pub fn Scratch(draft: Draft) -> Element {
             div { class: "form",
                 Basics { draft }
                 fieldset {
-                    legend { "Cómo quieren jugar" }
+                    legend { {t!("How you want to play")} }
                     div { class: "options",
                         for t in &templates {
                             Choice {
                                 key: "{t.id}",
-                                group: "plantilla",
+                                group: "template",
                                 title: t.name.clone(),
                                 about: t.summary.clone(),
                                 on: !keeps && template() == t.id,
@@ -115,14 +116,14 @@ pub fn Scratch(draft: Draft) -> Element {
                     }
                     p { class: "small muted",
                         if keeps {
-                            "Ese mundo sigue con sus propias reglas: puedes cambiarlas después en Ajustes."
+                            {t!("That world keeps its own rules: you can change them later in Settings.")}
                         } else {
-                            "Es solo el punto de partida: cada regla se cambia después en Ajustes."
+                            {t!("It's only the starting point: each rule can be changed later in Settings.")}
                         }
                     }
                 }
                 fieldset {
-                    legend { "Tipo de servidor" }
+                    legend { {t!("Type of server")} }
                     div { class: "options",
                         for k in game.kinds.iter().filter(|k| !k.hidden) {
                             Choice {
@@ -136,15 +137,15 @@ pub fn Scratch(draft: Draft) -> Element {
                         }
                     }
                     div { class: "field version",
-                        label { r#for: "version", "Versión de {game.name}" }
+                        label { r#for: "version", {t!("{name} version", name = game.name)} }
                         select {
                             id: "version",
                             class: "select",
-                            aria_describedby: "version-ayuda",
+                            aria_describedby: "version-help",
                             disabled: releases_now.read().is_empty(),
                             onchange: move |e| picked.set(Some((world().map(|w| w.folder), e.value()))),
                             if releases_now.read().is_empty() {
-                                option { if failed { "No se pudieron consultar" } else { "Buscando versiones" } }
+                                option { if failed { {t!("Couldn't look them up")} } else { {t!("Looking for versions")} } }
                             }
                             for r in releases_now() {
                                 option {
@@ -152,14 +153,13 @@ pub fn Scratch(draft: Draft) -> Element {
                                     value: "{r.version}",
                                     selected: r.version == now,
                                     disabled: world().is_some_and(|w| !w.fits(&r.version)),
-                                    "{r.version}"
-                                    if r.testing { " (de prueba)" }
+                                    if r.testing { {words::testing(&r.version)} } else { "{r.version}" }
                                 }
                             }
                         }
-                        p { id: "version-ayuda", class: "help", "Tus amigos tienen que usar la misma." }
+                        p { id: "version-help", class: "help", {t!("Your friends have to use the same one.")} }
                         if failed {
-                            Retry { text: "Revisa tu conexión a internet.", onretry: move |()| again(releases) }
+                            Retry { text: t!("Check your internet connection."), onretry: move |()| again(releases) }
                         }
                     }
                 }
@@ -177,18 +177,18 @@ pub fn Scratch(draft: Draft) -> Element {
                 }
                 Extras { draft, heavy }
             }
-            Summary { draft, title: "{kind_name} {now}", heavy, action: "Crear servidor",
-                dt { "Mundo" }
-                dd { {world().map_or("Uno nuevo".into(), |w| w.name)} }
+            Summary { draft, title: "{kind_name} {now}", heavy, action: t!("Create server"),
+                dt { {t!("World")} }
+                dd { {world().map_or(t!("A new one").into(), |w| w.name)} }
                 match sizes {
                     Some(Some(list)) => rsx! {
                         for (what, size) in list {
-                            dt { key: "{what}", "Descarga de {what.trim_end_matches(&now).trim_end()}" }
-                            dd { {size.map_or("tamaño sin indicar".into(), words::size)} }
+                            dt { key: "{what}", {t!("Download of {what}", what = what.trim_end_matches(&now).trim_end())} }
+                            dd { {size.map_or(t!("size not given").into(), words::size)} }
                         }
                     },
-                    Some(None) => rsx! { dt { "Descarga" } dd { "No se pudo consultar" } },
-                    None => rsx! { dt { "Descarga" } dd { Wait {} } },
+                    Some(None) => rsx! { dt { {t!("Download")} } dd { {t!("Couldn't look it up")} } },
+                    None => rsx! { dt { {t!("Download")} } dd { Wait {} } },
                 }
             }
         }

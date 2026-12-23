@@ -1,118 +1,118 @@
-// Los ajustes del programa: se llega desde el engranaje, se guardan al tocarlos
-// y siguen ahí al volver a abrir.
+// The program's settings: reached from the gear, saved as they are touched and still there on
+// reopening.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../remote.mjs';
-import { contesta, crear, encender, windows } from '../steps.mjs';
-import { anchos } from '../review.mjs';
+import { answer, make, turnOn, windows } from '../steps.mjs';
+import { checkWidths } from '../review.mjs';
 
 const saved = p => { try { return JSON.parse(readFileSync(join(p.dir, 'bonfire/ajustes.json'), 'utf8')); } catch { return {}; } };
-const seen = (p, yes) => p.until(`document.visibilityState === '${yes ? 'visible' : 'hidden'}'`, yes ? 'que vuelva' : 'que se esconda');
-const gear = 'css:.camp-head [aria-label="Ajustes"]';
+const seen = (p, yes) => p.until(`document.visibilityState === '${yes ? 'visible' : 'hidden'}'`, yes ? 'it comes back' : 'it hides');
+const gear = 'css:.camp-head [aria-label="Settings"]';
 const ended = async p => { for (let i = 0; i < 300 && !p.ended(); i++) await p.wait(50); return p.ended(); };
-/** Lo que mide un píxel del dibujo, en puntos de la pantalla. */
+/** What a drawing pixel measures, in screen dots. */
 const pixel = `(() => { const land = document.querySelector('.camp-land'); return land.getBoundingClientRect().width / 960 * devicePixelRatio; })()`;
 const whole = n => Math.abs(n - Math.round(n)) < 0.02;
 
 await run({}, async (p, ok) => {
   await p.resize(1180, 740);
-  await p.text('Juega con tus amigos sin tocar el router.');
-  ok(await p.js(`(r => r.right > innerWidth - 80 && r.top < 80)(document.querySelector('.camp-head .btn-icon').getBoundingClientRect())`), 'el engranaje está arriba a la derecha');
-  await p.shot('180-bienvenida', { full: true });
-  await anchos(p, ok)('bienvenida-ajustes', [320, 375, 414, 768]);
+  await p.text('Play with your friends without touching the router.');
+  ok(await p.js(`(r => r.right > innerWidth - 80 && r.top < 80)(document.querySelector('.camp-head .btn-icon').getBoundingClientRect())`), 'the gear is at the top right');
+  await p.shot('180-welcome', { full: true });
+  await checkWidths(p, ok)('welcome-settings', [320, 375, 414, 768]);
   await p.click(gear);
-  await p.text('Al cerrarla');
-  await p.text('Libre en el disco');
-  await p.shot('181-ajustes-app', { full: true });
-  await anchos(p, ok)('ajustes-app', [320, 375, 414, 768, 1180, 1920, 3840]);
+  await p.text('When you close it');
+  await p.text('Free on the drive');
+  await p.shot('181-settings-app', { full: true });
+  await checkWidths(p, ok)('settings-app', [320, 375, 414, 768, 1180, 1920, 3840]);
   await p.resize(1180, 740);
 
-  // El tamaño: todo crece, y los píxeles del dibujo siguen siendo enteros.
+  // The size: everything grows, and the drawing's pixels stay whole.
   const before = await p.js('devicePixelRatio');
   for (const size of ['90 %', '150 %', '125 %']) {
     await p.click(size);
-    await p.until(`Math.abs(devicePixelRatio - ${before * parseInt(size) / 100}) < 0.01`, 'el tamaño ' + size);
+    await p.until(`Math.abs(devicePixelRatio - ${before * parseInt(size) / 100}) < 0.01`, 'the size ' + size);
     await p.wait(150);
     const n = await p.js(pixel);
-    ok(whole(n), `con ${size} un píxel del dibujo mide ${n} puntos`);
+    ok(whole(n), `with ${size} a pixel of the drawing measures ${n} dots`);
   }
-  ok(saved(p).zoom === 125, 'se guarda el tamaño');
-  await p.shot('182-ajustes-grande');
+  ok(saved(p).zoom === 125, 'the size is saved');
+  await p.shot('182-settings-large');
 
-  await p.click('Dibujos en movimiento');
-  await p.until(`getComputedStyle(document.querySelector('.spark div')).animationName === 'none'`, 'el fuego quieto');
-  ok(saved(p).fire_moves === false, 'se guarda el fuego quieto');
+  await p.click('Moving drawings');
+  await p.until(`getComputedStyle(document.querySelector('.spark div')).animationName === 'none'`, 'the fire is still');
+  ok(saved(p).fire_moves === false, 'the still fire is saved');
 
-  await p.click('Que no se duerma');
+  await p.click('Keep it awake');
   await p.wait(200);
-  ok(saved(p).stay_awake === false, 'se guarda que el PC pueda dormirse');
-  await p.click('Que no se duerma');
+  ok(saved(p).stay_awake === false, 'it is saved that the PC may sleep');
+  await p.click('Keep it awake');
   await p.wait(200);
-  ok(saved(p).stay_awake !== false, 'y que no');
+  ok(saved(p).stay_awake !== false, 'and that it may not');
 
-  await p.click('Abrir al encender el PC');
-  await p.until(`[...document.querySelectorAll('.setting')].some(s => s.innerText.startsWith('Abrir al encender el PC') && s.querySelector('.switch').checked)`, 'el interruptor puesto');
-  ok(existsSync(join(p.dir, 'Inicio/bonfire.lnk')), 'deja el acceso donde Windows lo abre');
-  await p.click('Abrir al encender el PC');
+  await p.click('Open when the PC turns on');
+  await p.until(`[...document.querySelectorAll('.setting')].some(s => s.innerText.startsWith('Open when the PC turns on') && s.querySelector('.switch').checked)`, 'the switch is on');
+  ok(existsSync(join(p.dir, 'Startup/bonfire.lnk')), 'leaves the shortcut where Windows opens it');
+  await p.click('Open when the PC turns on');
   await p.wait(200);
-  ok(!existsSync(join(p.dir, 'Inicio/bonfire.lnk')), 'y lo quita');
+  ok(!existsSync(join(p.dir, 'Startup/bonfire.lnk')), 'and removes it');
 
-  await p.click('Buscar una nueva');
-  await p.text('No hay una versión más nueva');
+  await p.click('Look for a new one');
+  await p.text('There is no newer version');
   await p.key('Escape', 'Escape', 27);
-  await p.gone('No hay una versión más nueva');
-  await p.click('css:[aria-label="Cerrar los ajustes"]');
-  await p.text('Juega con tus amigos sin tocar el router.');
+  await p.gone('There is no newer version');
+  await p.click('css:[aria-label="Close the settings"]');
+  await p.text('Play with your friends without touching the router.');
 });
 
 await run({ fresh: false }, async (p, ok) => {
   await p.resize(1180, 740);
-  await p.text('Juega con tus amigos sin tocar el router.');
-  ok(await p.js(`getComputedStyle(document.querySelector('.spark div')).animationName === 'none'`), 'sigue quieto al volver a abrir');
+  await p.text('Play with your friends without touching the router.');
+  ok(await p.js(`getComputedStyle(document.querySelector('.spark div')).animationName === 'none'`), 'still quiet when opened again');
   const n = await p.js(pixel);
-  ok(whole(n), `y el tamaño también: un píxel mide ${n} puntos`);
-  await crear(p, 'Mundo de los viernes');
-  await encender(p);
+  ok(whole(n), `and the size too: a pixel measures ${n} dots`);
+  await make(p, 'Friday world');
+  await turnOn(p);
 
-  // Desde la pregunta también se elige para siempre.
-  windows(p, 'cerrar');
-  await p.text('¿Cerrar bonfire?');
+  // From the question it can also be chosen for good.
+  windows(p, 'close');
+  await p.text('Close bonfire?');
   await p.wait(300);
-  await p.shot('183-cerrar-siempre');
-  await anchos(p, ok)('cerrar-siempre', [320, 414]);
+  await p.shot('183-close-always');
+  await checkWidths(p, ok)('close-always', [320, 414]);
   await p.resize(1180, 740);
-  await p.click('Hacer siempre lo que elija ahora');
-  await p.click('Esconder');
+  await p.click('Always do what I choose now');
+  await p.click('Hide');
   await seen(p, false);
-  ok(saved(p).on_close === 'hide', 'recuerda que se esconda');
+  ok(saved(p).on_close === 'hide', 'remembers to hide');
   windows(p, 'menu 1000');
   await seen(p, true);
 
-  windows(p, 'cerrar');
+  windows(p, 'close');
   await seen(p, false);
   windows(p, 'menu 1004');
   await seen(p, true);
-  ok(!await p.js(`!!document.querySelector('dialog[open]')`), 'la segunda vez se esconde sin preguntar');
+  ok(!await p.js(`!!document.querySelector('dialog[open]')`), 'the second time it hides without asking');
 
   await p.click('css:.place-home');
-  await p.shot('184-portada-ajustes');
+  await p.shot('184-home-settings');
   await p.click(gear);
-  ok(await p.js(`document.querySelector('.segments input:checked').parentElement.innerText`) === 'Esconder', 'y los ajustes lo enseñan');
+  ok(await p.js(`document.querySelector('.segments input:checked').parentElement.innerText`) === 'Hide', 'and the settings show it');
 
-  // Al minimizar va a la barra de tareas, y junto al reloj si se prefiere.
-  ok(await contesta(p, 'minimizar') === 'barra', 'se minimiza como siempre');
-  windows(p, 'restaurar');
+  // On minimizing it goes to the taskbar, and next to the clock if preferred.
+  ok(await answer(p, 'minimize') === 'taskbar', 'it minimizes as always');
+  windows(p, 'restore');
   await seen(p, true);
-  await p.click('Junto al reloj');
+  await p.click('Next to the clock');
   await p.wait(200);
-  ok(saved(p).minimize_to_tray === true, 'recuerda que se minimice junto al reloj');
-  ok(await contesta(p, 'minimizar') === 'reloj', 'y desde entonces va ahí');
+  ok(saved(p).minimize_to_tray === true, 'remembers to minimize next to the clock');
+  ok(await answer(p, 'minimize') === 'clock', 'and from then on it goes there');
   windows(p, 'menu 1008');
   await seen(p, true);
-  ok(!await p.js(`!!document.querySelector('dialog[open]')`), 'sin preguntar nada');
+  ok(!await p.js(`!!document.querySelector('dialog[open]')`), 'without asking anything');
 
-  await p.click('Apagar');
+  await p.click('Turn off');
   await p.wait(200);
-  windows(p, 'cerrar');
-  ok(await ended(p), 'con «Apagar» se apaga y se cierra solo');
+  windows(p, 'close');
+  ok(await ended(p), 'with “Turn off” it turns off and closes by itself');
 });

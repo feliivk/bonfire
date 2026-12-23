@@ -1,14 +1,15 @@
-//! El formato NBT, en el que Minecraft guarda los mundos y a los jugadores.
+//! The NBT format, in which Minecraft saves worlds and players.
 
 use anyhow::{Context, Result, bail, ensure};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use i18n::t;
 use std::io::{Read, Write};
 
 const COMPOUND: u8 = 10;
-/// Lo que admite el propio Minecraft.
+/// What Minecraft itself accepts.
 const DEEPEST: usize = 512;
 
-/// Un valor suelto, de las clases que interesan aquí.
+/// A single value, of the kinds that matter here.
 pub(crate) enum Leaf {
     Byte(u8),
     Int(i32),
@@ -29,14 +30,13 @@ pub(crate) fn pack(data: &[u8]) -> Result<Vec<u8>> {
     Ok(gz.finish()?)
 }
 
-/// Recorre un archivo ya sin comprimir y da cada valor con los nombres que llevan
-/// a él. En una lista, el nombre de cada pieza es su número.
+/// Walks an already uncompressed file and gives each value with the names leading to it. In a list,
+/// each item's name is its number.
 pub(crate) fn leaves(data: &[u8], on: &mut dyn FnMut(&[String], Leaf)) -> Result<()> {
     Nbt::open(data)?.walk(COMPOUND, &mut vec![], on)
 }
 
-/// Un archivo como `then`, salvo lo que lleva esos nombres, que queda como en
-/// `now`.
+/// A file like `then`, except what has those names, which stays as in `now`.
 pub(crate) fn keeping(then: &[u8], now: &[u8], names: &[&str]) -> Result<Vec<u8>> {
     let (head, old) = pieces(then)?;
     let (_, new) = pieces(now)?;
@@ -49,7 +49,7 @@ pub(crate) fn keeping(then: &[u8], now: &[u8], names: &[&str]) -> Result<Vec<u8>
     Ok(all)
 }
 
-/// Cómo empieza el archivo y cada cosa que cuelga de él, con su nombre.
+/// How the file and each thing hanging from it starts, with its name.
 fn pieces(data: &[u8]) -> Result<(&[u8], Vec<(String, &[u8])>)> {
     let mut nbt = Nbt::open(data)?;
     let mut at = data.len() - nbt.data.len();
@@ -67,22 +67,22 @@ fn pieces(data: &[u8]) -> Result<(&[u8], Vec<(String, &[u8])>)> {
     }
 }
 
-/// Lo justo del formato NBT para leer unos pocos datos y saltarse el resto.
+/// Just enough of the NBT format to read a few pieces of data and skip the rest.
 struct Nbt<'a> {
     data: &'a [u8],
 }
 
 impl<'a> Nbt<'a> {
-    /// Deja listo para leer lo que hay dentro.
+    /// Leaves it ready to read what is inside.
     fn open(data: &'a [u8]) -> Result<Nbt<'a>> {
         let mut nbt = Nbt { data };
-        ensure!(nbt.byte()? == COMPOUND, "Ese archivo no es de Minecraft");
+        ensure!(nbt.byte()? == COMPOUND, t!("That file is not from Minecraft"));
         nbt.text()?;
         Ok(nbt)
     }
 
     fn take(&mut self, n: usize) -> Result<&[u8]> {
-        let (head, rest) = self.data.split_at_checked(n).context("El archivo está cortado")?;
+        let (head, rest) = self.data.split_at_checked(n).context(t!("The file is cut short"))?;
         self.data = rest;
         Ok(head)
     }
@@ -95,7 +95,7 @@ impl<'a> Nbt<'a> {
         Ok(i32::from_be_bytes(self.take(4)?.try_into()?).max(0) as usize)
     }
 
-    /// Pasa de largo una lista de números, de `size` bytes cada uno.
+    /// Skips over a list of numbers, of `size` bytes each.
     fn skip(&mut self, size: usize) -> Result<()> {
         let many = self.length()?;
         self.take(many * size)?;
@@ -108,7 +108,7 @@ impl<'a> Nbt<'a> {
     }
 
     fn walk(&mut self, tag: u8, path: &mut Vec<String>, on: &mut dyn FnMut(&[String], Leaf)) -> Result<()> {
-        ensure!(path.len() < DEEPEST, "El archivo está dañado");
+        ensure!(path.len() < DEEPEST, t!("The file is damaged"));
         match tag {
             1 => on(path, Leaf::Byte(self.byte()?)),
             2 => _ = self.take(2)?,
@@ -120,8 +120,8 @@ impl<'a> Nbt<'a> {
             8 => on(path, Leaf::Text(self.text()?)),
             9 => {
                 let (inner, many) = (self.byte()?, self.length()?);
-                // Cada pieza ocupa algo; si no, unos pocos bytes darían mil vueltas.
-                ensure!(inner != 0 || many == 0, "El archivo está dañado");
+                // Each item takes up something; otherwise, a few bytes would cause endless loops.
+                ensure!(inner != 0 || many == 0, t!("The file is damaged"));
                 for at in 0..many {
                     path.push(at.to_string());
                     self.walk(inner, path, on)?;
@@ -141,7 +141,7 @@ impl<'a> Nbt<'a> {
             11 => self.skip(4)?,
             12 => self.skip(8)?,
             0 => {}
-            _ => bail!("El archivo está dañado"),
+            _ => bail!(t!("The file is damaged")),
         }
         Ok(())
     }
@@ -163,17 +163,17 @@ pub(crate) mod tests {
         super::pack(root).unwrap()
     }
 
-    /// Un grupo de valores, con su nombre y el cero que lo cierra.
+    /// A group of values, with its name and the zero that closes it.
     pub fn group(name: &str, inside: &[Vec<u8>]) -> Vec<u8> {
         named(COMPOUND, name, &[inside.concat(), vec![0]].concat())
     }
 
     #[test]
-    fn un_archivo_roto_da_error_y_no_un_cuelgue() {
+    fn a_broken_file_gives_an_error_and_not_a_hang() {
         let list = [vec![8], 2i32.to_be_bytes().to_vec(), text("vanilla"), text("forge")].concat();
         let root = group(
             "",
-            &[named(9, "marcas", &list), named(3, "nivel", &7i32.to_be_bytes()), group("dentro", &[named(1, "x", &[1])])],
+            &[named(9, "marks", &list), named(3, "level", &7i32.to_be_bytes()), group("inside", &[named(1, "x", &[1])])],
         );
         let mut all = vec![];
         leaves(&unpack(&pack(&root)).unwrap(), &mut |path, leaf| {
@@ -187,27 +187,27 @@ pub(crate) mod tests {
             all.push(format!("{}={value}", path.join("/")));
         })
         .unwrap();
-        assert_eq!(all, ["marcas/0=vanilla", "marcas/1=forge", "nivel=7", "dentro/x=1"]);
+        assert_eq!(all, ["marks/0=vanilla", "marks/1=forge", "level=7", "inside/x=1"]);
         let read = |data: &[u8]| leaves(data, &mut |_, _| {});
         for cut in 0..root.len() {
             assert!(read(&root[..cut]).is_err(), "cortado en {cut}");
         }
-        // Una lista de dos mil millones de nadas ocupa cinco bytes.
+        // A list of two billion nothings takes five bytes.
         let endless = group("", &[named(9, "x", &[0, 0x7f, 0xff, 0xff, 0xff])]);
-        assert!(read(&endless).unwrap_err().to_string().contains("dañado"));
-        assert!(read(b"esto no es nada").is_err() && unpack(b"ni esto").is_err());
+        assert!(read(&endless).unwrap_err().to_string().contains("damaged"));
+        assert!(read(b"this is nothing").is_err() && unpack(b"nor is this").is_err());
     }
 
     #[test]
-    fn mezcla_dos_archivos_sin_tocar_el_resto() {
+    fn merges_two_files_without_touching_the_rest() {
         let int = |name: &str, n: i32| named(3, name, &n.to_be_bytes());
-        let then = group("", &[int("nivel", 31), int("sitio", 1), group("mods", &[int("magia", 7)])]);
-        let now = group("", &[int("sitio", 2), int("cama", 3), int("nivel", 0)]);
-        let mixed = keeping(&then, &now, &["sitio", "cama", "caballo"]).unwrap();
-        assert_eq!(mixed, group("", &[int("nivel", 31), group("mods", &[int("magia", 7)]), int("sitio", 2), int("cama", 3)]));
-        assert_eq!(keeping(&then, &mixed, &["sitio", "cama", "caballo"]).unwrap(), mixed, "repetirlo no cambia nada");
-        // Lo que ahora no hay, tampoco lo trae la copia.
-        assert_eq!(keeping(&then, &group("", &[]), &["sitio", "mods"]).unwrap(), group("", &[int("nivel", 31)]));
+        let then = group("", &[int("level", 31), int("place", 1), group("mods", &[int("magic", 7)])]);
+        let now = group("", &[int("place", 2), int("bed", 3), int("level", 0)]);
+        let mixed = keeping(&then, &now, &["place", "bed", "horse"]).unwrap();
+        assert_eq!(mixed, group("", &[int("level", 31), group("mods", &[int("magic", 7)]), int("place", 2), int("bed", 3)]));
+        assert_eq!(keeping(&then, &mixed, &["place", "bed", "horse"]).unwrap(), mixed, "repeating it changes nothing");
+        // What is not there now, the backup does not bring either.
+        assert_eq!(keeping(&then, &group("", &[]), &["place", "mods"]).unwrap(), group("", &[int("level", 31)]));
         for cut in 1..then.len() {
             assert!(keeping(&then[..cut], &now, &[]).is_err(), "cortado en {cut}");
         }

@@ -1,5 +1,4 @@
-//! Los ajustes del programa, que no son de ningún servidor. Se guardan al
-//! tocarlos.
+//! The program's settings, which belong to no server. Saved as soon as they are touched.
 
 use crate::about;
 use crate::app::{Page, open};
@@ -9,10 +8,12 @@ use crate::{engine, program, tray, window, words};
 use dioxus::prelude::*;
 use engine::prefs::{OnClose, Prefs as Values};
 use engine::update::VERSION;
+use i18n::{Language, mark, t, tr};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub static PREFS: GlobalSignal<Values> = Signal::global(|| engine().prefs());
 
-/// `false` si no se pudo guardar; entonces todo queda como estaba.
+/// `false` if it could not be saved; then everything stays as it was.
 pub fn change(edit: impl FnOnce(&mut Values)) -> bool {
     let done = check(engine().set_prefs(edit)).is_some();
     *PREFS.write() = engine().prefs();
@@ -20,16 +21,28 @@ pub fn change(edit: impl FnOnce(&mut Values)) -> bool {
 }
 
 const CLOSING: [(OnClose, &str, &str); 3] =
-    [(OnClose::Ask, "preguntar", "Preguntar"), (OnClose::Hide, "esconder", tray::HIDE), (OnClose::Leave, "apagar", "Apagar")];
-/// A dónde va al minimizarla. La primera es la de siempre en Windows.
-const PLACES: [(&str, &str); 2] = [("barra", "Barra de tareas"), ("reloj", "Junto al reloj")];
+    [(OnClose::Ask, "ask", mark!("Ask")), (OnClose::Hide, "hide", tray::HIDE), (OnClose::Leave, "leave", mark!("Turn off"))];
+/// Where it goes when minimized. The first is the usual one on Windows.
+const PLACES: [(&str, &str); 2] = [("taskbar", mark!("Taskbar")), ("clock", mark!("Next to the clock"))];
 const SIZES: [u16; 4] = [90, 100, 125, 150];
 
-/// El que lleva a los ajustes, arriba a la derecha.
+/// The whole window is mounted again, and the focus has to come back to where it was.
+static SPOKE: AtomicBool = AtomicBool::new(false);
+
+fn speak(code: &str) {
+    let Some(new) = Language::read(code) else { return };
+    if change(|p| p.language = new.code().into()) {
+        new.speak();
+        SPOKE.store(true, Ordering::Relaxed);
+        document::eval(&format!("document.documentElement.lang = '{}'", new.code()));
+    }
+}
+
+/// The one that leads to settings, top right.
 #[component]
 pub fn Gear() -> Element {
     rsx! {
-        button { r#type: "button", class: "btn btn-icon", aria_label: "Ajustes", title: "Ajustes", onclick: move |_| open(Page::Prefs),
+        button { r#type: "button", class: "btn btn-icon", aria_label: t!("Settings"), title: t!("Settings"), onclick: move |_| open(Page::Prefs),
             Icon { svg: icon::GEAR }
         }
     }
@@ -42,22 +55,37 @@ pub fn Prefs() -> Element {
     let closing = CLOSING.iter().find(|c| c.0 == now.on_close).map_or("", |c| c.1);
     rsx! {
         Scene {
-            div { class: "camp-name", h1 { "Ajustes" } }
-            // En el sitio del engranaje: el mismo gesto entra y sale.
-            button { r#type: "button", class: "btn btn-icon", aria_label: "Cerrar los ajustes", title: "Cerrar", onclick: move |_| open(Page::Home),
+            div { class: "camp-name", h1 { {t!("Settings")} } }
+            // Where the gear is: the same gesture goes in and out.
+            button { r#type: "button", class: "btn btn-icon", aria_label: t!("Close the settings"), title: t!("Close"), onclick: move |_| open(Page::Home),
                 Icon { svg: icon::CLOSE }
             }
         }
         div { class: "page",
             div { class: "narrow",
                 section {
-                    h2 { "La ventana" }
+                    h2 { {t!("The window")} }
+                    Setting { label: t!("Language"), r#for: "language",
+                        select {
+                            id: "language",
+                            class: "select",
+                            onchange: move |e| speak(&e.value()),
+                            onmounted: move |e| async move {
+                                if SPOKE.swap(false, Ordering::Relaxed) {
+                                    let _ = e.set_focus(true).await;
+                                }
+                            },
+                            for one in Language::ALL {
+                                option { key: "{one.code()}", value: one.code(), lang: one.code(), selected: one == Language::current(), {one.name()} }
+                            }
+                        }
+                    }
                     Setting {
-                        label: "Al cerrarla",
-                        help: "Con un servidor encendido. {tray::STILL_ON}",
+                        label: t!("When you close it"),
+                        help: t!("With a server on. {still_on}", still_on = tr(tray::STILL_ON)),
                         Segments {
-                            label: "Al cerrar la ventana",
-                            options: CLOSING.iter().map(|(_, id, name)| (id.to_string(), name.to_string())).collect::<Vec<_>>(),
+                            label: t!("When you close the window"),
+                            options: CLOSING.iter().map(|(_, id, name)| (id.to_string(), tr(name).to_string())).collect::<Vec<_>>(),
                             value: closing,
                             onchange: move |id: String| {
                                 if let Some(new) = CLOSING.iter().find(|c| c.1 == id) {
@@ -68,11 +96,11 @@ pub fn Prefs() -> Element {
                     }
                     if cfg!(windows) {
                         Setting {
-                            label: "Al minimizarla",
-                            help: "Junto al reloj no ocupa sitio en la barra. Vuelve con un clic en su icono.",
+                            label: t!("When you minimize it"),
+                            help: t!("Next to the clock it takes no room in the taskbar. It comes back with a click on its icon."),
                             Segments {
-                                label: "Al minimizar la ventana",
-                                options: PLACES.iter().map(|(id, name)| (id.to_string(), name.to_string())).collect::<Vec<_>>(),
+                                label: t!("When you minimize the window"),
+                                options: PLACES.iter().map(|(id, name)| (id.to_string(), tr(name).to_string())).collect::<Vec<_>>(),
                                 value: PLACES[usize::from(now.minimize_to_tray)].0,
                                 onchange: move |id: String| _ = change(|p| p.minimize_to_tray = id == PLACES[1].0),
                             }
@@ -80,8 +108,8 @@ pub fn Prefs() -> Element {
                     }
                     if let Some(on) = with_pc() {
                         Switch {
-                            label: "Abrir al encender el PC",
-                            help: "Queda escondida junto al reloj, y los horarios de tus servidores se cumplen sin que la abras.",
+                            label: t!("Open when the PC turns on"),
+                            help: t!("It stays hidden next to the clock, and the schedules of your servers are kept without you opening it."),
                             on,
                             onchange: move |on| {
                                 check(engine().open_with_pc(on, program()));
@@ -89,9 +117,9 @@ pub fn Prefs() -> Element {
                             },
                         }
                     }
-                    Setting { label: "Tamaño", help: "De las letras, los botones y el dibujo.",
+                    Setting { label: t!("Size"), help: t!("Of the letters, the buttons and the drawing."),
                         Segments {
-                            label: "Tamaño",
+                            label: t!("Size"),
                             options: SIZES.iter().map(|n| (n.to_string(), format!("{n} %"))).collect::<Vec<_>>(),
                             value: now.zoom.to_string(),
                             onchange: move |n: String| {
@@ -103,34 +131,34 @@ pub fn Prefs() -> Element {
                         }
                     }
                     Switch {
-                        label: "Dibujos en movimiento",
-                        help: "El fuego, la nieve y los pétalos. Quietos gastan un poco menos de batería.",
+                        label: t!("Moving drawings"),
+                        help: t!("The fire, the snow and the petals. Still, they use a little less battery."),
                         on: now.fire_moves,
                         onchange: move |on| _ = change(|p| p.fire_moves = on),
                     }
                 }
                 section {
-                    h2 { "En este PC" }
+                    h2 { {t!("On this PC")} }
                     if cfg!(windows) {
                         Switch {
-                            label: "Que no se duerma",
-                            help: "Mientras haya un servidor encendido. La pantalla se apaga igual, y puedes dormirlo tú cuando quieras.",
+                            label: t!("Keep it awake"),
+                            help: t!("While a server is on. The screen still turns off, and you can put it to sleep whenever you want."),
                             on: now.stay_awake,
                             onchange: move |on| _ = change(|p| p.stay_awake = on),
                         }
                     }
-                    Setting { label: "Tu carpeta", help: "Los servidores, sus copias y estos ajustes.", code: engine().folder().display().to_string(),
+                    Setting { label: t!("Your folder"), help: t!("The servers, their backups and these settings."), code: engine().folder().display().to_string(),
                         button { r#type: "button", class: "btn", onclick: move |_| reveal(engine().folder()),
                             Icon { svg: icon::FOLDER }
-                            "Abrir la carpeta"
+                            {t!("Open the folder")}
                         }
                     }
                     Usage {}
                 }
                 section {
-                    h2 { "Esta versión" }
-                    Setting { label: "Versión {VERSION}", help: "Actualizar no toca tus servidores.",
-                        button { r#type: "button", class: "btn", onclick: move |_| about::show(), "Buscar una nueva" }
+                    h2 { {t!("This version")} }
+                    Setting { label: t!("Version {it}", it = VERSION), help: t!("Updating doesn't touch your servers."),
+                        button { r#type: "button", class: "btn", onclick: move |_| about::show(), {t!("Look for a new one")} }
                     }
                 }
             }
@@ -138,26 +166,26 @@ pub fn Prefs() -> Element {
     }
 }
 
-/// Lo que ocupa cada cosa. Con mundos grandes tarda un momento en saberse.
+/// What each thing takes up. With large worlds it takes a moment to know.
 #[component]
 fn Usage() -> Element {
     let space = use_resource(|| engine().space());
-    let told = |bytes: u64| if bytes == 0 { "nada".into() } else { words::size(bytes) };
+    let told = |bytes: u64| if bytes == 0 { t!("nothing").into() } else { words::size(bytes) };
     rsx! {
-        Setting { label: "Lo que ocupa", help: "Si las copias pesan mucho, guarda menos desde la pestaña Copias de cada servidor.",
+        Setting { label: t!("What it takes"), help: t!("If the backups take too much, keep fewer from the Backups tab of each server."),
             match &*space.read() {
                 None => rsx! { Wait {} },
-                Some(Err(_)) => rsx! { span { class: "muted", "No se pudo calcular" } },
+                Some(Err(_)) => rsx! { span { class: "muted", {t!("Couldn't work it out")} } },
                 Some(Ok(space)) => rsx! {
                     dl { class: "facts",
-                        dt { "Servidores" }
+                        dt { {t!("Servers")} }
                         dd { {told(space.servers)} }
-                        dt { "Copias" }
+                        dt { {t!("Backups")} }
                         dd { {told(space.backups)} }
-                        dt { "Java y descargas" }
+                        dt { {t!("Java and downloads")} }
                         dd { {told(space.rest)} }
                         if let Some(free) = space.free {
-                            dt { "Libre en el disco" }
+                            dt { {t!("Free on the drive")} }
                             dd { {told(free)} }
                         }
                     }

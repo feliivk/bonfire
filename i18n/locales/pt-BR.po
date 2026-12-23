@@ -1,0 +1,5896 @@
+msgid ""
+msgstr ""
+"Language: pt-BR\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: app/src/about.rs
+msgid "Update to {version}"
+msgstr "Atualizar para a {version}"
+
+#: app/src/about.rs
+msgid "Looking for a new version"
+msgstr "Procurando uma versão nova"
+
+#: app/src/about.rs
+msgid "There is no newer version."
+msgstr "Não há versão mais nova."
+
+#: app/src/about.rs
+msgid "Check again"
+msgstr "Procurar de novo"
+
+#: app/src/about.rs app/src/guest.rs app/src/server.rs app/src/settings.rs app/src/ui.rs
+msgid "Try again"
+msgstr "Tentar de novo"
+
+#: app/src/about.rs
+msgid "Version {version} is here"
+msgstr "A versão {version} chegou"
+
+#: app/src/about.rs
+msgid "Turn off and update"
+msgstr "Desligar e atualizar"
+
+#: app/src/about.rs app/src/addons.rs app/src/settings.rs
+msgid "Update"
+msgstr "Atualizar"
+
+#: app/src/about.rs
+msgid "Download it"
+msgstr "Baixar"
+
+#: app/src/about.rs
+msgid "Installing the new version. The window closes and opens again by itself."
+msgstr "Instalando a versão nova. A janela fecha e abre de novo sozinha."
+
+#: app/src/about.rs
+msgid "Your servers, their backups and your settings are in a single folder on this PC. Updating doesn't touch them."
+msgstr "Seus servidores, as cópias deles e suas configurações ficam numa única pasta neste PC. Atualizar não mexe neles."
+
+#: app/src/about.rs app/src/instance.rs app/src/prefs.rs app/src/settings.rs
+msgid "Open the folder"
+msgstr "Abrir a pasta"
+
+#: app/src/about.rs
+msgid "Free software (AGPL-3.0)."
+msgstr "Software livre (AGPL-3.0)."
+
+#: app/src/about.rs
+msgid "See the code"
+msgstr "Ver o código"
+
+#: app/src/about.rs
+msgid "Licenses of fonts, icons and libraries"
+msgstr "Licenças de fontes, ícones e bibliotecas"
+
+#: app/src/about.rs app/src/addons.rs app/src/app.rs app/src/backups.rs app/src/instance.rs app/src/kit.rs app/src/players.rs app/src/prefs.rs
+msgid "Close"
+msgstr "Fechar"
+
+#: app/src/addons.rs
+msgid "A mod that another one needs is missing"
+msgstr "Falta um mod de que outro precisa"
+
+#: app/src/addons.rs
+msgid "A plugin that another one needs is missing"
+msgstr "Falta um plugin de que outro precisa"
+
+#: app/src/addons.rs
+msgid "{n} mods that others need are missing"
+msgstr "Faltam {n} mods de que outros precisam"
+
+#: app/src/addons.rs
+msgid "{n} plugins that others need are missing"
+msgstr "Faltam {n} plugins de que outros precisam"
+
+#: app/src/addons.rs
+msgid "Installed"
+msgstr "Instalados"
+
+#: app/src/addons.rs
+msgid "Installed ({n})"
+msgstr "Instalados ({n})"
+
+#: app/src/addons.rs app/src/allowlist.rs
+msgid "Add"
+msgstr "Adicionar"
+
+#: app/src/addons.rs
+msgid "Just downloaded"
+msgstr "Recém-baixados"
+
+#: app/src/addons.rs app/src/allowlist.rs
+msgid "Adding"
+msgstr "Adicionando"
+
+#: app/src/addons.rs
+msgid "Add all {n}"
+msgstr "Adicionar os {n}"
+
+#: app/src/addons.rs
+msgid "To change it, turn off the server first"
+msgstr "Para mudar, desligue o servidor primeiro"
+
+#: app/src/addons.rs
+msgid "Not recognized"
+msgstr "Não reconhecidos"
+
+#: app/src/addons.rs
+msgid "There are none yet. What you add shows up here with its version and its page."
+msgstr "Ainda não há nenhum. O que você adicionar aparece aqui com a versão e a página."
+
+#: app/src/addons.rs
+msgid "Add mods"
+msgstr "Adicionar mods"
+
+#: app/src/addons.rs
+msgid "Add plugins"
+msgstr "Adicionar plugins"
+
+#: app/src/addons.rs
+msgid "Mods and modpacks"
+msgstr "Mods e modpacks"
+
+#: app/src/addons.rs
+msgid ".jar files"
+msgstr "Arquivos .jar"
+
+#: app/src/addons.rs app/src/import.rs app/src/renew.rs
+msgid "Choose the file"
+msgstr "Escolher o arquivo"
+
+#: app/src/addons.rs
+msgid "They are not on Modrinth or among those of your other launchers."
+msgstr "Eles não estão no Modrinth nem entre os dos seus outros launchers."
+
+#: app/src/addons.rs
+msgid "Without it, the server may not turn on."
+msgstr "Sem isso, o servidor pode não ligar."
+
+#: app/src/addons.rs
+msgid "needed by {names}"
+msgstr "necessário para {names}"
+
+#: app/src/addons.rs
+msgid "It's not known which page {count} came from. It can be found out from the contents of the file."
+msgstr "Não se sabe de qual página vieram {count}. Dá para descobrir pelo conteúdo do arquivo."
+
+#: app/src/addons.rs app/src/shop.rs
+msgid "Searching"
+msgstr "Procurando"
+
+#: app/src/addons.rs
+msgid "Recognize them"
+msgstr "Reconhecer"
+
+#: app/src/addons.rs
+msgid "To play you also need to install {names}. Your friends will see it in their bonfire."
+msgstr "Para jogar também é preciso instalar {names}. Seus amigos vão ver isso no bonfire deles."
+
+#: app/src/addons.rs
+msgid "Filter the installed ones"
+msgstr "Filtrar os instalados"
+
+#: app/src/addons.rs
+msgid "Filter by name or author"
+msgstr "Filtrar por nome ou autor"
+
+#: app/src/addons.rs
+msgid "Look for new versions"
+msgstr "Procurar versões novas"
+
+#: app/src/addons.rs
+msgid "A mod, or a whole modpack"
+msgstr "Um mod ou um modpack inteiro"
+
+#: app/src/addons.rs
+msgid "From a file"
+msgstr "De um arquivo"
+
+#: app/src/addons.rs
+msgid "To change them, turn off the server first."
+msgstr "Para mudar, desligue o servidor primeiro."
+
+#: app/src/addons.rs
+msgid "There is nothing new for now."
+msgstr "Não há nada novo por enquanto."
+
+#: app/src/addons.rs
+msgid "{one} was updated."
+msgstr "{one} foi atualizado."
+
+#: app/src/addons.rs
+msgid "{names} were updated."
+msgstr "{names} foram atualizados."
+
+#: app/src/addons.rs
+msgid "The ones from CurseForge are updated from its page."
+msgstr "Os do CurseForge são atualizados pela página dele."
+
+#: app/src/addons.rs
+msgid "None match “{text}”."
+msgstr "Nenhum combina com “{text}”."
+
+#: app/src/addons.rs app/src/create.rs app/src/instance.rs app/src/settings.rs
+msgid "Name"
+msgstr "Nome"
+
+#: app/src/addons.rs app/src/guest.rs app/src/packs.rs app/src/settings.rs
+msgid "Version"
+msgstr "Versão"
+
+#: app/src/addons.rs
+msgid "Last modified"
+msgstr "Última modificação"
+
+#: app/src/addons.rs
+msgid "Provider"
+msgstr "Fornecedor"
+
+#: app/src/addons.rs
+msgid "In use"
+msgstr "Em uso"
+
+#: app/src/addons.rs
+msgid "Off: not found for {version}"
+msgstr "Desligado: não encontrado para a {version}"
+
+#: app/src/addons.rs
+msgid "Off: it's only for playing"
+msgstr "Desligado: só serve para jogar"
+
+#: app/src/addons.rs
+msgid "Not given"
+msgstr "Não informado"
+
+#: app/src/addons.rs
+msgid "Use {title}"
+msgstr "Usar {title}"
+
+#: app/src/addons.rs
+msgid "Turn it off without removing it"
+msgstr "Desligar sem remover"
+
+#: app/src/addons.rs
+msgid "Use it again"
+msgstr "Voltar a usar"
+
+#: app/src/addons.rs
+msgid "By {author}, on {site}"
+msgstr "De {author}, no {site}"
+
+#: app/src/addons.rs
+msgid "By {author}"
+msgstr "De {author}"
+
+#: app/src/addons.rs
+msgid "{title} is now in your server, with another one it needs."
+msgstr "{title} já está no seu servidor, junto com outro de que precisa."
+
+#: app/src/addons.rs
+msgid "{title} is now in your server, with {n} others it needs."
+msgstr "{title} já está no seu servidor, junto com mais {n} de que precisa."
+
+#: app/src/addons.rs
+msgid "Its page was not found. Just in case, expect that your friends need to install it too."
+msgstr "A página dele não foi encontrada. Por garantia, conte que seus amigos também precisam instalar."
+
+#: app/src/addons.rs
+msgid "Your friends need to install it too."
+msgstr "Seus amigos também precisam instalar."
+
+#: app/src/addons.rs
+msgid "It's enough to have it in the server."
+msgstr "Basta ter no servidor."
+
+#: app/src/addons.rs
+msgid "Another mod needs it."
+msgstr "Outro mod precisa dele."
+
+#: app/src/addons.rs
+msgid "Another plugin needs it."
+msgstr "Outro plugin precisa dele."
+
+#: app/src/addons.rs
+msgid "Description"
+msgstr "Descrição"
+
+#: app/src/addons.rs
+msgid "Its file has no description."
+msgstr "O arquivo não tem descrição."
+
+#: app/src/addons.rs
+msgid "To update it, download the new version from its page: it will show up in this tab."
+msgstr "Para atualizar, baixe a versão nova pela página dele: ela vai aparecer nesta aba."
+
+#: app/src/addons.rs app/src/packs.rs app/src/renew.rs app/src/scratch.rs
+msgid "Couldn't look them up"
+msgstr "Não foi possível consultar"
+
+#: app/src/addons.rs app/src/packs.rs app/src/renew.rs app/src/scratch.rs
+msgid "Looking for versions"
+msgstr "Procurando versões"
+
+#: app/src/addons.rs
+msgid "There are none for this server"
+msgstr "Não há nenhuma para este servidor"
+
+#: app/src/addons.rs
+msgid "Its author only lets people download it from its page. When you have it, it will show up in this tab."
+msgstr "O autor só deixa baixar pela própria página. Quando você tiver o arquivo, ele vai aparecer nesta aba."
+
+#: app/src/addons.rs
+msgid "To change it, turn off the server first."
+msgstr "Para mudar, desligue o servidor primeiro."
+
+#: app/src/addons.rs app/src/packs.rs app/src/renew.rs app/src/scratch.rs
+msgid "Check your internet connection."
+msgstr "Verifique sua conexão com a internet."
+
+#: app/src/addons.rs app/src/allowlist.rs app/src/instance.rs
+msgid "Remove"
+msgstr "Remover"
+
+#: app/src/addons.rs app/src/settings.rs
+msgid "Downloading"
+msgstr "Baixando"
+
+#: app/src/addons.rs app/src/renew.rs
+msgid "Change version"
+msgstr "Mudar de versão"
+
+#: app/src/addons.rs
+msgid "the one you have"
+msgstr "a que você tem"
+
+#: app/src/addons.rs
+msgid "Search mods for {version}"
+msgstr "Procurar mods para a {version}"
+
+#: app/src/addons.rs
+msgid "Search plugins for {version}"
+msgstr "Procurar plugins para a {version}"
+
+#: app/src/addons.rs
+msgid "Name or what it does"
+msgstr "Nome ou para que serve, em inglês"
+
+#: app/src/addons.rs
+msgid "Opens in your browser. What you download shows up here."
+msgstr "Abre no seu navegador. O que você baixar aparece aqui."
+
+#: app/src/addons.rs app/src/packs.rs
+msgid "Search on CurseForge"
+msgstr "Procurar no CurseForge"
+
+#: app/src/addons.rs
+msgid "None match “{text}” on {version}. Try another word."
+msgstr "Nenhum combina com “{text}” na {version}. Tente outra palavra."
+
+#: app/src/addons.rs
+msgid "They are made by other people: only add the ones you know or that have many downloads."
+msgstr "São feitos por outras pessoas: adicione só os que você conhece ou que têm muitos downloads."
+
+#: app/src/addons.rs
+msgid "What you download from CurseForge with your browser shows up in this tab, ready to add."
+msgstr "O que você baixar do CurseForge com o navegador aparece nesta aba, pronto para adicionar."
+
+#: app/src/advanced.rs
+msgid "Choose the java program"
+msgstr "Escolher o programa java"
+
+#: app/src/advanced.rs
+msgid "What you leave empty is decided by bonfire. Changes apply the next time it turns on."
+msgstr "O que você deixar vazio o bonfire decide. As mudanças valem na próxima vez que ligar."
+
+#: app/src/advanced.rs
+msgid "The program that opens the server."
+msgstr "O programa que abre o servidor."
+
+#: app/src/advanced.rs app/src/renew.rs
+msgid "Choose"
+msgstr "Escolher"
+
+#: app/src/advanced.rs
+msgid "Java options"
+msgstr "Opções do Java"
+
+#: app/src/advanced.rs
+msgid "Memory doesn't go here: it's changed in General."
+msgstr "A memória não vai aqui: ela se muda em Geral."
+
+#: app/src/advanced.rs
+msgid "What is turned on"
+msgstr "O que é ligado"
+
+#: app/src/advanced.rs
+msgid "The .jar file, or the class and its option files."
+msgstr "O arquivo .jar, ou a classe e os arquivos de opções dela."
+
+#: app/src/advanced.rs
+msgid "Server arguments"
+msgstr "Argumentos do servidor"
+
+#: app/src/advanced.rs
+msgid "They go at the end of the command."
+msgstr "Vão no final do comando."
+
+#: app/src/advanced.rs
+msgid "None"
+msgstr "Nenhum"
+
+#: app/src/advanced.rs
+msgid "The whole command"
+msgstr "O comando inteiro"
+
+#: app/src/advanced.rs
+msgid "Copy"
+msgstr "Copiar"
+
+#: app/src/advanced.rs
+msgid "Go back to the recommended"
+msgstr "Voltar ao recomendado"
+
+#: app/src/advanced.rs
+msgid "Everything in server.properties, without opening the file."
+msgstr "Tudo o que há no server.properties, sem abrir o arquivo."
+
+#: app/src/advanced.rs
+msgid "Filter the properties"
+msgstr "Filtrar as propriedades"
+
+#: app/src/advanced.rs
+msgid "Filter: flight, pvp, distance"
+msgstr "Filtrar: voo, pvp, distância"
+
+#: app/src/advanced.rs
+msgid "They show up when the server finishes installing."
+msgstr "Elas aparecem quando o servidor termina de instalar."
+
+#: app/src/advanced.rs
+msgid "No properties match “{text}”."
+msgstr "Nenhuma propriedade combina com “{text}”."
+
+#: app/src/allowlist.rs
+msgid "You couldn't join"
+msgstr "Você não conseguiu entrar"
+
+#: app/src/allowlist.rs
+msgid "Your player, {name}, is not in the allowlist."
+msgstr "Seu jogador, {name}, não está na lista branca."
+
+#: app/src/allowlist.rs
+msgid "{friend} couldn't join"
+msgstr "{friend} não conseguiu entrar"
+
+#: app/src/allowlist.rs
+msgid "They play as {name}, which is not in the allowlist."
+msgstr "Joga como {name}, que não está na lista branca."
+
+#: app/src/allowlist.rs
+msgid "{name} couldn't join"
+msgstr "{name} não conseguiu entrar"
+
+#: app/src/allowlist.rs
+msgid "They are not in the allowlist."
+msgstr "Não está na lista branca."
+
+#: app/src/allowlist.rs
+msgid "Not now"
+msgstr "Agora não"
+
+#: app/src/allowlist.rs
+msgid "Let them in"
+msgstr "Deixar entrar"
+
+#: app/src/allowlist.rs
+msgid "With their Minecraft name. Anyone left out also shows up above, so you can let them in."
+msgstr "Com o nome do Minecraft. Quem ficar de fora também aparece em cima, para você liberar a entrada."
+
+#: app/src/allowlist.rs
+msgid "To change it, turn on the server: it's Minecraft that looks up each account."
+msgstr "Para mudar, ligue o servidor: é o Minecraft que procura cada conta."
+
+#: app/src/allowlist.rs
+msgid "Who is in the list"
+msgstr "Quem está na lista"
+
+#: app/src/allowlist.rs
+msgid "Nobody yet."
+msgstr "Ninguém ainda."
+
+#: app/src/allowlist.rs
+msgid "Remove {name} from the list"
+msgstr "Remover {name} da lista"
+
+#: app/src/allowlist.rs
+msgid "Name in Minecraft"
+msgstr "Nome no Minecraft"
+
+#: app/src/app.rs
+msgid "That server is gone. You can delete its shortcut from the desktop."
+msgstr "Esse servidor não existe mais. Você pode apagar o atalho dele da área de trabalho."
+
+#: app/src/app.rs app/src/home.rs app/src/prefs.rs
+msgid "Servers"
+msgstr "Servidores"
+
+#: app/src/app.rs
+msgid "Version and updates"
+msgstr "Versão e atualizações"
+
+#: app/src/app.rs app/src/home.rs
+msgid "From your friends"
+msgstr "Dos seus amigos"
+
+#: app/src/app.rs app/src/home.rs app/src/import.rs app/src/packs.rs app/src/scratch.rs
+msgid "Create server"
+msgstr "Criar servidor"
+
+#: app/src/app.rs app/src/guest.rs app/src/home.rs
+msgid "Join with a code"
+msgstr "Entrar com um código"
+
+#: app/src/app.rs
+msgid "Something went wrong"
+msgstr "Algo deu errado"
+
+#: app/src/app.rs app/src/guest.rs app/src/renew.rs
+msgid "Got it"
+msgstr "Entendi"
+
+#: app/src/app.rs
+msgid "First, bonfire saves the world and turns off {names}."
+msgstr "Antes, o bonfire salva o mundo e desliga {names}."
+
+#: app/src/app.rs
+msgid "First, what {names} is doing gets finished."
+msgstr "Antes, termina o que está sendo feito em {names}."
+
+#: app/src/app.rs
+msgid "The installation of {names} is left half done, and you can go on with it when you come back."
+msgstr "A instalação de {names} fica pela metade, e você pode continuar quando voltar."
+
+#: app/src/app.rs
+msgid "One person is playing, and they will be disconnected."
+msgstr "Há uma pessoa jogando, e ela vai ser desconectada."
+
+#: app/src/app.rs
+msgid "{n} people are playing, and they will be disconnected."
+msgstr "Há {n} pessoas jogando, e elas vão ser desconectadas."
+
+#: app/src/app.rs
+msgid "You are playing in {names}, and the game will be cut off."
+msgstr "Você está jogando em {names}, e a partida vai ser interrompida."
+
+#: app/src/app.rs
+msgid "Close bonfire?"
+msgstr "Fechar o bonfire?"
+
+#: app/src/app.rs
+msgid "Always do what I choose now. It can be changed in Settings."
+msgstr "Fazer sempre o que eu escolher agora. Dá para mudar em Configurações."
+
+#: app/src/app.rs app/src/home.rs app/src/instance.rs app/src/play.rs app/src/players.rs app/src/renew.rs app/src/server.rs app/src/ui.rs
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: app/src/app.rs
+msgid "Saving"
+msgstr "Salvando"
+
+#: app/src/app.rs app/src/tray.rs
+msgid "Turn off and close"
+msgstr "Desligar e fechar"
+
+#: app/src/backups.rs
+msgid "Made by you"
+msgstr "Feita por você"
+
+#: app/src/backups.rs
+msgid "Automatic"
+msgstr "Automática"
+
+#: app/src/backups.rs
+msgid "Before a change"
+msgstr "Antes de uma mudança"
+
+#: app/src/backups.rs
+msgid "It's the one from {when}. The world as it is now is saved in another one first, in case you change your mind."
+msgstr "É a de {when}. Antes, o mundo como está agora é salvo em outra, caso você se arrependa."
+
+#: app/src/backups.rs
+msgid "It's the one from {when}, when the modpack had another version."
+msgstr "É a de {when}, quando o modpack tinha outra versão."
+
+#: app/src/backups.rs
+msgid "It's the one from {when}, when the modpack was on {version}."
+msgstr "É a de {when}, quando o modpack estava na {version}."
+
+#: app/src/backups.rs
+msgid "With today's mods, that world can lose things."
+msgstr "Com os mods de hoje, esse mundo pode perder coisas."
+
+#: app/src/backups.rs
+msgid "To get back the mods of that time as well, use “Go back” in Mods."
+msgstr "Para recuperar também os mods daquela época, use “Voltar” em Mods."
+
+#: app/src/backups.rs
+msgid "The world as it is now is saved in another one first."
+msgstr "Antes, o mundo como está agora é salvo em outra cópia."
+
+#: app/src/backups.rs
+msgid "The one from {when}. It goes to the recycle bin of your PC, so you can get it back from there."
+msgstr "A de {when}. Ela vai para a lixeira do seu PC, então dá para recuperar por lá."
+
+#: app/src/backups.rs
+msgid "It has the world from before changing the modpack: without it, “Go back” no longer works."
+msgstr "Ela tem o mundo de antes de mudar o modpack: sem ela, “Voltar” não funciona mais."
+
+#: app/src/backups.rs
+msgid "Go back anyway?"
+msgstr "Voltar mesmo assim?"
+
+#: app/src/backups.rs
+msgid "What is there now couldn't be backed up. {why} If you go on, it's not deleted: it's kept apart, in another folder."
+msgstr "Não foi possível fazer uma cópia do que há agora. {why} Se você continuar, nada é apagado: fica separado, em outra pasta."
+
+#: app/src/backups.rs
+msgid "Go back anyway"
+msgstr "Voltar mesmo assim"
+
+#: app/src/backups.rs app/src/renew.rs
+msgid "Going back"
+msgstr "Voltando"
+
+#: app/src/backups.rs
+msgid "Backups of the world"
+msgstr "Cópias do mundo"
+
+#: app/src/backups.rs app/src/instance.rs
+msgid "Copying"
+msgstr "Copiando"
+
+#: app/src/backups.rs
+msgid "Make a backup"
+msgstr "Fazer uma cópia"
+
+#: app/src/backups.rs
+msgid "The last automatic backup didn't work"
+msgstr "A última cópia automática falhou"
+
+#: app/src/backups.rs
+msgid "There are none yet. They can be made with the server on: nobody has to leave."
+msgstr "Ainda não há nenhuma. Dá para fazer com o servidor ligado: ninguém precisa sair."
+
+#: app/src/backups.rs
+msgid "To go back to a backup, turn off the server first."
+msgstr "Para voltar a uma cópia, desligue o servidor primeiro."
+
+#: app/src/backups.rs
+msgid "{reason}, version {version}, {size}"
+msgstr "{reason}, versão {version}, {size}"
+
+#: app/src/backups.rs
+msgid "Go back to this one"
+msgstr "Voltar a esta"
+
+#: app/src/backups.rs
+msgid "Delete the backup from {when}"
+msgstr "Apagar a cópia de {when}"
+
+#: app/src/backups.rs app/src/instance.rs app/src/settings.rs
+msgid "Delete"
+msgstr "Apagar"
+
+#: app/src/backups.rs
+msgid "Automatic backups"
+msgstr "Cópias automáticas"
+
+#: app/src/backups.rs
+msgid "How often"
+msgstr "Com que frequência"
+
+#: app/src/backups.rs
+msgid "Only if someone has played since the last one."
+msgstr "Só se alguém tiver jogado desde a última."
+
+#: app/src/backups.rs
+msgid "Every hour"
+msgstr "A cada hora"
+
+#: app/src/backups.rs
+msgid "Every 3 hours"
+msgstr "A cada 3 horas"
+
+#: app/src/backups.rs
+msgid "Every 6 hours"
+msgstr "A cada 6 horas"
+
+#: app/src/backups.rs
+msgid "Every 12 hours"
+msgstr "A cada 12 horas"
+
+#: app/src/backups.rs
+msgid "Every day"
+msgstr "Todo dia"
+
+#: app/src/backups.rs
+msgid "Never"
+msgstr "Nunca"
+
+#: app/src/backups.rs
+msgid "How many are kept"
+msgstr "Quantas ficam guardadas"
+
+#: app/src/backups.rs
+msgid "The ones you make are not deleted by themselves."
+msgstr "As que você faz não são apagadas sozinhas."
+
+#: app/src/backups.rs
+msgid "How many automatic backups are kept"
+msgstr "Quantas cópias automáticas ficam guardadas"
+
+#: app/src/backups.rs
+msgid "They are on the same drive as the world. To have one outside this PC, use “Export”, in Settings."
+msgstr "Elas ficam no mesmo disco que o mundo. Para ter uma fora deste PC, use “Exportar”, em Configurações."
+
+#: app/src/backups.rs
+msgid "Go back to this backup?"
+msgstr "Voltar a esta cópia?"
+
+#: app/src/backups.rs
+msgid "Go back to this backup"
+msgstr "Voltar a esta cópia"
+
+#: app/src/backups.rs
+msgid "Restoring"
+msgstr "Restaurando"
+
+#: app/src/backups.rs
+msgid "You went back to that backup"
+msgstr "Você voltou a essa cópia"
+
+#: app/src/backups.rs
+msgid "What was there before is now in “{file}”, inside the server's folder. Delete it when you no longer need it."
+msgstr "O que havia antes ficou em “{file}”, dentro da pasta do servidor. Apague quando não precisar mais."
+
+#: app/src/backups.rs
+msgid "Show the folder"
+msgstr "Mostrar a pasta"
+
+#: app/src/backups.rs
+msgid "Delete this backup?"
+msgstr "Apagar esta cópia?"
+
+#: app/src/backups.rs app/src/instance.rs
+msgid "Deleting"
+msgstr "Apagando"
+
+#: app/src/console.rs
+msgid "Which lines are shown"
+msgstr "Quais linhas aparecem"
+
+#: app/src/console.rs engine/profiles/minecraft.toml
+msgid "Everything"
+msgstr "Tudo"
+
+#: app/src/console.rs
+msgid "Warnings and errors"
+msgstr "Avisos e erros"
+
+#: app/src/console.rs
+msgid "Copy all"
+msgstr "Copiar tudo"
+
+#: app/src/console.rs
+msgid "Server console"
+msgstr "Console do servidor"
+
+#: app/src/console.rs
+msgid "What the server says shows up here once you turn it on."
+msgstr "O que o servidor diz aparece aqui quando você o ligar."
+
+#: app/src/console.rs
+msgid "No warnings or errors."
+msgstr "Nenhum aviso nem erro."
+
+#: app/src/console.rs
+msgid "Command for the server"
+msgstr "Comando para o servidor"
+
+#: app/src/console.rs
+msgid "Type a command, such as “time set day”"
+msgstr "Digite um comando, como “time set day”"
+
+#: app/src/console.rs
+msgid "Turn it on to write to it"
+msgstr "Ligue para poder escrever"
+
+#: app/src/console.rs
+msgid "Send"
+msgstr "Enviar"
+
+#: app/src/create.rs
+msgid "From scratch"
+msgstr "Do zero"
+
+#: app/src/create.rs app/src/import.rs app/src/renew.rs app/src/settings.rs
+msgid "Modpack"
+msgstr "Modpack"
+
+#: app/src/create.rs app/src/import.rs
+msgid "Import"
+msgstr "Importar"
+
+#: app/src/create.rs
+msgid "Game"
+msgstr "Jogo"
+
+#: app/src/create.rs
+msgid "A new server"
+msgstr "Um servidor novo"
+
+#: app/src/create.rs
+msgid "How to start"
+msgstr "Como começar"
+
+#: app/src/create.rs
+msgid "The one your friends will see"
+msgstr "É o que seus amigos vão ver"
+
+#: app/src/create.rs
+msgid "Give it a name."
+msgstr "Dê um nome."
+
+#: app/src/create.rs
+msgid "You can change it later."
+msgstr "Dá para mudar depois."
+
+#: app/src/create.rs app/src/settings.rs app/src/ui.rs
+msgid "Color of the fire"
+msgstr "Cor do fogo"
+
+#: app/src/create.rs app/src/instance.rs app/src/ui.rs
+msgid "Landscape"
+msgstr "Paisagem"
+
+#: app/src/create.rs
+msgid "More options"
+msgstr "Mais opções"
+
+#: app/src/create.rs
+msgid "Group and memory"
+msgstr "Grupo e memória"
+
+#: app/src/create.rs app/src/friends.rs app/src/settings.rs app/src/ui.rs
+msgid "Memory"
+msgstr "Memória"
+
+#: app/src/create.rs app/src/settings.rs
+msgid "The most it can use. Leave room for your own game."
+msgstr "O máximo que pode usar. Deixe espaço para o seu próprio jogo."
+
+#: app/src/create.rs
+msgid "I accept {terms}."
+msgstr "Aceito {terms}."
+
+#: app/src/create.rs
+msgid "Unless you accept them, the server doesn't start."
+msgstr "Sem aceitar, o servidor não inicia."
+
+#: app/src/friends.rs
+msgid "When you invite someone they show up here. You can see if they are playing, how their connection is doing and what you let them do."
+msgstr "Quando você convidar alguém, a pessoa aparece aqui. Dá para ver se está jogando, como está a conexão dela e o que você deixa ela fazer."
+
+#: app/src/friends.rs
+msgid "Latest"
+msgstr "Novidades"
+
+#: app/src/friends.rs
+msgid "Invite a friend"
+msgstr "Convide um amigo"
+
+#: app/src/friends.rs
+msgid "Their name or nickname"
+msgstr "Nome ou apelido"
+
+#: app/src/friends.rs
+msgid "Inviting"
+msgstr "Convidando"
+
+#: app/src/friends.rs
+msgid "Invite"
+msgstr "Convidar"
+
+#: app/src/friends.rs
+msgid "Type a name, to know whose code it is."
+msgstr "Escreva um nome, para saber de quem é o código."
+
+#: app/src/friends.rs
+msgid "Each friend gets their own code, which only works on one PC."
+msgstr "Cada amigo recebe o próprio código, que só serve em um PC."
+
+#: app/src/friends.rs
+msgid "Playing"
+msgstr "Jogando"
+
+#: app/src/friends.rs
+msgid "Playing as {player}"
+msgstr "Jogando como {player}"
+
+#: app/src/friends.rs
+msgid "Connected, not in the game"
+msgstr "Online, fora do jogo"
+
+#: app/src/friends.rs app/src/guest.rs app/src/words.rs
+msgid "Offline"
+msgstr "Offline"
+
+#: app/src/friends.rs
+msgid "Hasn't used their code yet"
+msgstr "Ainda não usou o código"
+
+#: app/src/friends.rs
+msgid "{pack}, for {game} {version}"
+msgstr "{pack}, para {game} {version}"
+
+#: app/src/friends.rs
+msgid "Come play on “{name}” ({what}).\n\nOpen bonfire, choose “Join with a code” and paste this:\n\n{code}"
+msgstr "Venha jogar em “{name}” ({what}).\n\nAbra o bonfire, escolha “Entrar com um código” e cole isto:\n\n{code}"
+
+#: app/src/friends.rs
+msgid "Their code is now tied to their PC and is no use to anyone else. If they change PC, remove their access and invite them again."
+msgstr "O código já ficou ligado ao PC dessa pessoa e não serve para mais ninguém. Se ela trocar de PC, tire o acesso e convide de novo."
+
+#: app/src/friends.rs
+msgid "Send them the message any way you like. If they don't have bonfire, send them the program too."
+msgstr "Envie a mensagem como quiser. Se a pessoa não tiver o bonfire, envie o programa também."
+
+#: app/src/friends.rs
+msgid "Copy message"
+msgstr "Copiar mensagem"
+
+#: app/src/friends.rs
+msgid "Copy only the code"
+msgstr "Copiar só o código"
+
+#: app/src/friends.rs
+msgid "Show the program"
+msgstr "Mostrar o programa"
+
+#: app/src/friends.rs
+msgid "Couldn't get their code ready."
+msgstr "Não foi possível preparar o código."
+
+#: app/src/friends.rs
+msgid "Getting their code ready"
+msgstr "Preparando o código"
+
+#: app/src/friends.rs
+msgid "They now join as “{new}”, but “{old}” is still the operator."
+msgstr "Agora entra como “{new}”, mas quem é operador ainda é “{old}”."
+
+#: app/src/friends.rs
+msgid "Move the permission to “{new}”"
+msgstr "Passar a permissão para “{new}”"
+
+#: app/src/friends.rs
+msgid "Can turn on the server"
+msgstr "Pode ligar o servidor"
+
+#: app/src/friends.rs
+msgid "From their bonfire, as long as yours is open."
+msgstr "Pelo bonfire dessa pessoa, desde que o seu esteja aberto."
+
+#: app/src/friends.rs
+msgid "Is an operator"
+msgstr "Permissão de operador"
+
+#: app/src/friends.rs
+msgid "Can use commands inside the game, such as changing the game mode or kicking someone."
+msgstr "Pode usar comandos dentro do jogo, como mudar o modo de jogo ou expulsar alguém."
+
+#: app/src/friends.rs
+msgid "Remove access"
+msgstr "Tirar acesso"
+
+#: app/src/friends.rs
+msgid "Remove {name}'s access?"
+msgstr "Tirar o acesso de {name}?"
+
+#: app/src/friends.rs
+msgid "They are playing and will be disconnected at once. To come back they will need another code."
+msgstr "A pessoa está jogando e vai sair na hora. Para voltar, vai precisar de outro código."
+
+#: app/src/friends.rs
+msgid "Their code will stop working. To come back they will need another one."
+msgstr "O código vai parar de funcionar. Para voltar, a pessoa vai precisar de outro."
+
+#: app/src/friends.rs app/src/instance.rs app/src/players.rs
+msgid "Removing"
+msgstr "Removendo"
+
+#: app/src/friends.rs
+msgid "To join yourself"
+msgstr "Para você entrar"
+
+#: app/src/friends.rs app/src/guest.rs
+msgid "Copy address"
+msgstr "Copiar endereço"
+
+#: app/src/friends.rs
+msgid "“{new}” joined from this PC, and the operator is “{old}”."
+msgstr "“{new}” entrou por este PC, e quem é operador é “{old}”."
+
+#: app/src/friends.rs
+msgid "“{new}” is me too"
+msgstr "“{new}” sou eu também"
+
+#: app/src/friends.rs
+msgid "“{new}” joined from this PC, and also joins with {friend}'s invitation."
+msgstr "“{new}” entrou por este PC, e também entra com o convite de {friend}."
+
+#: app/src/friends.rs
+msgid "“{new}” is me"
+msgstr "“{new}” sou eu"
+
+#: app/src/friends.rs
+msgid "I am an operator"
+msgstr "Tenho poder de operador"
+
+#: app/src/friends.rs
+msgid "You can use commands inside the game."
+msgstr "Você pode usar comandos dentro do jogo."
+
+#: app/src/friends.rs app/src/tray.rs
+msgid "Open"
+msgstr "Abrir"
+
+#: app/src/friends.rs
+msgid "Taken on this PC"
+msgstr "Em uso neste PC"
+
+#: app/src/friends.rs
+msgid "How it's going"
+msgstr "Como vai"
+
+#: app/src/friends.rs app/src/import.rs app/src/words.rs
+msgid "On"
+msgstr "Ligado"
+
+#: app/src/friends.rs
+msgid "{size} of {memory}"
+msgstr "{size} de {memory}"
+
+#: app/src/friends.rs
+msgid "Processor"
+msgstr "Processador"
+
+#: app/src/friends.rs
+msgid "Reaches your friends"
+msgstr "Chega aos seus amigos"
+
+#: app/src/guest.rs
+msgid "Paste here the code your friend sent you."
+msgstr "Cole aqui o código que seu amigo enviou."
+
+#: app/src/guest.rs
+msgid "Your friend's code"
+msgstr "O código do seu amigo"
+
+#: app/src/guest.rs
+msgid "Paste the code here"
+msgstr "Cole o código aqui"
+
+#: app/src/guest.rs
+msgid "Paste"
+msgstr "Colar"
+
+#: app/src/guest.rs
+msgid "Join"
+msgstr "Entrar"
+
+#: app/src/guest.rs
+msgid "Asking"
+msgstr "Pedindo"
+
+#: app/src/guest.rs app/src/home.rs app/src/instance.rs app/src/server.rs
+msgid "Turn on"
+msgstr "Ligar"
+
+#: app/src/guest.rs
+msgid "You can no longer join"
+msgstr "Você não pode mais entrar"
+
+#: app/src/guest.rs
+msgid "Remove from the list"
+msgstr "Remover da lista"
+
+#: app/src/guest.rs
+msgid "Your friend's PC can't be reached"
+msgstr "Sem contato com o PC do seu amigo"
+
+#: app/src/guest.rs
+msgid "It may be off, or have bonfire closed. It keeps trying by itself every little while."
+msgstr "Pode estar desligado ou com o bonfire fechado. Ele continua tentando sozinho de tempos em tempos."
+
+#: app/src/guest.rs
+msgid "The server is off. Ask your friend to turn it on, or to let you turn it on."
+msgstr "O servidor está desligado. Peça ao seu amigo para ligar, ou para deixar você ligar."
+
+#: app/src/guest.rs
+msgid "The code is now tied to this PC: it's no use to anyone else."
+msgstr "O código já ficou ligado a este PC: não serve para mais ninguém."
+
+#: app/src/guest.rs
+msgid "You won't hear the voice chat"
+msgstr "Você não vai ouvir o chat de voz"
+
+#: app/src/guest.rs
+msgid "Another server or program on this PC uses the port it needs. As soon as you close it, the voice chat comes back by itself."
+msgstr "Outro servidor ou programa neste PC usa a porta de que ele precisa. Assim que você fechar, o chat de voz volta sozinho."
+
+#: app/src/guest.rs
+msgid "Before joining, install the modpack"
+msgstr "Antes de entrar, instale o modpack"
+
+#: app/src/guest.rs
+msgid "{pack}, for Minecraft {version}."
+msgstr "{pack}, para Minecraft {version}."
+
+#: app/src/guest.rs app/src/settings.rs
+msgid "See its page"
+msgstr "Ver a página"
+
+#: app/src/guest.rs
+msgid "To join"
+msgstr "Para entrar"
+
+#: app/src/guest.rs
+msgid "Leave bonfire open while you play: it's what connects you."
+msgstr "Deixe o bonfire aberto enquanto joga: é ele que conecta você."
+
+#: app/src/guest.rs
+msgid "The address will show up here once you are connected."
+msgstr "O endereço vai aparecer aqui quando a conexão for feita."
+
+#: app/src/guest.rs
+msgid "Your connection"
+msgstr "Sua conexão"
+
+#: app/src/guest.rs
+msgid "Delay"
+msgstr "Atraso"
+
+#: app/src/guest.rs
+msgid "{ms} ms"
+msgstr "{ms} ms"
+
+#: app/src/guest.rs
+msgid "Path"
+msgstr "Caminho"
+
+#: app/src/guest.rs
+msgid "Straight to their PC"
+msgstr "Direto ao PC"
+
+#: app/src/guest.rs
+msgid "Through a relay"
+msgstr "Por um intermediário"
+
+#: app/src/guest.rs
+msgid "Reaches you"
+msgstr "Chega a você"
+
+#: app/src/guest.rs
+msgid "The two PCs couldn't connect directly, so there is more delay. Sometimes it gets better by itself after a few seconds."
+msgstr "Os dois PCs não conseguiram se conectar direto, então o atraso é maior. Às vezes melhora sozinho depois de alguns segundos."
+
+#: app/src/guest.rs
+msgid "Before joining, install these mods"
+msgstr "Antes de entrar, instale estes mods"
+
+#: app/src/guest.rs
+msgid "{mods}. They have to be for version {version}."
+msgstr "{mods}. Eles precisam ser para a versão {version}."
+
+#: app/src/guest.rs
+msgid "Before joining, install the same mods"
+msgstr "Antes de entrar, instale os mesmos mods"
+
+#: app/src/guest.rs
+msgid "The server has {n}, for Minecraft {version}. If they are from a modpack, install the modpack and you will have them."
+msgstr "O servidor tem {n}, para Minecraft {version}. Se forem de um modpack, instale o modpack e você já vai ter todos."
+
+#: app/src/guest.rs
+msgid "See the {n} you need"
+msgstr "Ver os {n} necessários"
+
+#: app/src/home.rs app/src/instance.rs
+msgid "No group"
+msgstr "Sem grupo"
+
+#: app/src/home.rs
+msgid "Rename the group {name}"
+msgstr "Renomear o grupo {name}"
+
+#: app/src/home.rs
+msgid "Rename"
+msgstr "Renomear"
+
+#: app/src/home.rs
+msgid "Name of the group"
+msgstr "Nome do grupo"
+
+#: app/src/home.rs
+msgid "If you leave it empty, the group is undone."
+msgstr "Se deixar vazio, o grupo é desfeito."
+
+#: app/src/home.rs app/src/instance.rs app/src/settings.rs
+msgid "Save"
+msgstr "Salvar"
+
+#: app/src/home.rs app/src/instance.rs
+msgid "Install again"
+msgstr "Instalar de novo"
+
+#: app/src/home.rs app/src/instance.rs app/src/power.rs app/src/prefs.rs app/src/server.rs
+msgid "Turn off"
+msgstr "Desligar"
+
+#: app/src/home.rs
+msgid "From a friend"
+msgstr "De um amigo"
+
+#: app/src/home.rs
+msgid "Play with your friends without touching the router."
+msgstr "Jogue com seus amigos sem mexer no roteador."
+
+#: app/src/home.rs
+msgid "You set up the server on this PC and give a code to each friend. No opening ports, no accounts and no paying."
+msgstr "Você monta o servidor neste PC e passa um código para cada amigo. Sem abrir portas, sem contas e sem pagar."
+
+#: app/src/home.rs
+msgid "For now, for {games}."
+msgstr "Por enquanto, para {games}."
+
+#: app/src/home.rs
+msgid "Create the server, or bring one you already have."
+msgstr "Crie o servidor ou traga um que você já tem."
+
+#: app/src/home.rs
+msgid "Invite each friend with their own code."
+msgstr "Convide cada amigo com um código próprio."
+
+#: app/src/home.rs
+msgid "Your friend opens bonfire on their PC, pastes it and joins the game as always."
+msgstr "Seu amigo abre o bonfire no PC dele, cola o código e entra no jogo como sempre."
+
+#: app/src/import.rs
+msgid "A server is a program: only open it if you trust whoever made it."
+msgstr "Um servidor é um programa: só abra se você confia em quem fez."
+
+#: app/src/import.rs
+msgid "It has mods, which are programs: only open it if you trust whoever made it."
+msgstr "Tem mods, que são programas: só abra se você confia em quem fez."
+
+#: app/src/import.rs
+msgid "Choose the folder of the server or the instance"
+msgstr "Escolha a pasta do servidor ou da instância"
+
+#: app/src/import.rs
+msgid "Choose a folder"
+msgstr "Escolher uma pasta"
+
+#: app/src/import.rs
+msgid "Servers and modpacks"
+msgstr "Servidores e modpacks"
+
+#: app/src/import.rs app/src/renew.rs
+msgid "Choose a file"
+msgstr "Escolher um arquivo"
+
+#: app/src/import.rs
+msgid "It can be a server, an instance from another launcher, a downloaded modpack or something exported from bonfire."
+msgstr "Pode ser um servidor, uma instância de outro launcher, um modpack baixado ou algo exportado pelo bonfire."
+
+#: app/src/import.rs
+msgid "Servers on this PC"
+msgstr "Servidores neste PC"
+
+#: app/src/import.rs
+msgid "Looking for servers"
+msgstr "Procurando servidores"
+
+#: app/src/import.rs
+msgid "None were found. If yours is somewhere else, choose its folder."
+msgstr "Nenhum foi encontrado. Se o seu está em outro lugar, escolha a pasta dele."
+
+#: app/src/import.rs
+msgid "Instances from other launchers"
+msgstr "Instâncias de outros launchers"
+
+#: app/src/import.rs
+msgid "In Downloads"
+msgstr "Em Downloads"
+
+#: app/src/import.rs
+msgid "It's the one for playing, which doesn't include the mods. Its “Server Pack” is missing."
+msgstr "É o de jogar, que não inclui os mods. Falta o “Server Pack” dele."
+
+#: app/src/import.rs app/src/renew.rs app/src/world.rs
+msgid "Your browser is downloading something"
+msgstr "Seu navegador está baixando algo"
+
+#: app/src/import.rs
+msgid "There are none yet."
+msgstr "Ainda não há nenhum."
+
+#: app/src/import.rs
+msgid "The one it has"
+msgstr "O que ele já tem"
+
+#: app/src/import.rs app/src/scratch.rs
+msgid "A new one"
+msgstr "Um novo"
+
+#: app/src/import.rs app/src/packs.rs
+msgid "Choose another"
+msgstr "Escolher outro"
+
+#: app/src/import.rs
+msgid "A copy is made: the original stays as it is."
+msgstr "É feita uma cópia: o original fica como está."
+
+#: app/src/import.rs
+msgid "The mods that are only for playing, such as graphics ones, arrive turned off."
+msgstr "Os mods que só servem para jogar, como os de gráficos, chegam desligados."
+
+#: app/src/import.rs
+msgid "Its world is missing"
+msgstr "Falta o mundo dele"
+
+#: app/src/import.rs
+msgid "It keeps it in “{path}”, and it couldn't be brought from there. If you go on, it will start a new one."
+msgstr "Ele guarda o mundo em “{path}”, e não foi possível trazer de lá. Se você continuar, um novo será criado."
+
+#: app/src/import.rs
+msgid "Its world is in another folder, and it's copied too:"
+msgstr "O mundo dele está em outra pasta, e também é copiado:"
+
+#: app/src/import.rs
+msgid "It's on"
+msgstr "Está ligado"
+
+#: app/src/import.rs
+msgid "Turn it off where you opened it, so all of it can be copied."
+msgstr "Desligue onde você o abriu, para poder copiar tudo."
+
+#: app/src/import.rs app/src/renew.rs
+msgid "Looking"
+msgstr "Olhando"
+
+#: app/src/import.rs
+msgid "Look again"
+msgstr "Procurar de novo"
+
+#: app/src/import.rs app/src/scratch.rs
+msgid "{name} version"
+msgstr "Versão de {name}"
+
+#: app/src/import.rs
+msgid "The version was not found in its files: type the one you used to join."
+msgstr "A versão não foi encontrada nos arquivos: digite a que você usava para entrar."
+
+#: app/src/import.rs app/src/scratch.rs app/src/world.rs engine/profiles/minecraft.toml
+msgid "World"
+msgstr "Mundo"
+
+#: app/src/import.rs app/src/world.rs
+msgid "Start a new one"
+msgstr "Começar um novo"
+
+#: app/src/import.rs
+msgid "Go on with “{name}”"
+msgstr "Continuar “{name}”"
+
+#: app/src/import.rs
+msgid "To download"
+msgstr "A baixar"
+
+#: app/src/import.rs
+msgid "To copy"
+msgstr "A copiar"
+
+#: app/src/instance.rs
+msgid "Options for {name}"
+msgstr "Opções de {name}"
+
+#: app/src/instance.rs
+msgid "Options"
+msgstr "Opções"
+
+#: app/src/instance.rs
+msgid "Remove from the list…"
+msgstr "Remover da lista…"
+
+#: app/src/instance.rs
+msgid "Choose what to play with…"
+msgstr "Escolher com o que jogar…"
+
+#: app/src/instance.rs
+msgid "Name, look and group…"
+msgstr "Nome, visual e grupo…"
+
+#: app/src/instance.rs
+msgid "Duplicate…"
+msgstr "Duplicar…"
+
+#: app/src/instance.rs
+msgid "Export…"
+msgstr "Exportar…"
+
+#: app/src/instance.rs
+msgid "Create a desktop shortcut"
+msgstr "Criar atalho no desktop"
+
+#: app/src/instance.rs
+msgid "There is a shortcut on your desktop that turns on “{name}”."
+msgstr "Há um atalho na sua área de trabalho que liga “{name}”."
+
+#: app/src/instance.rs
+msgid "Delete…"
+msgstr "Apagar…"
+
+#: app/src/instance.rs
+msgid "Group"
+msgstr "Grupo"
+
+#: app/src/instance.rs
+msgid "Icon"
+msgstr "Ícone"
+
+#: app/src/instance.rs
+msgid "Fire"
+msgstr "Fogo"
+
+#: app/src/instance.rs
+msgid "Your image"
+msgstr "Sua imagem"
+
+#: app/src/instance.rs
+msgid "Use an image"
+msgstr "Usar uma imagem"
+
+#: app/src/instance.rs
+msgid "Choose an image"
+msgstr "Escolha uma imagem"
+
+#: app/src/instance.rs
+msgid "Images"
+msgstr "Imagens"
+
+#: app/src/instance.rs
+msgid "Name, look and group"
+msgstr "Nome, visual e grupo"
+
+#: app/src/instance.rs app/src/power.rs
+msgid "The game of {names} will be cut off."
+msgstr "A partida de {names} vai ser interrompida."
+
+#: app/src/instance.rs
+msgid "First the world is saved and the server turns off."
+msgstr "Antes, o mundo é salvo e o servidor desliga."
+
+#: app/src/instance.rs
+msgid "{name} (copy)"
+msgstr "{name} (cópia)"
+
+#: app/src/instance.rs
+msgid "Duplicate the server"
+msgstr "Duplicar o servidor"
+
+#: app/src/instance.rs
+msgid "With the world"
+msgstr "Com o mundo"
+
+#: app/src/instance.rs
+msgid "Otherwise, the copy starts with a new world."
+msgstr "Sem isso, a cópia começa com um mundo novo."
+
+#: app/src/instance.rs
+msgid "Friends are not copied, because each code works for a single server. Only you keep the operator permission."
+msgstr "Os amigos não vão junto, porque cada código vale para um só servidor. A permissão de operador fica só com você."
+
+#: app/src/instance.rs
+msgid "Turn off and duplicate"
+msgstr "Desligar e duplicar"
+
+#: app/src/instance.rs app/src/settings.rs
+msgid "Duplicate"
+msgstr "Duplicar"
+
+#: app/src/instance.rs
+msgid "Exported"
+msgstr "Exportado"
+
+#: app/src/instance.rs
+msgid "Everything is in “{file}”. It can be imported in any other bonfire."
+msgstr "Está tudo em “{file}”. Dá para importar em qualquer outro bonfire."
+
+#: app/src/instance.rs
+msgid "Show the file"
+msgstr "Mostrar o arquivo"
+
+#: app/src/instance.rs
+msgid "Save the server"
+msgstr "Salvar o servidor"
+
+#: app/src/instance.rs
+msgid "bonfire server"
+msgstr "Servidor do bonfire"
+
+#: app/src/instance.rs
+msgid "Export “{name}”"
+msgstr "Exportar “{name}”"
+
+#: app/src/instance.rs
+msgid "It's saved in a file, with its settings and its mods. It leaves out your friends, the passwords and the lists of operators, allowed and banned players."
+msgstr "É salvo num arquivo, com as configurações e os mods. Não leva seus amigos, as senhas nem as listas de operadores, permitidos e banidos."
+
+#: app/src/instance.rs engine/src/instances.rs
+msgid "Exporting"
+msgstr "Exportando"
+
+#: app/src/instance.rs
+msgid "Turn off and export"
+msgstr "Desligar e exportar"
+
+#: app/src/instance.rs app/src/settings.rs
+msgid "Export"
+msgstr "Exportar"
+
+#: app/src/instance.rs
+msgid "The world will go to the recycle bin of your PC."
+msgstr "O mundo vai para a lixeira do seu PC."
+
+#: app/src/instance.rs
+msgid "The world and its backup will go to the recycle bin of your PC."
+msgstr "O mundo e a cópia dele vão para a lixeira do seu PC."
+
+#: app/src/instance.rs
+msgid "The world and its {n} backups will go to the recycle bin of your PC."
+msgstr "O mundo e as {n} cópias dele vão para a lixeira do seu PC."
+
+#: app/src/instance.rs
+msgid "Your friends' codes will stop working."
+msgstr "Os códigos dos seus amigos vão parar de funcionar."
+
+#: app/src/instance.rs
+msgid "Delete “{name}”?"
+msgstr "Apagar “{name}”?"
+
+#: app/src/instance.rs
+msgid "You will no longer be connected."
+msgstr "Você deixará de estar conectado."
+
+#: app/src/instance.rs
+msgid "Remove “{name}”?"
+msgstr "Remover “{name}”?"
+
+#: app/src/instance.rs
+msgid "To come back, your friend will have to give you another code."
+msgstr "Para voltar, seu amigo vai ter que passar outro código."
+
+#: app/src/kit.rs engine/src/run.rs
+msgid "Getting ready"
+msgstr "Preparando"
+
+#: app/src/kit.rs
+msgid "Prepare for my launcher"
+msgstr "Preparar para meu launcher"
+
+#: app/src/kit.rs
+msgid "“{name}” has the mod {one} and the server already in Multiplayer."
+msgstr "“{name}” tem o mod {one} e o servidor já em Multijogador."
+
+#: app/src/kit.rs
+msgid "“{name}” has {n} mods and the server already in Multiplayer."
+msgstr "“{name}” tem {n} mods e o servidor já em Multijogador."
+
+#: app/src/kit.rs
+msgid "One is not on Modrinth. If it's needed to play, copy it from the server's mods folder."
+msgstr "Um não está no Modrinth. Se for preciso para jogar, copie da pasta de mods do servidor."
+
+#: app/src/kit.rs
+msgid "{n} are not on Modrinth. If any are needed to play, copy them from the server's mods folder."
+msgstr "{n} não estão no Modrinth. Se algum for preciso para jogar, copie da pasta de mods do servidor."
+
+#: app/src/kit.rs
+msgid "One is not on Modrinth. Ask whoever runs the server if you need it."
+msgstr "Um não está no Modrinth. Pergunte a quem cuida do servidor se você precisa dele."
+
+#: app/src/kit.rs
+msgid "{n} are not on Modrinth. Ask whoever runs the server which ones you need."
+msgstr "{n} não estão no Modrinth. Pergunte a quem cuida do servidor de quais você precisa."
+
+#: app/src/kit.rs
+msgid "and {n} more"
+msgstr "e mais {n}"
+
+#: app/src/kit.rs
+msgid "Ready for your launcher"
+msgstr "Pronto para seu launcher"
+
+#: app/src/kit.rs
+msgid "See what it has"
+msgstr "Ver o que tem"
+
+#: app/src/kit.rs
+msgid "Open it in {known} and accept the new instance."
+msgstr "Abra no {known} e aceite a instância nova."
+
+#: app/src/kit.rs
+msgid "When it finishes downloading, come back here and press Play."
+msgstr "Quando terminar de baixar, volte aqui e clique em Jogar."
+
+#: app/src/kit.rs
+msgid "Open your launcher: Prism, MultiMC, ATLauncher or the Modrinth app."
+msgstr "Abra seu launcher: Prism, MultiMC, ATLauncher ou o app do Modrinth."
+
+#: app/src/kit.rs
+msgid "Import the file. In some of them you can just drag it to the window."
+msgstr "Importe o arquivo. Em alguns, basta arrastar para a janela."
+
+#: app/src/kit.rs
+msgid "Play with the new instance."
+msgstr "Jogue com a instância nova."
+
+#: app/src/kit.rs
+msgid "See which ones"
+msgstr "Ver quais"
+
+#: app/src/kit.rs
+msgid "See the file"
+msgstr "Ver o arquivo"
+
+#: app/src/kit.rs
+msgid "Open in {name}"
+msgstr "Abrir no {name}"
+
+#: app/src/lib.rs
+msgid "Something failed in bonfire. If the window closes, open it again: what was on is still on.\n\nThe failure is written down in {path}"
+msgstr "Algo falhou no bonfire. Se a janela fechar, abra de novo: o que estava ligado continua ligado.\n\nA falha foi anotada em {path}"
+
+#: app/src/lib.rs
+msgid "\n\nThe previous version is still in {path}. Remove .viejo from its name to go back to it."
+msgstr "\n\nA versão anterior continua em {path}. Tire o .viejo do nome para voltar a ela."
+
+#: app/src/lib.rs
+msgid "Couldn't open bonfire.\n\n{explain}{back}"
+msgstr "Não foi possível abrir o bonfire.\n\n{explain}{back}"
+
+#: app/src/packs.rs
+msgid "Search for a modpack"
+msgstr "Buscar um modpack"
+
+#: app/src/packs.rs
+msgid "Name of the modpack"
+msgstr "Nome do modpack"
+
+#: app/src/packs.rs
+msgid "No modpack is called that. Try another word, or the other site."
+msgstr "Nenhum modpack tem esse nome. Tente outra palavra ou o outro site."
+
+#: app/src/packs.rs
+msgid "Opens in your browser. On the modpack's page go to Files, scroll down to Additional Files and download its “Server Pack”: it will show up here."
+msgstr "Abre no seu navegador. Na página do modpack, entre em Files, desça até Additional Files e baixe o “Server Pack”: ele vai aparecer aqui."
+
+#: app/src/packs.rs
+msgid "{name}, for {game}"
+msgstr "{name}, para {game}"
+
+#: app/src/packs.rs
+msgid "By {author}, on {name}"
+msgstr "De {author}, no {name}"
+
+#: app/src/packs.rs
+msgid "Modpack version"
+msgstr "Versão do modpack"
+
+#: app/src/packs.rs
+msgid "There are none that can be installed"
+msgstr "Não há nenhuma que dê para instalar"
+
+#: app/src/packs.rs
+msgid "Your friends have to play with the same one."
+msgstr "Seus amigos precisam jogar com a mesma."
+
+#: app/src/packs.rs
+msgid "What it has"
+msgstr "O que traz"
+
+#: app/src/packs.rs
+msgid "Published"
+msgstr "Publicado"
+
+#: app/src/play.rs
+msgid "Choose Minecraft {version} there. In Multiplayer, “{name}” shows up by itself."
+msgstr "Escolha lá o Minecraft {version}. Em Multijogador, “{name}” aparece sozinho."
+
+#: app/src/play.rs
+msgid "Prepare one for your launcher in the Mods tab."
+msgstr "Prepare um para seu launcher na aba Mods."
+
+#: app/src/play.rs
+msgid "Press “Prepare for my launcher” first, on the server's page."
+msgstr "Antes, clique em “Preparar para meu launcher”, na página do servidor."
+
+#: app/src/play.rs
+msgid "Install {pack} in your launcher first."
+msgstr "Antes, instale {pack} no seu launcher."
+
+#: app/src/play.rs
+msgid "Install them in your launcher first."
+msgstr "Antes, instale-os no seu launcher."
+
+#: app/src/play.rs
+msgid "Opening"
+msgstr "Abrindo"
+
+#: app/src/play.rs
+msgid "Play"
+msgstr "Jogar"
+
+#: app/src/play.rs
+msgid "no mods"
+msgstr "sem mods"
+
+#: app/src/play.rs
+msgid "one mod"
+msgstr "um mod"
+
+#: app/src/play.rs app/src/words.rs
+msgid "{n} mods"
+msgstr "{n} mods"
+
+#: app/src/play.rs
+msgid "{launcher}, with {loader} and {mods}"
+msgstr "{launcher}, com {loader} e {mods}"
+
+#: app/src/play.rs
+msgid "{launcher}, with {loader}"
+msgstr "{launcher}, com {loader}"
+
+#: app/src/play.rs
+msgid "What do you want to play with?"
+msgstr "Com o que você quer jogar?"
+
+#: app/src/play.rs
+msgid "Looking at what is on this PC"
+msgstr "Olhando o que há neste PC"
+
+#: app/src/play.rs
+msgid "No Minecraft on this PC has the server's mods."
+msgstr "Nenhum Minecraft neste PC tem os mods do servidor."
+
+#: app/src/play.rs
+msgid "Is Minecraft {version} already open? Go to Multiplayer: “{name}” shows up by itself at the end of the list."
+msgstr "Já está com o Minecraft {version} aberto? Entre em Multijogador: “{name}” aparece sozinho no fim da lista."
+
+#: app/src/play.rs
+msgid "It opens it. Choose Minecraft {version} there."
+msgstr "Abre o launcher. Escolha lá o Minecraft {version}."
+
+#: app/src/play.rs
+msgid "Joins directly"
+msgstr "Entra direto"
+
+#: app/src/play.rs
+msgid "It's missing a mod"
+msgstr "Falta um mod"
+
+#: app/src/play.rs
+msgid "It's missing {n} mods"
+msgstr "Faltam {n} mods"
+
+#: app/src/players.rs
+msgid "Who has played"
+msgstr "Quem já jogou"
+
+#: app/src/players.rs
+msgid "Nobody yet. When someone joins you will see here how much they play, and you can give them back their things if they ever lose them."
+msgstr "Ninguém ainda. Quando alguém entrar, você vai ver aqui quanto a pessoa joga, e vai poder devolver as coisas dela se um dia perder tudo."
+
+#: app/src/players.rs
+msgid "Playing for {time}"
+msgstr "Jogando há {time}"
+
+#: app/src/players.rs
+msgid "Playing as {name} for {time}"
+msgstr "Jogando como {name} há {time}"
+
+#: app/src/players.rs
+msgid "Can't join"
+msgstr "Não pode entrar"
+
+#: app/src/players.rs
+msgid "Can't join as {name}"
+msgstr "Não pode entrar como {name}"
+
+#: app/src/players.rs
+msgid "You played {when}"
+msgstr "Você jogou {when}"
+
+#: app/src/players.rs
+msgid "Played {when}"
+msgstr "Jogou {when}"
+
+#: app/src/players.rs
+msgid "Played {when}, as {name}"
+msgstr "Jogou {when}, como {name}"
+
+#: app/src/players.rs
+msgid "You had already played in this world"
+msgstr "Você já jogava neste mundo"
+
+#: app/src/players.rs
+msgid "Had already played in this world"
+msgstr "Já jogava neste mundo"
+
+#: app/src/players.rs
+msgid "Had already played in this world, as {name}"
+msgstr "Já jogava neste mundo, como {name}"
+
+#: app/src/players.rs
+msgid "{name} (you)"
+msgstr "{name} (você)"
+
+#: app/src/players.rs
+msgid "The game hasn't saved anything of yours yet."
+msgstr "O jogo ainda não salvou nada seu."
+
+#: app/src/players.rs
+msgid "The game hasn't saved anything of theirs yet."
+msgstr "O jogo ainda não salvou nada dessa pessoa."
+
+#: app/src/players.rs
+msgid "You got them back {when}. It can also be undone from here."
+msgstr "Você as recuperou {when}. Também dá para desfazer por aqui."
+
+#: app/src/players.rs
+msgid "You gave them back {when}. It can also be undone from here."
+msgstr "Você as devolveu {when}. Também dá para desfazer por aqui."
+
+#: app/src/players.rs
+msgid "What you were carrying and your level, as they are in a backup."
+msgstr "O que você carregava e seu nível, como estão em uma cópia."
+
+#: app/src/players.rs
+msgid "What they were carrying and their level, as they are in a backup."
+msgstr "O que a pessoa carregava e o nível dela, como estão em uma cópia."
+
+#: app/src/players.rs
+msgid "Get your things back"
+msgstr "Recuperar suas coisas"
+
+#: app/src/players.rs
+msgid "Give them their things back"
+msgstr "Devolver as coisas"
+
+#: app/src/players.rs
+msgid "Choose a backup"
+msgstr "Escolher cópia"
+
+#: app/src/players.rs
+msgid "Take out of the game"
+msgstr "Tirar do jogo"
+
+#: app/src/players.rs
+msgid "They can come back whenever they want."
+msgstr "A pessoa pode voltar quando quiser."
+
+#: app/src/players.rs
+msgid "Kicking"
+msgstr "Expulsando"
+
+#: app/src/players.rs
+msgid "Kick"
+msgstr "Expulsar"
+
+#: app/src/players.rs
+msgid "They are banned"
+msgstr "Está com banimento"
+
+#: app/src/players.rs
+msgid "Keep them from coming back"
+msgstr "Não deixar voltar"
+
+#: app/src/players.rs
+msgid "It's the game that does it: turn on the server first."
+msgstr "Quem faz isso é o próprio jogo: ligue o servidor primeiro."
+
+#: app/src/players.rs
+msgid "They can't join with the account {name}."
+msgstr "Com a conta {name}, não pode entrar."
+
+#: app/src/players.rs
+msgid "With the account {name}, until you lift the ban."
+msgstr "Com a conta {name}, até você retirar o banimento."
+
+#: app/src/players.rs
+msgid "Lift the ban"
+msgstr "Retirar o banimento"
+
+#: app/src/players.rs
+msgid "Ban"
+msgstr "Banir"
+
+#: app/src/players.rs
+msgid "They are playing and will be disconnected at once."
+msgstr "A pessoa está jogando e vai sair na hora."
+
+#: app/src/players.rs
+msgid "Their code will still work: to remove it too, do it in Friends."
+msgstr "O código dela continua valendo: para tirar também, faça isso em Amigos."
+
+#: app/src/players.rs
+msgid "Ban {name}?"
+msgstr "Banir {name}?"
+
+#: app/src/players.rs
+msgid "They won't be able to join with the account {name} until you lift the ban."
+msgstr "Não vai poder entrar com a conta {name} até você retirar o banimento."
+
+#: app/src/players.rs
+msgid "Banning"
+msgstr "Banindo"
+
+#: app/src/players.rs
+msgid "Give {name} their things back"
+msgstr "Devolver as coisas de {name}"
+
+#: app/src/players.rs
+msgid "Looking at the backups"
+msgstr "Olhando as cópias"
+
+#: app/src/players.rs
+msgid "There are no backups of this server yet. They are made by themselves while people play, and also from Backups."
+msgstr "Ainda não há cópias deste servidor. Elas são feitas sozinhas enquanto se joga, e também em Cópias."
+
+#: app/src/players.rs
+msgid "The backups are from another version of Minecraft, and one person's things can't be taken out of them. To go back to a whole one, go to Backups."
+msgstr "As cópias são de outra versão do Minecraft, e não dá para tirar delas as coisas de uma só pessoa. Para voltar a uma inteira, vá em Cópias."
+
+#: app/src/players.rs
+msgid "There is nothing in the backups that is different from what they have now."
+msgstr "Nas cópias não há nada diferente do que a pessoa tem agora."
+
+#: app/src/players.rs
+msgid "Now: {what}."
+msgstr "Agora: {what}."
+
+#: app/src/players.rs
+msgid "From which moment"
+msgstr "De qual momento"
+
+#: app/src/players.rs
+msgid "Before the last time they were given back. {things}"
+msgstr "Antes da última devolução. {things}"
+
+#: app/src/players.rs
+msgid "See everything you were carrying"
+msgstr "Ver tudo o que você carregava"
+
+#: app/src/players.rs
+msgid "See everything they were carrying"
+msgstr "Ver tudo o que a pessoa carregava"
+
+#: app/src/players.rs
+msgid "Your ender chest and your bed don't change."
+msgstr "Seu baú de ender e sua cama não mudam."
+
+#: app/src/players.rs
+msgid "Their ender chest and their bed don't change."
+msgstr "O baú de ender e a cama dessa pessoa não mudam."
+
+#: app/src/players.rs
+msgid "What mods write down about each person also goes back to that moment."
+msgstr "O que os mods anotam sobre cada pessoa também volta para esse momento."
+
+#: app/src/players.rs
+msgid "You are playing: you will leave for a moment and can then come back."
+msgstr "Você está jogando: vai sair por um momento e depois poderá entrar de novo."
+
+#: app/src/players.rs
+msgid "They are playing: they will leave for a moment and can then come back."
+msgstr "A pessoa está jogando: vai sair por um momento e depois poderá entrar de novo."
+
+#: app/src/players.rs
+msgid "Getting them back"
+msgstr "Recuperando"
+
+#: app/src/players.rs
+msgid "Giving them back"
+msgstr "Devolvendo"
+
+#: app/src/players.rs
+msgid "Leave and get them back"
+msgstr "Sair e recuperar"
+
+#: app/src/players.rs
+msgid "Get them back"
+msgstr "Recuperar"
+
+#: app/src/players.rs
+msgid "Take out and give back"
+msgstr "Tirar e devolver"
+
+#: app/src/players.rs
+msgid "Give back"
+msgstr "Devolver"
+
+#: app/src/power.rs
+msgid "The game of {names} is cut off until the server comes back."
+msgstr "A partida de {names} fica interrompida até o servidor voltar."
+
+#: app/src/power.rs
+msgid "The world is saved first."
+msgstr "Antes, o mundo é salvo."
+
+#: app/src/power.rs
+msgid "Restart with people playing?"
+msgstr "Reiniciar com gente jogando?"
+
+#: app/src/power.rs
+msgid "Turn off with people playing?"
+msgstr "Desligar com gente jogando?"
+
+#: app/src/power.rs app/src/server.rs
+msgid "Restart"
+msgstr "Reiniciar"
+
+#: app/src/prefs.rs
+msgid "Ask"
+msgstr "Perguntar"
+
+#: app/src/prefs.rs
+msgid "Taskbar"
+msgstr "Barra de tarefas"
+
+#: app/src/prefs.rs
+msgid "Next to the clock"
+msgstr "Ao lado do relógio"
+
+#: app/src/prefs.rs app/src/server.rs
+msgid "Settings"
+msgstr "Configurações"
+
+#: app/src/prefs.rs
+msgid "Close the settings"
+msgstr "Fechar as configurações"
+
+#: app/src/prefs.rs
+msgid "The window"
+msgstr "A janela"
+
+#: app/src/prefs.rs
+msgid "Language"
+msgstr "Idioma"
+
+#: app/src/prefs.rs
+msgid "When you close it"
+msgstr "Ao fechar"
+
+#: app/src/prefs.rs
+msgid "With a server on. {still_on}"
+msgstr "Com um servidor ligado. {still_on}"
+
+#: app/src/prefs.rs
+msgid "When you close the window"
+msgstr "Ao fechar a janela"
+
+#: app/src/prefs.rs
+msgid "When you minimize it"
+msgstr "Ao minimizar"
+
+#: app/src/prefs.rs
+msgid "Next to the clock it takes no room in the taskbar. It comes back with a click on its icon."
+msgstr "Ao lado do relógio não ocupa espaço na barra. Volta com um clique no ícone."
+
+#: app/src/prefs.rs
+msgid "When you minimize the window"
+msgstr "Ao minimizar a janela"
+
+#: app/src/prefs.rs
+msgid "Open when the PC turns on"
+msgstr "Abrir ao ligar o PC"
+
+#: app/src/prefs.rs
+msgid "It stays hidden next to the clock, and the schedules of your servers are kept without you opening it."
+msgstr "Fica escondido ao lado do relógio, e os horários dos seus servidores são cumpridos sem você abrir."
+
+#: app/src/prefs.rs
+msgid "Size"
+msgstr "Tamanho"
+
+#: app/src/prefs.rs
+msgid "Of the letters, the buttons and the drawing."
+msgstr "Das letras, dos botões e do desenho."
+
+#: app/src/prefs.rs
+msgid "Moving drawings"
+msgstr "Desenhos animados"
+
+#: app/src/prefs.rs
+msgid "The fire, the snow and the petals. Still, they use a little less battery."
+msgstr "O fogo, a neve e as pétalas. Parados, gastam um pouco menos de bateria."
+
+#: app/src/prefs.rs
+msgid "On this PC"
+msgstr "Neste PC"
+
+#: app/src/prefs.rs
+msgid "Keep it awake"
+msgstr "Não deixar suspender"
+
+#: app/src/prefs.rs
+msgid "While a server is on. The screen still turns off, and you can put it to sleep whenever you want."
+msgstr "Enquanto houver um servidor ligado. A tela apaga do mesmo jeito, e você pode suspender quando quiser."
+
+#: app/src/prefs.rs
+msgid "Your folder"
+msgstr "Sua pasta"
+
+#: app/src/prefs.rs
+msgid "The servers, their backups and these settings."
+msgstr "Os servidores, as cópias deles e estas configurações."
+
+#: app/src/prefs.rs
+msgid "This version"
+msgstr "Esta versão"
+
+#: app/src/prefs.rs
+msgid "Version {it}"
+msgstr "Versão {it}"
+
+#: app/src/prefs.rs
+msgid "Updating doesn't touch your servers."
+msgstr "Atualizar não mexe nos seus servidores."
+
+#: app/src/prefs.rs
+msgid "Look for a new one"
+msgstr "Procurar uma nova"
+
+#: app/src/prefs.rs
+msgid "nothing"
+msgstr "nada"
+
+#: app/src/prefs.rs
+msgid "What it takes"
+msgstr "O que ocupa"
+
+#: app/src/prefs.rs
+msgid "If the backups take too much, keep fewer from the Backups tab of each server."
+msgstr "Se as cópias ocuparem demais, guarde menos na aba Cópias de cada servidor."
+
+#: app/src/prefs.rs
+msgid "Couldn't work it out"
+msgstr "Não foi possível calcular"
+
+#: app/src/prefs.rs app/src/server.rs
+msgid "Backups"
+msgstr "Cópias"
+
+#: app/src/prefs.rs
+msgid "Java and downloads"
+msgstr "Java e downloads"
+
+#: app/src/prefs.rs
+msgid "Free on the drive"
+msgstr "Livre no disco"
+
+#: app/src/renew.rs
+msgid "Published {day}"
+msgstr "Publicada em {day}"
+
+#: app/src/renew.rs
+msgid "Your instance “{name}” has {version}, and it's not known which one this server has."
+msgstr "Sua instância “{name}” tem a {version}, e não se sabe qual este servidor tem."
+
+#: app/src/renew.rs
+msgid "Your instance “{name}” has {version}, and this server has {own}."
+msgstr "Sua instância “{name}” tem a {version}, e este servidor, a {own}."
+
+#: app/src/renew.rs
+msgid "To join, update your instance."
+msgstr "Para entrar, atualize sua instância."
+
+#: app/src/renew.rs
+msgid "To join they have to be the same."
+msgstr "Para entrar, precisam ser a mesma."
+
+#: app/src/renew.rs
+msgid "Modpack by {name}. Its author chooses the mods."
+msgstr "Modpack de {name}. Quem escolhe os mods é o autor."
+
+#: app/src/renew.rs app/src/settings.rs
+msgid "Turn off the server first"
+msgstr "Desligue o servidor primeiro"
+
+#: app/src/renew.rs
+msgid "You may be playing with another version"
+msgstr "Talvez você jogue com outra versão"
+
+#: app/src/renew.rs
+msgid "You play with another version"
+msgstr "Você joga com outra versão"
+
+#: app/src/renew.rs
+msgid "Change to {version}"
+msgstr "Mudar para a {version}"
+
+#: app/src/renew.rs
+msgid "It had another version before. You can go back {until}, with the world as it was then."
+msgstr "Antes tinha outra versão. Você pode voltar {until}, com o mundo daquela época."
+
+#: app/src/renew.rs
+msgid "Go back to the previous one?"
+msgstr "Voltar à anterior?"
+
+#: app/src/renew.rs
+msgid "It had {version} before. You can go back {until}, with the world as it was then."
+msgstr "Antes tinha a {version}. Você pode voltar {until}, com o mundo daquela época."
+
+#: app/src/renew.rs
+msgid "Go back to {version}?"
+msgstr "Voltar à {version}?"
+
+#: app/src/renew.rs
+msgid "The mods and the world go back to how they were before the change ({when}). The world as it is now is saved in a backup first."
+msgstr "Os mods e o mundo voltam a como estavam antes da mudança ({when}). O mundo de agora é salvo antes em uma cópia."
+
+#: app/src/renew.rs
+msgid "What was there was not deleted: it's in “{file}”, in the server's folder."
+msgstr "O que havia não foi apagado: está em “{file}”, na pasta do servidor."
+
+#: app/src/renew.rs
+msgid "Go back"
+msgstr "Voltar"
+
+#: app/src/renew.rs
+msgid "It now has the other version"
+msgstr "Já tem a outra versão"
+
+#: app/src/renew.rs
+msgid "It now has {version}"
+msgstr "Já tem a {version}"
+
+#: app/src/renew.rs
+msgid "Another version of the mods"
+msgstr "Outra versão dos mods"
+
+#: app/src/renew.rs
+msgid "Another version of {name}"
+msgstr "Outra versão de {name}"
+
+#: app/src/renew.rs
+msgid "Change to that version?"
+msgstr "Mudar para essa versão?"
+
+#: app/src/renew.rs
+msgid "Your friends also have to change to that version to join."
+msgstr "Seus amigos também precisam mudar para essa versão para entrar."
+
+#: app/src/renew.rs
+msgid "Change to that version"
+msgstr "Mudar para essa versão"
+
+#: app/src/renew.rs app/src/settings.rs
+msgid "Change to {version}?"
+msgstr "Mudar para a {version}?"
+
+#: app/src/renew.rs
+msgid "Your friends also have to change to {version} to join."
+msgstr "Seus amigos também precisam mudar para a {version} para entrar."
+
+#: app/src/renew.rs
+msgid "Choose another one"
+msgstr "Escolher outra"
+
+#: app/src/renew.rs
+msgid "The mods and their configuration change."
+msgstr "Os mods e a configuração deles mudam."
+
+#: app/src/renew.rs
+msgid "It goes from Minecraft {version} to {game}. The mods you added are left turned off, because they are for the previous one."
+msgstr "Passa do Minecraft {version} para o {game}. Os mods que você adicionou ficam desligados, porque são para o anterior."
+
+#: app/src/renew.rs
+msgid "The world, the settings and your friends stay."
+msgstr "O mundo, as configurações e seus amigos ficam."
+
+#: app/src/renew.rs
+msgid "The world, the settings, your friends and the mods you added stay."
+msgstr "O mundo, as configurações, seus amigos e os mods que você adicionou ficam."
+
+#: app/src/renew.rs
+msgid "A backup is made first, and you can go back for {days} days."
+msgstr "Antes é feita uma cópia, e você pode voltar durante {days} dias."
+
+#: app/src/renew.rs
+msgid "Changing"
+msgstr "Mudando"
+
+#: app/src/renew.rs
+msgid "Your instance “{name}”"
+msgstr "Sua instância “{name}”"
+
+#: app/src/renew.rs
+msgid "Modpacks and server packs"
+msgstr "Modpacks e pacotes para servidor"
+
+#: app/src/renew.rs
+msgid "On the modpack's page go to Files, scroll down to Additional Files and download its “Server Pack”: it will show up here."
+msgstr "Na página do modpack, entre em Files, desça até Additional Files e baixe o “Server Pack”: ele vai aparecer aqui."
+
+#: app/src/renew.rs
+msgid "Open its page"
+msgstr "Abrir a página"
+
+#: app/src/renew.rs
+msgid "Version not given"
+msgstr "Versão não informada"
+
+#: app/src/renew.rs
+msgid "The current one"
+msgstr "A atual"
+
+#: app/src/renew.rs
+msgid "Published on {site}"
+msgstr "Publicadas no {site}"
+
+#: app/src/renew.rs
+msgid "There are none"
+msgstr "Não há nenhuma"
+
+#: app/src/renew.rs
+msgid "the current one"
+msgstr "a atual"
+
+#: app/src/renew.rs
+msgid "It's the one it already has."
+msgstr "É a que já tem."
+
+#: app/src/renew.rs
+msgid "1 updated"
+msgstr "1 atualizado"
+
+#: app/src/renew.rs
+msgid "{n} updated"
+msgstr "{n} atualizados"
+
+#: app/src/renew.rs
+msgid "1 new"
+msgstr "1 novo"
+
+#: app/src/renew.rs
+msgid "{n} new"
+msgstr "{n} novos"
+
+#: app/src/renew.rs
+msgid "{n} fewer"
+msgstr "{n} a menos"
+
+#: app/src/renew.rs
+msgid "The mods are the same. Only their configuration was updated."
+msgstr "Os mods são os mesmos. Só a configuração deles foi atualizada."
+
+#: app/src/renew.rs
+msgid "Mods: {names}."
+msgstr "Mods: {names}."
+
+#: app/src/renew.rs
+msgid "Updated"
+msgstr "Atualizados"
+
+#: app/src/renew.rs
+msgid "New"
+msgstr "Novos"
+
+#: app/src/renew.rs
+msgid "No longer there"
+msgstr "Não estão mais"
+
+#: app/src/renew.rs
+msgid "The ones you added are still there: {names}."
+msgstr "Os que você adicionou continuam lá: {names}."
+
+#: app/src/renew.rs
+msgid "They are off, because they are for the previous Minecraft."
+msgstr "Estão desligados, porque são para o Minecraft anterior."
+
+#: app/src/scratch.rs
+msgid "It's not known yet which versions there are. Check your connection and try again."
+msgstr "Ainda não se sabe quais versões existem. Verifique sua conexão e tente de novo."
+
+#: app/src/scratch.rs
+msgid "How you want to play"
+msgstr "Como vocês querem jogar"
+
+#: app/src/scratch.rs
+msgid "That world keeps its own rules: you can change them later in Settings."
+msgstr "Esse mundo mantém as próprias regras: você pode mudá-las depois em Configurações."
+
+#: app/src/scratch.rs
+msgid "It's only the starting point: each rule can be changed later in Settings."
+msgstr "É só o ponto de partida: cada regra pode ser mudada depois em Configurações."
+
+#: app/src/scratch.rs
+msgid "Type of server"
+msgstr "Tipo de servidor"
+
+#: app/src/scratch.rs
+msgid "Your friends have to use the same one."
+msgstr "Seus amigos precisam usar a mesma."
+
+#: app/src/scratch.rs
+msgid "Download of {what}"
+msgstr "Download de {what}"
+
+#: app/src/scratch.rs
+msgid "size not given"
+msgstr "tamanho não informado"
+
+#: app/src/scratch.rs
+msgid "Download"
+msgstr "Download"
+
+#: app/src/scratch.rs
+msgid "Couldn't look it up"
+msgstr "Não foi possível consultar"
+
+#: app/src/server.rs
+msgid "Friends"
+msgstr "Amigos"
+
+#: app/src/server.rs
+msgid "Players"
+msgstr "Jogadores"
+
+#: app/src/server.rs
+msgid "Console"
+msgstr "Console"
+
+#: app/src/server.rs app/src/words.rs
+msgid "Turning off"
+msgstr "Desligando"
+
+#: app/src/server.rs
+msgid "Sections of the server"
+msgstr "Seções do servidor"
+
+#: app/src/server.rs
+msgid "It's still on from last time"
+msgstr "Continua ligado desde a última vez"
+
+#: app/src/server.rs
+msgid "The program closed suddenly. Your friends can't join until you turn it off and on again."
+msgstr "O programa fechou de repente. Seus amigos não podem entrar até você desligar e ligar de novo."
+
+#: app/src/server.rs
+msgid "Some changes apply after a restart."
+msgstr "Há mudanças que valem depois de reiniciar."
+
+#: app/src/server.rs
+msgid "Find it"
+msgstr "Procurar"
+
+#: app/src/server.rs
+msgid "Find them"
+msgstr "Procurar"
+
+#: app/src/server.rs
+msgid "Turn on with it"
+msgstr "Ligar com ele"
+
+#: app/src/server.rs
+msgid "Turn on with them"
+msgstr "Ligar com eles"
+
+#: app/src/server.rs
+msgid "Turn on without it"
+msgstr "Ligar sem ele"
+
+#: app/src/server.rs
+msgid "Turn on without them"
+msgstr "Ligar sem eles"
+
+#: app/src/server.rs
+msgid "See the console"
+msgstr "Ver o console"
+
+#: app/src/server.rs app/src/settings.rs
+msgid "One moment"
+msgstr "Um momento"
+
+#: app/src/server.rs
+msgid "Turn on without a backup"
+msgstr "Ligar sem cópia"
+
+#: app/src/server.rs
+msgid "Turn on without a backup?"
+msgstr "Ligar sem cópia?"
+
+#: app/src/server.rs
+msgid "What those mods put in the world is lost, and there will be no backup to go back to. If you put them back first, nothing is lost."
+msgstr "O que esses mods colocaram no mundo se perde, e não vai haver cópia para voltar atrás. Se você os colocar de volta primeiro, nada se perde."
+
+#: app/src/settings.rs
+msgid "General"
+msgstr "Geral"
+
+#: app/src/settings.rs
+msgid "Schedule"
+msgstr "Horários"
+
+#: app/src/settings.rs
+msgid "Folder and more"
+msgstr "Pasta e mais"
+
+#: app/src/settings.rs
+msgid "Launch"
+msgstr "Inicialização"
+
+#: app/src/settings.rs
+msgid "Groups of settings"
+msgstr "Grupos de configurações"
+
+#: app/src/settings.rs
+msgid "Advanced"
+msgstr "Avançado"
+
+#: app/src/settings.rs
+msgid "Yes"
+msgstr "Sim"
+
+#: app/src/settings.rs
+msgid "No"
+msgstr "Não"
+
+#: app/src/settings.rs
+msgid "Random"
+msgstr "Aleatório"
+
+#: app/src/settings.rs
+msgid "The icon is also the one seen in {name}."
+msgstr "O ícone também é o que aparece no {name}."
+
+#: app/src/settings.rs
+msgid "Anyone on your network joins at {address} without a code. Windows may ask for your permission the first time."
+msgstr "Quem estiver na sua rede entra em {address} sem código. O Windows pode pedir sua permissão na primeira vez."
+
+#: app/src/settings.rs
+msgid "Anyone on your same network joins without a code or bonfire."
+msgstr "Quem estiver na mesma rede que você entra sem código nem bonfire."
+
+#: app/src/settings.rs
+msgid "Icon, landscape and group"
+msgstr "Ícone, paisagem e grupo"
+
+#: app/src/settings.rs
+msgid "Change"
+msgstr "Mudar"
+
+#: app/src/settings.rs
+msgid "Join from the home network"
+msgstr "Entrar pela rede de casa"
+
+#: app/src/settings.rs
+msgid "Turn it back on if it crashes"
+msgstr "Religar se o servidor cair"
+
+#: app/src/settings.rs
+msgid "If it fails several times in a row, it stays off and you are told."
+msgstr "Se falhar várias vezes seguidas, fica desligado e você é avisado."
+
+#: app/src/settings.rs
+msgid "It uses {version} with the program it came with, so it's not updated from here."
+msgstr "Usa a {version} com o programa que já vinha, então não é atualizado por aqui."
+
+#: app/src/settings.rs
+msgid "{pack}, on {about}. To change to another version, go to Mods."
+msgstr "{pack}, no {about}. Para mudar de versão, entre em Mods."
+
+#: app/src/settings.rs
+msgid "Stop following it"
+msgstr "Parar de seguir"
+
+#: app/src/settings.rs
+msgid "Stop following the modpack?"
+msgstr "Parar de seguir o modpack?"
+
+#: app/src/settings.rs
+msgid "The mods stay as they are and you look after them yourself, one by one. You will no longer be able to change them all at once for those of another version."
+msgstr "Os mods ficam como estão e você passa a cuidar deles, um por um. Não vai mais poder trocar todos de uma vez pelos de outra versão."
+
+#: app/src/settings.rs
+msgid "Checking if there is a newer one."
+msgstr "Procurando se há uma mais nova."
+
+#: app/src/settings.rs
+msgid "Couldn't check if there is a newer one."
+msgstr "Não foi possível ver se há uma mais nova."
+
+#: app/src/settings.rs
+msgid "It's the newest there is."
+msgstr "É a mais nova que existe."
+
+#: app/src/settings.rs
+msgid "The newest ones are still for testing and may fail."
+msgstr "As mais novas ainda são de teste e podem falhar."
+
+#: app/src/settings.rs
+msgid "There is a newer one."
+msgstr "Há uma mais nova."
+
+#: app/src/settings.rs
+msgid "{names} is off because it was not found for {version}. Look for it again in {place} in a few days."
+msgstr "{names} está desligado porque não foi encontrado para a {version}. Procure de novo em {place} daqui a alguns dias."
+
+#: app/src/settings.rs
+msgid "{names} are off because they were not found for {version}. Look for them again in {place} in a few days."
+msgstr "{names} estão desligados porque não foram encontrados para a {version}. Procure de novo em {place} daqui a alguns dias."
+
+#: app/src/settings.rs
+msgid "It uses {kind} {version}. {help}"
+msgstr "Usa {kind} {version}. {help}"
+
+#: app/src/settings.rs
+msgid "New version"
+msgstr "Versão nova"
+
+#: app/src/settings.rs
+msgid "Stay on {version}"
+msgstr "Ficar na {version}"
+
+#: app/src/settings.rs
+msgid "Updating"
+msgstr "Atualizando"
+
+#: app/src/settings.rs
+msgid "It's for testing and may fail."
+msgstr "É de teste e pode falhar."
+
+#: app/src/settings.rs
+msgid "A backup is made first, because the world can no longer go back to {version}."
+msgstr "Antes é feita uma cópia, porque o mundo não vai mais poder voltar para a {version}."
+
+#: app/src/settings.rs
+msgid "Your friends will also have to use {version}."
+msgstr "Seus amigos também vão precisar usar a {version}."
+
+#: app/src/settings.rs
+msgid "Turn on and off by itself"
+msgstr "Ligar e desligar sozinho"
+
+#: app/src/settings.rs
+msgid "At the hours you choose, if bonfire is open."
+msgstr "Nos horários que você escolher, se o bonfire estiver aberto."
+
+#: app/src/settings.rs
+msgid "Choose at least one day."
+msgstr "Escolha pelo menos um dia."
+
+#: app/src/settings.rs
+msgid "Next: it turns on {when}."
+msgstr "A seguir: liga {when}."
+
+#: app/src/settings.rs
+msgid "Next: it turns off {when}."
+msgstr "A seguir: desliga {when}."
+
+#: app/src/settings.rs
+msgid "It's that hour of the next day."
+msgstr "É o horário do dia seguinte."
+
+#: app/src/settings.rs
+msgid "Anyone playing gets a warning 5 minutes before and another 1 minute before."
+msgstr "Quem estiver jogando recebe um aviso 5 minutos antes e outro 1 minuto antes."
+
+#: app/src/settings.rs
+msgid "M T W T F S S"
+msgstr "S T Q Q S S D"
+
+#: app/src/settings.rs
+msgid "Days"
+msgstr "Dias"
+
+#: app/src/settings.rs
+msgid "Days it turns on"
+msgstr "Dias em que liga"
+
+#: app/src/settings.rs
+msgid "Turns on"
+msgstr "Liga"
+
+#: app/src/settings.rs
+msgid "Turns off"
+msgstr "Desliga"
+
+#: app/src/settings.rs
+msgid "Duplicate it or take it to another PC"
+msgstr "Duplicar ou levar para outro PC"
+
+#: app/src/settings.rs
+msgid "With the world or without it. Friends don't go to the copy."
+msgstr "Com o mundo ou sem ele. Os amigos não vão para a cópia."
+
+#: app/src/settings.rs
+msgid "Save as a template"
+msgstr "Salvar como modelo"
+
+#: app/src/settings.rs
+msgid "You will be able to choose these same settings when you create another server."
+msgstr "Você vai poder escolher estas mesmas configurações ao criar outro servidor."
+
+#: app/src/settings.rs
+msgid "Saved"
+msgstr "Salvo"
+
+#: app/src/settings.rs
+msgid "Server files"
+msgstr "Arquivos do servidor"
+
+#: app/src/settings.rs
+msgid "The world, the configuration and the logs."
+msgstr "O mundo, a configuração e os registros."
+
+#: app/src/settings.rs
+msgid "Download the program again"
+msgstr "Baixar o programa de novo"
+
+#: app/src/settings.rs
+msgid "In case it doesn't turn on because a file is missing or damaged. The world, the mods and the settings don't change."
+msgstr "Caso não ligue porque falta um arquivo ou ele estragou. O mundo, os mods e as configurações não mudam."
+
+#: app/src/settings.rs
+msgid "The server's program is back in its place."
+msgstr "O programa do servidor já está de volta no lugar."
+
+#: app/src/settings.rs
+msgid "Download it again"
+msgstr "Baixar de novo"
+
+#: app/src/settings.rs
+msgid "Delete the server"
+msgstr "Apagar o servidor"
+
+#: app/src/settings.rs
+msgid "Turn it off first."
+msgstr "Desligue primeiro."
+
+#: app/src/settings.rs
+msgid "It goes to the recycle bin of your PC, with the world and the backups."
+msgstr "Vai para a lixeira do seu PC, com o mundo e as cópias."
+
+#: app/src/settings.rs
+msgid "Replace “{old}” with this one?"
+msgstr "Trocar “{old}” por este?"
+
+#: app/src/settings.rs
+msgid "You already have a template with that name. The servers you made with it don't change."
+msgstr "Você já tem um modelo com esse nome. Os servidores que você fez com ele não mudam."
+
+#: app/src/settings.rs
+msgid "Replace it"
+msgstr "Trocar"
+
+#: app/src/shop.rs
+msgid "All"
+msgstr "Todos"
+
+#: app/src/shop.rs
+msgid "Where to search"
+msgstr "Onde procurar"
+
+#: app/src/shop.rs
+msgid "By relevance"
+msgstr "Por relevância"
+
+#: app/src/shop.rs
+msgid "By popularity"
+msgstr "Por popularidade"
+
+#: app/src/shop.rs
+msgid "By downloads"
+msgstr "Por downloads"
+
+#: app/src/shop.rs
+msgid "Recently updated"
+msgstr "Atualizados há pouco"
+
+#: app/src/shop.rs
+msgid "Recently published"
+msgstr "Publicados há pouco"
+
+#: app/src/shop.rs
+msgid "Sort"
+msgstr "Ordenar"
+
+#: app/src/shop.rs
+msgid "See more"
+msgstr "Ver mais"
+
+#: app/src/shop.rs
+msgid "Updated: {date}"
+msgstr "Atualizado: {date}"
+
+#: app/src/shop.rs
+msgid "{downloads}, by {author}"
+msgstr "{downloads}, de {author}"
+
+#: app/src/shop.rs
+msgid "Added"
+msgstr "Adicionado"
+
+#: app/src/shop.rs
+msgid "Reading its page"
+msgstr "Lendo a página"
+
+#: app/src/shop.rs
+msgid "Its page on {name}"
+msgstr "A página no {name}"
+
+#: app/src/tray.rs
+msgid "Hide"
+msgstr "Ocultar"
+
+#: app/src/tray.rs
+msgid "Minimize"
+msgstr "Minimizar"
+
+#: app/src/tray.rs
+msgid "Hidden, everything keeps running and it comes back with its icon, next to the clock or behind the ^ arrow."
+msgstr "Oculto, tudo continua funcionando e ele volta pelo ícone, ao lado do relógio ou atrás da seta ^."
+
+#: app/src/tray.rs
+msgid "Minimized, everything keeps running."
+msgstr "Minimizado, tudo continua funcionando."
+
+#: app/src/tray.rs
+msgid "Windows didn't let the icon be placed next to the clock, so the window stays."
+msgstr "O Windows não deixou colocar o ícone ao lado do relógio, então a janela fica."
+
+#: app/src/tray.rs
+msgid "Playing in {name}"
+msgstr "Jogando em {name}"
+
+#: app/src/ui.rs
+msgid "Close the notice"
+msgstr "Fechar o aviso"
+
+#: app/src/ui.rs
+msgid "Couldn't open {path}: {e}"
+msgstr "Não foi possível abrir {path}: {e}"
+
+#: app/src/ui.rs
+msgid "Couldn't open your browser."
+msgstr "Não foi possível abrir seu navegador."
+
+#: app/src/ui.rs
+msgid "Another program is using the clipboard. Try again."
+msgstr "Outro programa está usando a área de transferência. Tente de novo."
+
+#: app/src/ui.rs
+msgid "What you copied is not text. Copy the code again."
+msgstr "O que você copiou não é texto. Copie o código de novo."
+
+#: app/src/ui.rs
+msgid "Copied"
+msgstr "Copiado"
+
+#: app/src/ui.rs
+msgid "Lower"
+msgstr "Diminuir"
+
+#: app/src/ui.rs
+msgid "Raise"
+msgstr "Aumentar"
+
+#: app/src/ui.rs
+msgid "of your PC's {memory}"
+msgstr "dos {memory} do seu PC"
+
+#: app/src/ui.rs
+msgid "{done} of {total}"
+msgstr "{done} de {total}"
+
+#: app/src/window.rs
+msgid "The window stopped working. Save the worlds, turn off the servers and close?"
+msgstr "A janela parou de funcionar. Salvar os mundos, desligar os servidores e fechar?"
+
+#: app/src/window.rs
+msgid "Windows didn't let the new version open, so the one you had comes back.\n\n{e}"
+msgstr "O Windows não deixou abrir a versão nova, então a que você tinha volta.\n\n{e}"
+
+#: app/src/window.rs
+msgid "The new version is installed, but it couldn't be opened. Open it yourself.\n\n{e}"
+msgstr "A versão nova já está instalada, mas não foi possível abrir. Abra você mesmo.\n\n{e}"
+
+#: app/src/window.rs
+msgid "This Windows is missing WebView2, the Microsoft component that draws the window. Install it and open bonfire again.\n\nOpen the page to download it?"
+msgstr "Falta neste Windows o WebView2, o componente da Microsoft que desenha a janela. Instale e abra o bonfire de novo.\n\nAbrir a página para baixar?"
+
+#: app/src/window.rs
+msgid "Saving the worlds. It closes by itself when it finishes."
+msgstr "Salvando os mundos. Ele fecha sozinho quando terminar."
+
+#: app/src/words.rs
+msgid "{who} is off"
+msgstr "{who} está desligado"
+
+#: app/src/words.rs
+msgid "{who} are off"
+msgstr "{who} estão desligados"
+
+#: app/src/words.rs
+msgid "{who} is missing"
+msgstr "Falta {who}"
+
+#: app/src/words.rs
+msgid "{who} are missing"
+msgstr "Faltam {who}"
+
+#: app/src/words.rs
+msgid "{by} needs it."
+msgstr "{by} precisa disso."
+
+#: app/src/words.rs
+msgid "{by} need it."
+msgstr "{by} precisam disso."
+
+#: app/src/words.rs
+msgid "{by} needs them."
+msgstr "{by} precisa deles."
+
+#: app/src/words.rs
+msgid "{by} need them."
+msgstr "{by} precisam deles."
+
+#: app/src/words.rs
+msgid "It's most likely because of {who}, which only works on the PC of whoever plays."
+msgstr "Muito provavelmente é por causa de {who}, que só serve no PC de quem joga."
+
+#: app/src/words.rs
+msgid "It's most likely because of {who}, which only work on the PC of whoever plays."
+msgstr "Muito provavelmente é por causa de {who}, que só servem no PC de quem joga."
+
+#: app/src/words.rs
+msgid "It seems to be because of {who}."
+msgstr "Parece que é por causa de {who}."
+
+#: app/src/words.rs
+msgid "{by} doesn't work without it."
+msgstr "{by} não funciona sem ele."
+
+#: app/src/words.rs
+msgid "{by} don't work without it."
+msgstr "{by} não funcionam sem ele."
+
+#: app/src/words.rs
+msgid "{by} doesn't work without them."
+msgstr "{by} não funciona sem eles."
+
+#: app/src/words.rs
+msgid "{by} don't work without them."
+msgstr "{by} não funcionam sem eles."
+
+#: app/src/words.rs
+msgid "Try another version in Mods."
+msgstr "Tente outra versão em Mods."
+
+#: app/src/words.rs
+msgid "{name} (testing)"
+msgstr "{name} (teste)"
+
+#: app/src/words.rs
+msgid "{n} more"
+msgstr "mais {n}"
+
+#: app/src/words.rs
+msgid "{rest} and {last}"
+msgstr "{rest} e {last}"
+
+#: app/src/words.rs
+msgid "1 mod"
+msgstr "1 mod"
+
+#: app/src/words.rs
+msgid "1 plugin"
+msgstr "1 plugin"
+
+#: app/src/words.rs
+msgid "{n} plugins"
+msgstr "{n} plugins"
+
+#: app/src/words.rs
+msgid "On, nobody playing"
+msgstr "Ligado, ninguém jogando"
+
+#: app/src/words.rs
+msgid "{name} is playing"
+msgstr "{name} está jogando"
+
+#: app/src/words.rs
+msgid "{names} are playing"
+msgstr "{names} estão jogando"
+
+#: app/src/words.rs
+msgid "Everything is off"
+msgstr "Tudo desligado"
+
+#: app/src/words.rs
+msgid "One on"
+msgstr "Um ligado"
+
+#: app/src/words.rs
+msgid "{n} on"
+msgstr "{n} ligados"
+
+#: app/src/words.rs
+msgid "{servers}, nobody playing"
+msgstr "{servers}, ninguém jogando"
+
+#: app/src/words.rs
+msgid "{servers}, {players} playing"
+msgstr "{servers}, {players} jogando"
+
+#: app/src/words.rs
+msgid "Nobody playing"
+msgstr "Ninguém jogando"
+
+#: app/src/words.rs
+msgid "{players} playing"
+msgstr "{players} jogando"
+
+#: app/src/words.rs
+msgid "Installing"
+msgstr "Instalando"
+
+#: app/src/words.rs
+msgid "Not installed"
+msgstr "Não instalado"
+
+#: app/src/words.rs
+msgid "Off"
+msgstr "Desligado"
+
+#: app/src/words.rs
+msgid "Turning on: {what}"
+msgstr "Ligando: {what}"
+
+#: app/src/words.rs
+msgid "Saving the world and turning off"
+msgstr "Salvando o mundo e desligando"
+
+#: app/src/words.rs
+msgid "Crashed"
+msgstr "Caiu"
+
+#: app/src/words.rs
+msgid "It was left on last time"
+msgstr "Ficou ligado da última vez"
+
+#: app/src/words.rs
+msgid "Turning on"
+msgstr "Ligando"
+
+#: app/src/words.rs
+msgid "Left on"
+msgstr "Ficou ligado"
+
+#: app/src/words.rs
+msgid "Connecting"
+msgstr "Conectando"
+
+#: app/src/words.rs
+msgid "Looking for your friend's PC"
+msgstr "Procurando o PC do seu amigo"
+
+#: app/src/words.rs
+msgid "Reconnecting"
+msgstr "Reconectando"
+
+#: app/src/words.rs
+msgid "The connection was cut off. Connecting again"
+msgstr "A conexão caiu. Conectando de novo"
+
+#: app/src/words.rs
+msgid "Your friend is offline"
+msgstr "Seu amigo está offline"
+
+#: app/src/words.rs
+msgid "No access"
+msgstr "Sem acesso"
+
+#: app/src/words.rs
+msgid "Connected"
+msgstr "Online"
+
+#: app/src/words.rs
+msgid "Server created"
+msgstr "Servidor criado"
+
+#: app/src/words.rs
+msgid "Server imported"
+msgstr "Servidor importado"
+
+#: app/src/words.rs
+msgid "Copied from {other}"
+msgstr "Copiado de {other}"
+
+#: app/src/words.rs
+msgid "Turned on by {friend}"
+msgstr "Ligado por {friend}"
+
+#: app/src/words.rs
+msgid "It didn't finish turning off and had to be closed"
+msgstr "Não terminava de desligar e foi preciso fechar"
+
+#: app/src/words.rs
+msgid "It crashed: {what}"
+msgstr "Caiu: {what}"
+
+#: app/src/words.rs
+msgid "{player} joined ({friend})"
+msgstr "{player} entrou ({friend})"
+
+#: app/src/words.rs
+msgid "{player} joined"
+msgstr "{player} entrou"
+
+#: app/src/words.rs
+msgid "{player} left"
+msgstr "{player} saiu"
+
+#: app/src/words.rs
+msgid "The allowlist kept {friend} out"
+msgstr "A lista branca não deixou {friend} entrar"
+
+#: app/src/words.rs
+msgid "Backup saved"
+msgstr "Cópia salva"
+
+#: app/src/words.rs
+msgid "Backup saved, without a file that couldn't be read"
+msgstr "Cópia salva, sem um arquivo que não pôde ser lido"
+
+#: app/src/words.rs
+msgid "Backup saved, without {n} files that couldn't be read"
+msgstr "Cópia salva, sem {n} arquivos que não puderam ser lidos"
+
+#: app/src/words.rs engine/src/backup.rs
+msgid "Couldn't make the backup"
+msgstr "Não foi possível fazer a cópia"
+
+#: app/src/words.rs
+msgid "Backup restored"
+msgstr "Cópia restaurada"
+
+#: app/src/words.rs
+msgid "{friend} tried to join with the name of {player}"
+msgstr "{friend} tentou entrar com o nome de {player}"
+
+#: app/src/words.rs
+msgid "Someone"
+msgstr "Alguém"
+
+#: app/src/words.rs
+msgid "You kicked {player}"
+msgstr "Você expulsou {player}"
+
+#: app/src/words.rs
+msgid "You banned {player}"
+msgstr "Você baniu {player}"
+
+#: app/src/words.rs
+msgid "{player} can join again"
+msgstr "{player} pode entrar de novo"
+
+#: app/src/words.rs
+msgid "{player} has their things again"
+msgstr "{player} está com as coisas de volta"
+
+#: app/src/words.rs
+msgid "Updated to {version}"
+msgstr "Atualizado para a {version}"
+
+#: app/src/words.rs
+msgid "Another version of {title}"
+msgstr "Outra versão de {title}"
+
+#: app/src/words.rs
+msgid "Modpack changed: {pack}"
+msgstr "Modpack trocado: {pack}"
+
+#: app/src/words.rs
+msgid "until today"
+msgstr "até hoje"
+
+#: app/src/words.rs
+msgid "until {day}"
+msgstr "até {day}"
+
+#: app/src/words.rs
+msgid "Jan"
+msgstr "jan"
+
+#: app/src/words.rs
+msgid "Feb"
+msgstr "fev"
+
+#: app/src/words.rs
+msgid "Mar"
+msgstr "mar"
+
+#: app/src/words.rs
+msgid "Apr"
+msgstr "abr"
+
+#: app/src/words.rs
+msgid "May"
+msgstr "mai"
+
+#: app/src/words.rs
+msgid "Jun"
+msgstr "jun"
+
+#: app/src/words.rs
+msgid "Jul"
+msgstr "jul"
+
+#: app/src/words.rs
+msgid "Aug"
+msgstr "ago"
+
+#: app/src/words.rs
+msgid "Sep"
+msgstr "set"
+
+#: app/src/words.rs
+msgid "Oct"
+msgstr "out"
+
+#: app/src/words.rs
+msgid "Nov"
+msgstr "nov"
+
+#: app/src/words.rs
+msgid "Dec"
+msgstr "dez"
+
+#: app/src/words.rs
+msgid "today"
+msgstr "hoje"
+
+#: app/src/words.rs
+msgid "yesterday"
+msgstr "ontem"
+
+#: app/src/words.rs
+msgid "{month} {day}"
+msgstr "{day} {month}"
+
+#: app/src/words.rs
+msgid "{month} {day}, {year}"
+msgstr "{day} {month} {year}"
+
+#: app/src/words.rs
+msgid "on {day}"
+msgstr "em {day}"
+
+#: app/src/words.rs
+msgid "Unknown version"
+msgstr "Versão desconhecida"
+
+#: app/src/words.rs
+msgid "Version {version}"
+msgstr "Versão {version}"
+
+#: app/src/words.rs
+msgid "{made}, played {day}"
+msgstr "{made}, jogado {day}"
+
+#: app/src/words.rs
+msgid "In {place}."
+msgstr "Em {place}."
+
+#: app/src/words.rs
+msgid "Monday"
+msgstr "segunda"
+
+#: app/src/words.rs
+msgid "Tuesday"
+msgstr "terça"
+
+#: app/src/words.rs
+msgid "Wednesday"
+msgstr "quarta"
+
+#: app/src/words.rs
+msgid "Thursday"
+msgstr "quinta"
+
+#: app/src/words.rs
+msgid "Friday"
+msgstr "sexta"
+
+#: app/src/words.rs
+msgid "Saturday"
+msgstr "sábado"
+
+#: app/src/words.rs
+msgid "Sunday"
+msgstr "domingo"
+
+#: app/src/words.rs
+msgid "today at {time}"
+msgstr "hoje às {time}"
+
+#: app/src/words.rs
+msgid "tomorrow at {time}"
+msgstr "amanhã às {time}"
+
+#: app/src/words.rs
+msgid "on {weekday} at {time}"
+msgstr "{weekday} às {time}"
+
+#: app/src/words.rs
+msgid "less than a minute"
+msgstr "menos de um minuto"
+
+#: app/src/words.rs
+msgid "{m} min"
+msgstr "{m} min"
+
+#: app/src/words.rs
+msgid "{h} h"
+msgstr "{h} h"
+
+#: app/src/words.rs
+msgid "{h} h {m} min"
+msgstr "{h} h {m} min"
+
+#: app/src/words.rs
+msgid "1 day and {h} h"
+msgstr "1 dia e {h} h"
+
+#: app/src/words.rs
+msgid "{d} days and {h} h"
+msgstr "{d} dias e {h} h"
+
+#: app/src/words.rs
+msgid "{m} min in total"
+msgstr "{m} min no total"
+
+#: app/src/words.rs
+msgid "{h} h {m} min in total"
+msgstr "{h} h {m} min no total"
+
+#: app/src/words.rs
+msgid "{h} h in total"
+msgstr "{h} h no total"
+
+#: app/src/words.rs
+msgid "yesterday at {time}"
+msgstr "ontem às {time}"
+
+#: app/src/words.rs
+msgid "Level {level}, carrying nothing"
+msgstr "Nível {level}, sem nada no inventário"
+
+#: app/src/words.rs
+msgid "Level {level}, with {some}"
+msgstr "Nível {level}, com {some}"
+
+#: app/src/words.rs
+msgid "Level {level}, with {some} and {n} more"
+msgstr "Nível {level}, com {some} e mais {n}"
+
+#: app/src/words.rs
+msgid "less than 1 MB"
+msgstr "menos de 1 MB"
+
+#: app/src/words.rs
+msgid "{n} MB"
+msgstr "{n} MB"
+
+#: app/src/words.rs
+msgid "{n} GB"
+msgstr "{n} GB"
+
+#: app/src/words.rs
+msgid "1 download"
+msgstr "1 download"
+
+#: app/src/words.rs
+msgid "{n} downloads"
+msgstr "{n} downloads"
+
+#: app/src/words.rs
+msgid "{n}K downloads"
+msgstr "{n} mil downloads"
+
+#: app/src/words.rs
+msgid "1M downloads"
+msgstr "1 milhão de downloads"
+
+#: app/src/words.rs
+msgid "{n}M downloads"
+msgstr "{n} milhões de downloads"
+
+#: app/src/words.rs
+msgid "{ms} ms, direct"
+msgstr "{ms} ms, direto"
+
+#: app/src/words.rs
+msgid "{ms} ms, through a relay"
+msgstr "{ms} ms, por intermediário"
+
+#: app/src/world.rs
+msgid "Go on with one I have"
+msgstr "Continuar um que já tenho"
+
+#: app/src/world.rs
+msgid "It's copied: the original stays as it is."
+msgstr "É copiado: o original fica como está."
+
+#: app/src/world.rs
+msgid "Use a downloaded map"
+msgstr "Usar um mapa baixado"
+
+#: app/src/world.rs
+msgid "A world made by someone else: adventures, parkour, cities."
+msgstr "Um mundo feito por outra pessoa: aventuras, parkour, cidades."
+
+#: app/src/world.rs
+msgid "Worlds on this PC"
+msgstr "Mundos neste PC"
+
+#: app/src/world.rs
+msgid "Looking for worlds"
+msgstr "Procurando mundos"
+
+#: app/src/world.rs
+msgid "No {name} worlds were found on this PC. If yours is somewhere else, choose its folder."
+msgstr "Não foram encontrados mundos de {name} neste PC. Se o seu está em outro lugar, escolha a pasta dele."
+
+#: app/src/world.rs
+msgid "Choose the folder of the world"
+msgstr "Escolha a pasta do mundo"
+
+#: app/src/world.rs
+msgid "Choose another folder"
+msgstr "Escolher outra pasta"
+
+#: app/src/world.rs
+msgid "Choose which world you want to use."
+msgstr "Escolha qual mundo você quer usar."
+
+#: app/src/world.rs
+msgid "Maps in Downloads"
+msgstr "Mapas em Downloads"
+
+#: app/src/world.rs
+msgid "There are none in Downloads. When you download one as a .zip, it will show up here."
+msgstr "Não há nenhum em Downloads. Quando você baixar um em .zip, ele vai aparecer aqui."
+
+#: app/src/world.rs
+msgid "Choose the map"
+msgstr "Escolha o mapa"
+
+#: app/src/world.rs
+msgid "Maps"
+msgstr "Mapas"
+
+#: app/src/world.rs
+msgid "Choose the map file"
+msgstr "Escolher o arquivo"
+
+#: app/src/world.rs
+msgid "Search for maps on CurseForge"
+msgstr "Procurar mapas no CurseForge"
+
+#: app/src/world.rs
+msgid "Choose which map you want to use."
+msgstr "Escolha qual mapa você quer usar."
+
+#: app/src/world.rs
+msgid "{about}. This type of server doesn't reach that version yet"
+msgstr "{about}. Este tipo de servidor ainda não chega a essa versão"
+
+#: app/src/world.rs
+msgid "It doesn't say which version it's from: look on its page and choose it above."
+msgstr "Não diz de que versão é: veja na página e escolha em cima."
+
+#: app/src/world.rs
+msgid "It doesn't say which version it's from. Choose above the one you used to play it."
+msgstr "Não diz de que versão é. Escolha em cima a que você usava para jogar nele."
+
+#: app/src/world.rs
+msgid "It's from {own}, and the server will use the same one."
+msgstr "É da {own}, e o servidor vai usar a mesma."
+
+#: app/src/world.rs
+msgid "It's from {own}: when it opens with {version}, the copy is updated. The original doesn't change."
+msgstr "É da {own}: ao abrir com a {version}, a cópia é atualizada. O original não muda."
+
+#: app/src/world.rs
+msgid "It was played with {brand}. If its mods added blocks or items, they disappear without them."
+msgstr "Foi jogado com {brand}. Se os mods adicionavam blocos ou itens, sem eles isso some."
+
+#: app/src/world.rs
+msgid "To bring them too, use “Import”."
+msgstr "Para trazer os mods também, use “Importar”."
+
+#: app/src/world.rs
+msgid "Go on with its rules"
+msgstr "Continuar com as regras dele"
+
+#: app/src/world.rs
+msgid "Its difficulty, its game mode and the rest. If you turn it off, what you choose in “How you want to play” applies."
+msgstr "A dificuldade, o modo de jogo e o resto. Se você desligar, vale o que escolher em “Como vocês querem jogar”."
+
+#: engine/src/addons.rs
+msgid "The author of {title} only lets people download it from its page. Download it there and add it with “From a file”."
+msgstr "O autor de {title} só deixa baixar pela própria página. Baixe lá e adicione com “De um arquivo”."
+
+#: engine/src/addons.rs
+msgid "{title} comes with a file name that is not safe."
+msgstr "{title} vem com um nome de arquivo que não é seguro."
+
+#: engine/src/addons.rs
+msgid "{title} has no version for Minecraft {version} yet."
+msgstr "{title} ainda não tem versão para Minecraft {version}."
+
+#: engine/src/addons.rs
+msgid "{title} needs too many things."
+msgstr "{title} precisa de coisas demais."
+
+#: engine/src/addons.rs
+msgid "That file doesn't exist."
+msgstr "Esse arquivo não existe."
+
+#: engine/src/addons.rs
+msgid "{file} is no longer there."
+msgstr "{file} não está mais lá."
+
+#: engine/src/addons.rs
+msgid "Couldn't remove {old}"
+msgstr "Não foi possível remover {old}"
+
+#: engine/src/addons.rs
+msgid "Couldn't change {file}"
+msgstr "Não foi possível mudar {file}"
+
+#: engine/src/addons.rs
+msgid "Couldn't remove {file}"
+msgstr "Não foi possível remover {file}"
+
+#: engine/src/allowlist.rs
+msgid "Type their Minecraft name: letters, numbers and underscores, with no accents."
+msgstr "Digite o nome do Minecraft: letras sem acento, números e sublinhado."
+
+#: engine/src/allowlist.rs
+msgid "This game has no allowlist."
+msgstr "Este jogo não tem lista branca."
+
+#: engine/src/allowlist.rs
+msgid "Turn on the server to change the list."
+msgstr "Ligue o servidor para mudar a lista."
+
+#: engine/src/allowlist.rs
+msgid "Minecraft didn't find “{player}”. Check how the name is spelled."
+msgstr "O Minecraft não encontrou “{player}”. Verifique como o nome é escrito."
+
+#: engine/src/allowlist.rs engine/src/players.rs
+msgid "The server didn't answer. Look in Console to see what happened."
+msgstr "O servidor não respondeu. Veja no Console o que aconteceu."
+
+#: engine/src/art.rs
+msgid "Ember"
+msgstr "Brasa"
+
+#: engine/src/art.rs
+msgid "Sun"
+msgstr "Sol"
+
+#: engine/src/art.rs
+msgid "Moss"
+msgstr "Musgo"
+
+#: engine/src/art.rs
+msgid "Soul"
+msgstr "Alma"
+
+#: engine/src/art.rs
+msgid "Lavender"
+msgstr "Lavanda"
+
+#: engine/src/art.rs
+msgid "Cherry"
+msgstr "Cereja"
+
+#: engine/src/art.rs
+msgid "That image can't be read. Try a PNG or a JPG."
+msgstr "Não dá para ler essa imagem. Tente um PNG ou um JPG."
+
+#: engine/src/backup.rs
+msgid "“{link}” can't be opened. If it is on another drive, connect it; if it is a link to something that no longer exists, delete it."
+msgstr "Não dá para abrir “{link}”. Se estiver em outro disco, conecte o disco; se for um atalho para algo que não existe mais, apague."
+
+#: engine/src/backup.rs
+msgid "{path} has too many folders inside each other."
+msgstr "{path} tem pastas demais umas dentro das outras."
+
+#: engine/src/backup.rs engine/src/files.rs engine/src/jar.rs engine/src/tree.rs engine/src/worlds.rs tunnel/src/host.rs tunnel/src/join.rs
+msgid "Couldn't read {path}"
+msgstr "Não foi possível ler {path}"
+
+#: engine/src/backup.rs
+msgid "Couldn't read {name}"
+msgstr "Não foi possível ler {name}"
+
+#: engine/src/backup.rs
+msgid "There is nothing to back up yet. Turn on the server at least once."
+msgstr "Ainda não há nada para copiar. Ligue o servidor pelo menos uma vez."
+
+#: engine/src/backup.rs
+msgid "The backup would go without the world, because its folder is called “{world}”. Change its name."
+msgstr "A cópia iria sem o mundo, porque a pasta dele se chama “{world}”. Mude o nome."
+
+#: engine/src/backup.rs
+msgid "Couldn't read {file}, which is part of the world"
+msgstr "Não foi possível ler {file}, que faz parte do mundo"
+
+#: engine/src/backup.rs engine/src/files.rs
+msgid "Another program is using {path}. Close it and try again."
+msgstr "Outro programa está usando {path}. Feche-o e tente de novo."
+
+#: engine/src/backup.rs engine/src/players.rs
+msgid "The backup is damaged"
+msgstr "A cópia está danificada"
+
+#: engine/src/backup.rs
+msgid "Couldn't restore the backup"
+msgstr "Não foi possível restaurar a cópia"
+
+#: engine/src/backup.rs
+msgid "The backup is damaged. Your current world was not touched."
+msgstr "A cópia está danificada. Seu mundo atual não foi tocado."
+
+#: engine/src/backup.rs
+msgid "It could be neither restored nor undone. Nothing is missing: it will be tried again when the server turns on."
+msgstr "Não foi possível restaurar nem voltar atrás. Não falta nada: vai ser feita uma nova tentativa quando o servidor ligar."
+
+#: engine/src/backup.rs
+msgid "Couldn't restore it. Everything stayed as it was."
+msgstr "Não foi possível restaurar. Tudo ficou como estava."
+
+#: engine/src/backup.rs
+msgid "Part of {name} is missing."
+msgstr "Falta uma parte de {name}."
+
+#: engine/src/backup.rs
+msgid "That backup doesn't exist."
+msgstr "Essa cópia não existe."
+
+#: engine/src/care.rs
+msgid "What is there now couldn't be saved before changing it."
+msgstr "Não foi possível salvar o que há agora antes de mudar."
+
+#: engine/src/care.rs
+msgid "The server turns off in 1 minute."
+msgstr "O servidor desliga em 1 minuto."
+
+#: engine/src/care.rs
+msgid "The server turns off in {n} minutes."
+msgstr "O servidor desliga em {n} minutos."
+
+#: engine/src/care.rs
+msgid "Making a backup"
+msgstr "Fazendo uma cópia"
+
+#: engine/src/care.rs
+msgid "To make a backup, the server has to be either off or fully on."
+msgstr "Para fazer uma cópia, o servidor precisa estar desligado ou totalmente ligado."
+
+#: engine/src/care.rs
+msgid "The server didn't finish saving the world in time. Try again with fewer people playing."
+msgstr "O servidor não terminou de salvar o mundo a tempo. Tente de novo com menos gente jogando."
+
+#: engine/src/care.rs
+msgid "The server turned off while the backup was being made, so it would be no good. Make another one now."
+msgstr "O servidor desligou enquanto a cópia era feita, então ela não serviria. Faça outra agora."
+
+#: engine/src/care.rs
+msgid "Turn off the server before restoring a backup."
+msgstr "Desligue o servidor antes de restaurar uma cópia."
+
+#: engine/src/care.rs
+msgid "That backup is no longer there."
+msgstr "Essa cópia não existe mais."
+
+#: engine/src/care.rs
+msgid "That backup is from {version} and the server is on {own}. Update it first."
+msgstr "Essa cópia é da versão {version} e o servidor está na {own}. Atualize o servidor antes."
+
+#: engine/src/care.rs
+msgid "Restoring the backup"
+msgstr "Restaurando a cópia"
+
+#: engine/src/command.rs engine/src/run.rs
+msgid "The game's profile doesn't say how to start it."
+msgstr "O perfil do jogo não diz como iniciar."
+
+#: engine/src/detect.rs
+msgid "There is more than one server there. Choose the folder of one: {names}."
+msgstr "Há mais de um servidor aí. Escolha a pasta de um: {names}."
+
+#: engine/src/detect.rs
+msgid "That is a world, not a server. Choose it in “From scratch”, under World."
+msgstr "Isso é um mundo, não um servidor. Escolha em “Do zero”, na parte Mundo."
+
+#: engine/src/detect.rs
+msgid "There is no {name} server there. Choose the folder that has server.properties."
+msgstr "Não há nenhum servidor de {name} aí. Escolha a pasta onde está o server.properties."
+
+#: engine/src/detect.rs
+msgid "bonfire.json is missing"
+msgstr "Falta o bonfire.json"
+
+#: engine/src/detect.rs
+msgid "That file was made by a newer version of bonfire, or it is damaged."
+msgstr "Esse arquivo foi feito por uma versão mais nova do bonfire, ou está danificado."
+
+#: engine/src/detect.rs
+msgid "It is from a game that bonfire doesn't know yet."
+msgstr "É de um jogo que o bonfire ainda não conhece."
+
+#: engine/src/detect.rs
+msgid "Couldn't find how that server is turned on. Its .bat file, or the .jar it opens, is missing."
+msgstr "Não foi possível descobrir como esse servidor é ligado. Falta o arquivo .bat ou o .jar que ele abre."
+
+#: engine/src/detect.rs
+msgid "That type of {name} server can't be run with bonfire."
+msgstr "Esse tipo de servidor de {name} não pode ser usado com o bonfire."
+
+#: engine/src/detect.rs engine/src/shortcut.rs engine/profiles/minecraft.toml
+msgid "Server"
+msgstr "Servidor"
+
+#: engine/src/downloads.rs
+msgid "No folder is being watched."
+msgstr "Nenhuma pasta está sendo observada."
+
+#: engine/src/downloads.rs engine/src/mods.rs
+msgid "It's no longer there."
+msgstr "Não está mais lá."
+
+#: engine/src/downloads.rs engine/src/mods.rs
+msgid "It has no picture."
+msgstr "Não traz imagem."
+
+#: engine/src/drawings.rs
+msgid "Sword"
+msgstr "Espada"
+
+#: engine/src/drawings.rs
+msgid "Pickaxe"
+msgstr "Picareta"
+
+#: engine/src/drawings.rs
+msgid "House"
+msgstr "Casa"
+
+#: engine/src/drawings.rs
+msgid "Tree"
+msgstr "Árvore"
+
+#: engine/src/drawings.rs
+msgid "Skull"
+msgstr "Caveira"
+
+#: engine/src/drawings.rs
+msgid "Crown"
+msgstr "Coroa"
+
+#: engine/src/drawings.rs
+msgid "Gem"
+msgstr "Gema"
+
+#: engine/src/drawings.rs
+msgid "Star"
+msgstr "Estrela"
+
+#: engine/src/drawings.rs
+msgid "Castle"
+msgstr "Castelo"
+
+#: engine/src/drawings.rs
+msgid "Boat"
+msgstr "Barco"
+
+#: engine/src/drawings.rs
+msgid "Mushroom"
+msgstr "Cogumelo"
+
+#: engine/src/drawings.rs
+msgid "Gear"
+msgstr "Engrenagem"
+
+#: engine/src/drawings.rs
+msgid "Potion"
+msgstr "Poção"
+
+#: engine/src/drawings.rs
+msgid "Rocket"
+msgstr "Foguete"
+
+#: engine/src/drawings.rs
+msgid "Portal"
+msgstr "Portal"
+
+#: engine/src/drawings.rs
+msgid "Heart"
+msgstr "Coração"
+
+#: engine/src/engine.rs
+msgid "Turn off the server first: while it runs, it has those files open."
+msgstr "Desligue o servidor primeiro: enquanto funciona, esses arquivos ficam abertos."
+
+#: engine/src/engine.rs
+msgid "It's already open."
+msgstr "Já está aberto."
+
+#: engine/src/engine.rs
+msgid "Couldn't create the folder {path}"
+msgstr "Não foi possível criar a pasta {path}"
+
+#: engine/src/engine.rs
+msgid "The profile {file} has a mistake and is not used. {explain}"
+msgstr "O perfil {file} tem um erro e não é usado. {explain}"
+
+#: engine/src/engine.rs
+msgid "The game profile of “{name}” is missing."
+msgstr "Falta o perfil do jogo de “{name}”."
+
+#: engine/src/engine.rs
+msgid "Something was left half done in “{name}”, and it will be tried again when it turns on. {explain}"
+msgstr "Algo ficou pela metade em “{name}”, e vai ser tentado de novo quando ligar. {explain}"
+
+#: engine/src/engine.rs
+msgid "Couldn't read the settings of “{name}”. {explain}"
+msgstr "Não foi possível ler as configurações de “{name}”. {explain}"
+
+#: engine/src/engine.rs
+msgid "The server in the folder “{name}” can't be opened: its bonfire.json is missing or damaged. The world is still there."
+msgstr "Não dá para abrir o servidor da pasta “{name}”: o bonfire.json dele falta ou está danificado. O mundo continua lá."
+
+#: engine/src/engine.rs
+msgid "There is no profile for the game “{id}”."
+msgstr "Não há perfil para o jogo “{id}”."
+
+#: engine/src/engine.rs
+msgid "That server no longer exists."
+msgstr "Esse servidor não existe mais."
+
+#: engine/src/engine.rs
+msgid "bonfire is closing."
+msgstr "O bonfire está fechando."
+
+#: engine/src/engine.rs
+msgid "Wait for it to finish what it's doing ({doing})."
+msgstr "Espere terminar o que está sendo feito ({doing})."
+
+#: engine/src/engine.rs
+msgid "Wait for it to finish what it's doing."
+msgstr "Espere terminar o que está sendo feito."
+
+#: engine/src/engine.rs
+msgid "Couldn't get the connection ready."
+msgstr "Não foi possível preparar a conexão."
+
+#: engine/src/engine.rs
+msgid "The name is missing."
+msgstr "Falta o nome."
+
+#: engine/src/engine.rs
+msgid "That name is too long: up to {n} letters fit."
+msgstr "Esse nome é longo demais: cabem {n} letras."
+
+#: engine/src/engine.rs
+msgid "That name has symbols that can't be used."
+msgstr "Esse nome tem símbolos que não podem ser usados."
+
+#: engine/src/fall.rs
+msgid "It gave this error: {cause}"
+msgstr "Deu este erro: {cause}"
+
+#: engine/src/fall.rs
+msgid "The last thing it said was: {last}"
+msgstr "A última coisa que disse foi: {last}"
+
+#: engine/src/fall.rs
+msgid "It didn't explain why. Look in Console."
+msgstr "Não explicou o motivo. Veja o Console."
+
+#: engine/src/fall.rs
+msgid "It closed by itself"
+msgstr "Fechou sozinho"
+
+#: engine/src/files.rs
+msgid "The previous version is still open (it was called Fogata). Close it and open this one again."
+msgstr "A versão anterior continua aberta (ela se chamava Fogata). Feche-a e abra esta de novo."
+
+#: engine/src/files.rs
+msgid "Couldn't rename the folder {path}. Close whatever has it open."
+msgstr "Não foi possível renomear a pasta {path}. Feche o que estiver com ela aberta."
+
+#: engine/src/files.rs
+msgid "Couldn't save {path}"
+msgstr "Não foi possível salvar {path}"
+
+#: engine/src/files.rs
+msgid "Couldn't move {path}"
+msgstr "Não foi possível mover {path}"
+
+#: engine/src/files.rs
+msgid "Couldn't delete {path}"
+msgstr "Não foi possível apagar {path}"
+
+#: engine/src/files.rs tunnel/src/host.rs tunnel/src/join.rs
+msgid "{path} is damaged"
+msgstr "{path} está danificado"
+
+#: engine/src/files.rs
+msgid "It doesn't fit: it takes {needed} and the drive has {free} left."
+msgstr "Não cabe: ocupa {needed} e restam {free} no disco."
+
+#: engine/src/guests.rs
+msgid "Couldn't open the list of your friends' servers, maybe because another program is using it. Close bonfire and open it again."
+msgstr "Não foi possível abrir a lista dos servidores dos seus amigos, talvez porque outro programa a esteja usando. Feche o bonfire e abra de novo."
+
+#: engine/src/guests.rs
+msgid "Your friend has another version of bonfire, which doesn't understand that request."
+msgstr "Seu amigo tem outra versão do bonfire, que não entende esse pedido."
+
+#: engine/src/guests.rs
+msgid "Your friend hasn't given you permission to turn it on."
+msgstr "Seu amigo não deu permissão para você ligar."
+
+#: engine/src/guests.rs
+msgid "The list of your friends' servers is damaged, so it starts empty. Ask them for another code. What was there is now in conexiones.dañado.json."
+msgstr "A lista dos servidores dos seus amigos está danificada, então começa vazia. Peça outro código a eles. O que havia ficou em conexiones.dañado.json."
+
+#: engine/src/guests.rs
+msgid "That server is no longer in your list."
+msgstr "Esse servidor não está mais na sua lista."
+
+#: engine/src/guests.rs
+msgid "That code is for your own server “{name}”. It's for your friend: you join with the address on its page."
+msgstr "Esse código é do seu próprio servidor “{name}”. É para seu amigo: você entra com o endereço que aparece na página dele."
+
+#: engine/src/guests.rs
+msgid "A friend's server"
+msgstr "Servidor de um amigo"
+
+#: engine/src/guests.rs
+msgid "The saved code is damaged. Ask your friend for another one."
+msgstr "O código salvo está danificado. Peça outro ao seu amigo."
+
+#: engine/src/guests.rs tunnel/src/join.rs
+msgid "There is no connection to your friend right now."
+msgstr "No momento não há conexão com seu amigo."
+
+#: engine/src/http.rs
+msgid "{site} doesn't have what was requested."
+msgstr "{site} não tem o que foi pedido."
+
+#: engine/src/http.rs
+msgid "The page redirects too many times."
+msgstr "A página redireciona vezes demais."
+
+#: engine/src/http.rs
+msgid "The page redirects to one that is not encrypted."
+msgstr "A página redireciona para outra sem criptografia."
+
+#: engine/src/http.rs
+msgid "Couldn't reach {host}. Check your internet connection."
+msgstr "Não foi possível acessar {host}. Verifique sua conexão com a internet."
+
+#: engine/src/http.rs
+msgid "{host} asks to wait a bit before going on. Try again in a minute."
+msgstr "{host} pede para esperar um pouco antes de continuar. Tente em um minuto."
+
+#: engine/src/http.rs
+msgid "{host} answered with an error ({code}). Try again later."
+msgstr "{host} respondeu com um erro ({code}). Tente mais tarde."
+
+#: engine/src/http.rs
+msgid "Couldn't write to {path}"
+msgstr "Não foi possível escrever em {path}"
+
+#: engine/src/http.rs
+msgid "The download from {host} was cut off."
+msgstr "O download de {host} foi interrompido."
+
+#: engine/src/http.rs
+msgid "{host} sends much more than it announced, so it was not saved."
+msgstr "{host} está enviando muito mais do que anunciou, então nada foi salvo."
+
+#: engine/src/http.rs
+msgid "{host} is sending almost nothing. Try again later."
+msgstr "{host} não está enviando quase nada. Tente mais tarde."
+
+#: engine/src/http.rs
+msgid "Couldn't save the download. Is there space left on the drive?"
+msgstr "Não foi possível salvar o download. Ainda há espaço no disco?"
+
+#: engine/src/http.rs
+msgid "The download from {host} arrived damaged. Try again."
+msgstr "O download de {host} chegou danificado. Tente de novo."
+
+#: engine/src/http.rs
+msgid "Couldn't download {name}"
+msgstr "Não foi possível baixar {name}"
+
+#: engine/src/http.rs
+msgid "The answer from {site} was cut off."
+msgstr "A resposta de {site} foi interrompida."
+
+#: engine/src/http.rs
+msgid "{site} answered something too big."
+msgstr "{site} respondeu algo grande demais."
+
+#: engine/src/http.rs
+msgid "{site} answered something that bonfire doesn't understand."
+msgstr "{site} respondeu algo que o bonfire não entende."
+
+#: engine/src/instances.rs
+msgid "Finish installing it before duplicating it."
+msgstr "Termine de instalar antes de duplicar."
+
+#: engine/src/instances.rs
+msgid "Turn off the server before duplicating it."
+msgstr "Desligue o servidor antes de duplicar."
+
+#: engine/src/instances.rs
+msgid "Turn off the server before exporting it."
+msgstr "Desligue o servidor antes de exportar."
+
+#: engine/src/instances.rs
+msgid "Finish installing it before exporting it."
+msgstr "Termine de instalar antes de exportar."
+
+#: engine/src/instances.rs
+msgid "Save it outside the server's folder."
+msgstr "Salve fora da pasta do servidor."
+
+#: engine/src/instances.rs
+msgid "It has too many files to put them all in a single one."
+msgstr "Tem arquivos demais para colocar todos em um só."
+
+#: engine/src/instances.rs
+msgid "Couldn't export it. Is there space left on that drive?"
+msgstr "Não foi possível exportar. Ainda há espaço nesse disco?"
+
+#: engine/src/jar.rs
+msgid "The picture is not there."
+msgstr "A imagem não está lá."
+
+#: engine/src/java.rs
+msgid "Couldn't install Java"
+msgstr "Não foi possível instalar o Java"
+
+#: engine/src/java.rs
+msgid "Java {wanted} was downloaded, but it is not inside the package."
+msgstr "O Java {wanted} foi baixado, mas não está dentro do pacote."
+
+#: engine/src/kit.rs
+msgid "This server has no mods that you need to install to play."
+msgstr "Este servidor não tem mods que você precise instalar para jogar."
+
+#: engine/src/kit.rs engine/src/play.rs
+msgid "Wait until you are connected to your friend."
+msgstr "Espere a conexão com seu amigo ser feita."
+
+#: engine/src/kit.rs
+msgid "That server doesn't say which version of each mod it has."
+msgstr "Esse servidor não informa a versão de cada mod."
+
+#: engine/src/kit.rs
+msgid "That launcher is no longer on this PC."
+msgstr "Esse launcher não está mais neste PC."
+
+#: engine/src/kit.rs
+msgid "It's not known which mod loader the server has."
+msgstr "Não se sabe qual carregador de mods o servidor usa."
+
+#: engine/src/kit.rs
+msgid "It's not known which Minecraft version the server has."
+msgstr "Não se sabe qual versão do Minecraft o servidor usa."
+
+#: engine/src/kit.rs
+msgid "None of those mods are still on Modrinth."
+msgstr "Nenhum desses mods continua no Modrinth."
+
+#: engine/src/kit.rs
+msgid "Couldn't save the package"
+msgstr "Não foi possível salvar o pacote"
+
+#: engine/src/land.rs
+msgid "Forest"
+msgstr "Floresta"
+
+#: engine/src/land.rs
+msgid "Snow"
+msgstr "Neve"
+
+#: engine/src/land.rs
+msgid "Desert"
+msgstr "Deserto"
+
+#: engine/src/land.rs
+msgid "Coast"
+msgstr "Litoral"
+
+#: engine/src/land.rs
+msgid "Cherry trees"
+msgstr "Cerejeiras"
+
+#: engine/src/land.rs
+msgid "Cave"
+msgstr "Caverna"
+
+#: engine/src/launchers.rs
+msgid "The details of that instance are damaged."
+msgstr "Os dados dessa instância estão danificados."
+
+#: engine/src/launchers.rs
+msgid "That instance uses Quilt, and bonfire can't set it up yet."
+msgstr "Essa instância usa Quilt, e o bonfire ainda não sabe montar."
+
+#: engine/src/launchers.rs
+msgid "That instance doesn't say which Minecraft it uses."
+msgstr "Essa instância não diz qual Minecraft usa."
+
+#: engine/src/launchers.rs
+msgid "a piece of data"
+msgstr "um dado"
+
+#: engine/src/launchers.rs
+msgid "Copying the mods and their configuration"
+msgstr "Copiando os mods e a configuração deles"
+
+#: engine/src/launchers.rs
+msgid "Couldn't copy the mods"
+msgstr "Não foi possível copiar os mods"
+
+#: engine/src/loaders.rs
+msgid "Couldn't open the installer"
+msgstr "Não foi possível abrir o instalador"
+
+#: engine/src/loaders.rs
+msgid "The installer has been running for half an hour and doesn't finish. Try again."
+msgstr "O instalador está há meia hora sem terminar. Tente de novo."
+
+#: engine/src/loaders.rs
+msgid "bonfire closed before it finished."
+msgstr "O bonfire fechou antes de terminar."
+
+#: engine/src/loaders.rs
+msgid "The installer couldn't finish. The last thing it said was: {last}"
+msgstr "O instalador não conseguiu terminar. A última coisa que disse foi: {last}"
+
+#: engine/src/mend.rs
+msgid "There is nothing left to change. Try turning it on."
+msgstr "Não há mais nada para mudar. Tente ligar."
+
+#: engine/src/mods.rs
+msgid "The {name} server doesn't take add-ons."
+msgstr "O servidor {name} não aceita complementos."
+
+#: engine/src/mods.rs
+msgid "{title} has no published version yet."
+msgstr "{title} ainda não tem nenhuma versão publicada."
+
+#: engine/src/mods.rs
+msgid "{title} is already installed."
+msgstr "{title} já está instalado."
+
+#: engine/src/mods.rs
+msgid "Installing {title}"
+msgstr "Instalando {title}"
+
+#: engine/src/mods.rs
+msgid "Choose a .jar file."
+msgstr "Escolha um arquivo .jar."
+
+#: engine/src/mods.rs
+msgid "{name} is already in the folder."
+msgstr "{name} já está na pasta."
+
+#: engine/src/mods.rs
+msgid "That file is not a mod, or it is damaged."
+msgstr "Esse arquivo não é um mod, ou está danificado."
+
+#: engine/src/mods.rs
+msgid "{name} is for {loaders}, and this server uses {own}."
+msgstr "{name} é para {loaders}, e este servidor usa {own}."
+
+#: engine/src/mods.rs
+msgid "Couldn't copy the file"
+msgstr "Não foi possível copiar o arquivo"
+
+#: engine/src/mods.rs
+msgid "Updating {title}"
+msgstr "Atualizando {title}"
+
+#: engine/src/mods.rs
+msgid "Changing {title}"
+msgstr "Mudando {title}"
+
+#: engine/src/mods.rs
+msgid "The mods of a modpack are chosen by its author: they change with the modpack."
+msgstr "Os mods de um modpack são escolhidos pelo autor: eles mudam junto com o modpack."
+
+#: engine/src/nbt.rs
+msgid "That file is not from Minecraft"
+msgstr "Esse arquivo não é do Minecraft"
+
+#: engine/src/nbt.rs
+msgid "The file is cut short"
+msgstr "O arquivo está cortado"
+
+#: engine/src/nbt.rs
+msgid "The file is damaged"
+msgstr "O arquivo está danificado"
+
+#: engine/src/packs.rs
+msgid "That {name} file is for playing and doesn't include the mods. Download its “Server Pack” or, if it's already in your launcher, choose that instance."
+msgstr "Esse arquivo de {name} é para jogar e não inclui os mods. Baixe o “Server Pack” ou, se já estiver no seu launcher, escolha essa instância."
+
+#: engine/src/packs.rs
+msgid "That server has no mods."
+msgstr "Esse servidor não tem mods."
+
+#: engine/src/packs.rs
+msgid "That modpack uses Quilt, and bonfire can't set it up yet."
+msgstr "Esse modpack usa Quilt, e o bonfire ainda não sabe montar."
+
+#: engine/src/packs.rs
+msgid "That modpack is not for Minecraft."
+msgstr "Esse modpack não é de Minecraft."
+
+#: engine/src/packs.rs
+msgid "The modpack doesn't say which Minecraft it is for."
+msgstr "O modpack não diz para qual Minecraft é."
+
+#: engine/src/packs.rs
+msgid "It uses a mod loader that bonfire doesn't know: “{id}”."
+msgstr "Usa um carregador de mods que o bonfire não conhece: “{id}”."
+
+#: engine/src/packs.rs
+msgid "That type of {name} server can't be set up with bonfire."
+msgstr "Esse tipo de servidor de {name} não pode ser montado com o bonfire."
+
+#: engine/src/packs.rs
+msgid "It's for Minecraft {version}, and with {name} bonfire starts at {oldest}."
+msgstr "É para Minecraft {version}, e com {name} o bonfire começa na {oldest}."
+
+#: engine/src/packs.rs
+msgid "The mod list of that modpack is damaged."
+msgstr "A lista de mods desse modpack está danificada."
+
+#: engine/src/packs.rs
+msgid "That modpack needs a server with mods."
+msgstr "Esse modpack precisa de um servidor com mods."
+
+#: engine/src/packs.rs
+msgid "The modpack wants to download something from {host}, and that is not allowed."
+msgstr "O modpack quer baixar algo de {host}, e isso não é permitido."
+
+#: engine/src/packs.rs
+msgid "The modpack comes with a path that is not safe: {path}"
+msgstr "O modpack vem com um caminho que não é seguro: {path}"
+
+#: engine/src/packs.rs
+msgid "Downloading {n} mods"
+msgstr "Baixando {n} mods"
+
+#: engine/src/packs.rs
+msgid "Copying the configuration of the modpack"
+msgstr "Copiando a configuração do modpack"
+
+#: engine/src/packs.rs
+msgid "Looking for the modpack"
+msgstr "Procurando o modpack"
+
+#: engine/src/packs.rs
+msgid "That version of {title} has no files."
+msgstr "Essa versão de {title} não traz nenhum arquivo."
+
+#: engine/src/packs.rs
+msgid "Downloading {title}"
+msgstr "Baixando {title}"
+
+#: engine/src/play.rs
+msgid "Turn on the server first."
+msgstr "Ligue o servidor primeiro."
+
+#: engine/src/play.rs
+msgid "Your friend's server is not ready yet."
+msgstr "O servidor do seu amigo ainda não está pronto."
+
+#: engine/src/play.rs
+msgid "That is no longer on this PC."
+msgstr "Isso não está mais neste PC."
+
+#: engine/src/players.rs
+msgid "That backup is from another version of the game."
+msgstr "Essa cópia é de outra versão do jogo."
+
+#: engine/src/players.rs
+msgid "It can't be done with this game yet."
+msgstr "Ainda não dá para fazer isso com este jogo."
+
+#: engine/src/players.rs
+msgid "That name has letters that Minecraft doesn't accept in a command."
+msgstr "Esse nome tem letras que o Minecraft não aceita em um comando."
+
+#: engine/src/players.rs
+msgid "Turn on the server first: it's the game that does it."
+msgstr "Ligue o servidor primeiro: é o próprio jogo que faz isso."
+
+#: engine/src/players.rs
+msgid "{player} is no longer playing."
+msgstr "{player} não está mais jogando."
+
+#: engine/src/players.rs
+msgid "The game has nothing saved for {player} in this world."
+msgstr "O jogo não tem nada salvo de {player} neste mundo."
+
+#: engine/src/players.rs
+msgid "Wait for the server to finish turning on or off."
+msgstr "Espere o servidor terminar de ligar ou desligar."
+
+#: engine/src/players.rs
+msgid "There is nothing from {player} there."
+msgstr "Não há nada de {player} aí."
+
+#: engine/src/players.rs
+msgid "What is saved there is damaged. Nothing was changed."
+msgstr "O que está salvo aí está danificado. Nada foi mudado."
+
+#: engine/src/players.rs
+msgid "That file is no longer there."
+msgstr "Esse arquivo não está mais lá."
+
+#: engine/src/players.rs
+msgid "{player} came back too early. Ask them to wait outside and try again."
+msgstr "{player} voltou cedo demais. Peça que espere fora e tente de novo."
+
+#: engine/src/profile.rs
+msgid "“{value}” is not valid for {label}."
+msgstr "“{value}” não serve para {label}."
+
+#: engine/src/profile.rs
+msgid "{name} doesn't have the type “{id}”."
+msgstr "{name} não tem o tipo “{id}”."
+
+#: engine/src/programs.rs
+msgid "the program"
+msgstr "o programa"
+
+#: engine/src/programs.rs
+msgid "Windows didn't let {name} open."
+msgstr "O Windows não deixou abrir {name}."
+
+#: engine/src/providers/mod.rs
+msgid "What is on CurseForge is searched and downloaded from its page."
+msgstr "O que é do CurseForge se procura e se baixa na página dele."
+
+#: engine/src/providers/mod.rs
+msgid "That project doesn't exist."
+msgstr "Esse projeto não existe."
+
+#: engine/src/providers/mod.rs
+msgid "That modpack doesn't exist."
+msgstr "Esse modpack não existe."
+
+#: engine/src/providers/mod.rs
+msgid "That version doesn't exist."
+msgstr "Essa versão não existe."
+
+#: engine/src/providers/mod.rs
+msgid "Hangar has no modpacks."
+msgstr "O Hangar não tem modpacks."
+
+#: engine/src/providers/modrinth.rs
+msgid "Code"
+msgstr "Código"
+
+#: engine/src/providers/modrinth.rs
+msgid "Help"
+msgstr "Ajuda"
+
+#: engine/src/providers/modrinth.rs
+msgid "Issues"
+msgstr "Problemas"
+
+#: engine/src/providers/modrinth.rs
+msgid "Couldn't read the names of the mods"
+msgstr "Não foi possível ler os nomes dos mods"
+
+#: engine/src/providers/modrinth.rs
+msgid "Couldn't ask about the mods"
+msgstr "Não foi possível consultar os mods"
+
+#: engine/src/renew.rs
+msgid "Couldn't forget the previous version"
+msgstr "Não foi possível esquecer a versão anterior"
+
+#: engine/src/renew.rs
+msgid "A backup was left half restored"
+msgstr "Uma cópia ficou restaurada pela metade"
+
+#: engine/src/renew.rs
+msgid "The modpack was left half changed"
+msgstr "O modpack ficou trocado pela metade"
+
+#: engine/src/renew.rs
+msgid "{file} says that the world is in “{out}”, and that is not a folder of this server. Copy it inside and set {key} to just the name of its folder."
+msgstr "{file} diz que o mundo está em “{out}”, e isso não é uma pasta deste servidor. Copie o mundo para dentro e coloque em {key} só o nome da pasta dele."
+
+#: engine/src/renew.rs
+msgid "{title} no longer has any published version."
+msgstr "{title} não tem mais nenhuma versão publicada."
+
+#: engine/src/renew.rs
+msgid "Turn off the server before changing the modpack."
+msgstr "Desligue o servidor antes de mudar o modpack."
+
+#: engine/src/renew.rs
+msgid "This server doesn't follow any modpack."
+msgstr "Este servidor não segue nenhum modpack."
+
+#: engine/src/renew.rs
+msgid "That version is for Minecraft {version}, and this server opens with its own program, which is for {own}."
+msgstr "Essa versão é para Minecraft {version}, e este servidor abre com o próprio programa, que é para a {own}."
+
+#: engine/src/renew.rs
+msgid "That version is for Minecraft {version}, and going back from {own} would damage the world."
+msgstr "Essa versão é para Minecraft {version}, e voltar da {own} estragaria o mundo."
+
+#: engine/src/renew.rs
+msgid "That is {title}, and this server has {own}."
+msgstr "Isso é {title}, e este servidor usa {own}."
+
+#: engine/src/renew.rs
+msgid "That file is not from a server with mods."
+msgstr "Esse arquivo não é de um servidor com mods."
+
+#: engine/src/renew.rs
+msgid "That file has no mods."
+msgstr "Esse arquivo não tem mods."
+
+#: engine/src/renew.rs
+msgid "It looks like another modpack: it only has {shared} of the {all} mods this server uses."
+msgstr "Parece outro modpack: traz só {shared} dos {all} mods que este servidor usa."
+
+#: engine/src/renew.rs
+msgid "This server has no files."
+msgstr "Este servidor não tem nenhum arquivo."
+
+#: engine/src/renew.rs
+msgid "The modpack could be neither changed nor undone. It will be tried again when the server turns on."
+msgstr "Não foi possível mudar o modpack nem voltar atrás. Vai ser feita uma nova tentativa quando o servidor ligar."
+
+#: engine/src/renew.rs
+msgid "Couldn't change the modpack. Everything stayed as it was."
+msgstr "Não foi possível mudar o modpack. Tudo ficou como estava."
+
+#: engine/src/renew.rs
+msgid "Changing the mods"
+msgstr "Mudando os mods"
+
+#: engine/src/renew.rs
+msgid "The previous version is no longer kept."
+msgstr "A versão anterior não é mais guardada."
+
+#: engine/src/renew.rs
+msgid "The backup of the world from back then is missing, and with today's world that version could damage it."
+msgstr "Falta a cópia do mundo daquela época, e com o de hoje essa versão poderia estragá-lo."
+
+#: engine/src/renew.rs
+msgid "Going back to the previous version"
+msgstr "Voltando à versão anterior"
+
+#: engine/src/renew.rs
+msgid "Going back is not finished. It will be tried again when the server turns on."
+msgstr "Falta terminar de voltar. Vai ser feita uma nova tentativa quando o servidor ligar."
+
+#: engine/src/run.rs engine/src/tune.rs
+msgid "It's not installed yet."
+msgstr "Ainda não está instalado."
+
+#: engine/src/run.rs
+msgid "It was left on last time. Turn it off first."
+msgstr "Ficou ligado da última vez. Desligue primeiro."
+
+#: engine/src/run.rs
+msgid "Couldn't save the world before opening it"
+msgstr "Não foi possível salvar o mundo antes de abrir"
+
+#: engine/src/run.rs
+msgid "It's missing mods that it had last time, and if it opens like this it loses what was theirs. {why}"
+msgstr "Faltam mods que ele tinha da última vez, e se abrir assim vai perder o que era deles. {why}"
+
+#: engine/src/run.rs
+msgid "Couldn't turn it on"
+msgstr "Não foi possível ligar"
+
+#: engine/src/run.rs
+msgid "Couldn't open {program}"
+msgstr "Não foi possível abrir {program}"
+
+#: engine/src/run.rs
+msgid "“{rival}” is on and uses the same port, {number} ({what}). Turn it off first, or change that number in the mod's configuration."
+msgstr "“{rival}” está ligado e usa a mesma porta, {number} ({what}). Desligue-o primeiro, ou mude esse número na configuração do mod."
+
+#: engine/src/run.rs
+msgid "Something failed. Closing"
+msgstr "Algo falhou. Fechando"
+
+#: engine/src/run.rs
+msgid "The server is off and can't take commands."
+msgstr "O servidor está desligado e não pode receber comandos."
+
+#: engine/src/run.rs
+msgid "Couldn't ask it to turn off. Join the game with your player and type /stop, so it saves the world before closing."
+msgstr "Não foi possível pedir que ele desligue. Entre no jogo com seu jogador e digite /stop, assim ele salva o mundo antes de fechar."
+
+#: engine/src/run.rs
+msgid "Your friends can't join: {explain}"
+msgstr "Seus amigos não podem entrar: {explain}"
+
+#: engine/src/server.rs
+msgid "{path} is missing"
+msgstr "Falta {path}"
+
+#: engine/src/server.rs
+msgid "The installation was left half done"
+msgstr "A instalação ficou pela metade"
+
+#: engine/src/server.rs
+msgid "Try again; nothing is lost."
+msgstr "Tente de novo; nada se perde."
+
+#: engine/src/server.rs
+msgid "They were left out, because Windows doesn't accept their name: {few}{more}"
+msgstr "Ficaram de fora, porque o Windows não aceita o nome deles: {few}{more}"
+
+#: engine/src/setup.rs
+msgid "Another server"
+msgstr "Outro servidor"
+
+#: engine/src/setup.rs
+msgid "The {name} terms of use have not been accepted yet."
+msgstr "Falta aceitar os termos de uso de {name}."
+
+#: engine/src/setup.rs
+msgid "Couldn't choose a folder."
+msgstr "Não foi possível escolher uma pasta."
+
+#: engine/src/setup.rs
+msgid "This server is already installed."
+msgstr "Este servidor já está instalado."
+
+#: engine/src/setup.rs
+msgid "Couldn't install it"
+msgstr "Não foi possível instalar"
+
+#: engine/src/setup.rs
+msgid "It's not known which modpack it was."
+msgstr "Não se sabe qual era o modpack."
+
+#: engine/src/setup.rs
+msgid "Finding out what its mods are called"
+msgstr "Procurando os nomes dos mods"
+
+#: engine/src/setup.rs
+msgid "Copying your world"
+msgstr "Copiando seu mundo"
+
+#: engine/src/setup.rs
+msgid "It's no longer in {path}."
+msgstr "Não está mais em {path}."
+
+#: engine/src/setup.rs
+msgid "Couldn't copy your world"
+msgstr "Não foi possível copiar seu mundo"
+
+#: engine/src/setup.rs
+msgid "Turn off “{name}” so it can be copied."
+msgstr "Desligue “{name}” para poder copiar."
+
+#: engine/src/setup.rs
+msgid "Copying the files"
+msgstr "Copiando os arquivos"
+
+#: engine/src/setup.rs
+msgid "Couldn't copy the files"
+msgstr "Não foi possível copiar os arquivos"
+
+#: engine/src/setup.rs
+msgid "Opening the file"
+msgstr "Abrindo o arquivo"
+
+#: engine/src/setup.rs
+msgid "That file changed while it was being opened."
+msgstr "Esse arquivo mudou enquanto era aberto."
+
+#: engine/src/setup.rs
+msgid "This server was imported with its own program, and bonfire can't download it."
+msgstr "Este servidor foi importado com o próprio programa, e o bonfire não sabe baixá-lo."
+
+#: engine/src/setup.rs
+msgid "Looking for the version"
+msgstr "Procurando a versão"
+
+#: engine/src/setup.rs
+msgid "Downloading {name}"
+msgstr "Baixando {name}"
+
+#: engine/src/setup.rs
+msgid "Setting up {name}"
+msgstr "Montando {name}"
+
+#: engine/src/setup.rs
+msgid "The installer finished, but it didn't leave the server where it was expected."
+msgstr "O instalador terminou, mas não deixou o servidor onde era esperado."
+
+#: engine/src/setup.rs
+msgid "What {site} sent is not a server. Try again later."
+msgstr "O que {site} enviou não é um servidor. Tente mais tarde."
+
+#: engine/src/setup.rs
+msgid "There are no free ports left for the server."
+msgstr "Não sobrou nenhuma porta livre para o servidor."
+
+#: engine/src/setup.rs
+msgid "Turn off the server before downloading it again."
+msgstr "Desligue o servidor antes de baixar de novo."
+
+#: engine/src/setup.rs
+msgid "Turn off the server before changing its version."
+msgstr "Desligue o servidor antes de mudar de versão."
+
+#: engine/src/setup.rs
+msgid "This server follows its modpack, which decides the version."
+msgstr "Este servidor segue o modpack, que é quem decide a versão."
+
+#: engine/src/setup.rs
+msgid "Minecraft can't go back to an earlier version without damaging the world."
+msgstr "O Minecraft não pode voltar a uma versão anterior sem estragar o mundo."
+
+#: engine/src/setup.rs
+msgid "Choose a version."
+msgstr "Escolha uma versão."
+
+#: engine/src/setup.rs
+msgid "The setting “{key}” doesn't exist."
+msgstr "A configuração “{key}” não existe."
+
+#: engine/src/setup.rs
+msgid "Couldn't read that world"
+msgstr "Não foi possível ler esse mundo"
+
+#: engine/src/setup.rs
+msgid "“{name}” is from version {version}. Choose that one or a newer one."
+msgstr "“{name}” é da versão {version}. Escolha essa ou uma mais nova."
+
+#: engine/src/setup.rs
+msgid "That server is on. Turn it off so all of it can be copied."
+msgstr "Esse servidor está ligado. Desligue para poder copiar tudo."
+
+#: engine/src/setup.rs
+msgid "Choose the {name} version of that server."
+msgstr "Escolha a versão de {name} desse servidor."
+
+#: engine/src/shortcut.rs
+msgid "Couldn't find your desktop."
+msgstr "A sua área de trabalho não foi encontrada."
+
+#: engine/src/shortcut.rs
+msgid "There are already many shortcuts with that name on your desktop."
+msgstr "Já há muitos atalhos com esse nome na sua área de trabalho."
+
+#: engine/src/shortcut.rs
+msgid "Turns on {name} in bonfire"
+msgstr "Liga {name} no bonfire"
+
+#: engine/src/shortcut.rs
+msgid "Windows didn't let the shortcut be created."
+msgstr "O Windows não deixou criar o atalho."
+
+#: engine/src/shortcut.rs
+msgid "For now this can only be done on Windows."
+msgstr "Por enquanto isso só dá para fazer no Windows."
+
+#: engine/src/shortcut.rs
+msgid "Opens bonfire hidden next to the clock"
+msgstr "Abre o bonfire oculto ao lado do relógio"
+
+#: engine/src/shortcut.rs
+msgid "Windows didn't let it open when the PC turns on."
+msgstr "O Windows não deixou que ele abra ao ligar o PC."
+
+#: engine/src/shortcut.rs
+msgid "Couldn't remove it. Delete it yourself: it's in {path}"
+msgstr "Não foi possível remover. Apague você mesmo: está em {path}"
+
+#: engine/src/shortcut.rs engine/src/update.rs
+msgid "The program is not in any folder."
+msgstr "O programa não está em nenhuma pasta."
+
+#: engine/src/shortcut.rs
+msgid "For now shortcuts only exist on Windows."
+msgstr "Por enquanto os atalhos só existem no Windows."
+
+#: engine/src/sources.rs
+msgid "You brought that server yourself, and it's not updated from here."
+msgstr "Foi você que trouxe esse servidor, e ele não é atualizado por aqui."
+
+#: engine/src/sources.rs
+msgid "There is no version available right now."
+msgstr "Não há nenhuma versão disponível agora."
+
+#: engine/src/sources.rs
+msgid "That version is not valid."
+msgstr "Essa versão não é válida."
+
+#: engine/src/sources.rs
+msgid "The name of that version is not valid."
+msgstr "O nome dessa versão não é válido."
+
+#: engine/src/sources.rs
+msgid "Fabric has no stable version available right now."
+msgstr "O Fabric não tem nenhuma versão estável disponível agora."
+
+#: engine/src/sources.rs
+msgid "Fabric has no installer available right now."
+msgstr "O Fabric não tem nenhum instalador disponível agora."
+
+#: engine/src/sources.rs
+msgid "Forge has nothing for that version yet."
+msgstr "O Forge ainda não tem nada para essa versão."
+
+#: engine/src/sources.rs
+msgid "NeoForge has nothing for that version yet."
+msgstr "O NeoForge ainda não tem nada para essa versão."
+
+#: engine/src/sources.rs
+msgid "Couldn't get {name} {label} ready"
+msgstr "Não foi possível preparar {name} {label}"
+
+#: engine/src/sources.rs
+msgid "Paper has nothing for that version yet."
+msgstr "O Paper ainda não tem nada para essa versão."
+
+#: engine/src/sources.rs
+msgid "Paper doesn't have the server for that version."
+msgstr "O Paper não oferece o servidor para essa versão."
+
+#: engine/src/sources.rs
+msgid "Mojang doesn't have version {version}."
+msgstr "A Mojang não tem a versão {version}."
+
+#: engine/src/sources.rs
+msgid "Mojang doesn't have a server for that version."
+msgstr "A Mojang não oferece servidor para essa versão."
+
+#: engine/src/sources.rs
+msgid "There is no Java {major} for this PC."
+msgstr "Não há Java {major} para este PC."
+
+#: engine/src/tree.rs
+msgid "There are too many files there. Choose the server's folder."
+msgstr "Há arquivos demais aí. Escolha a pasta do servidor."
+
+#: engine/src/tree.rs
+msgid "Couldn't open {path}"
+msgstr "Não foi possível abrir {path}"
+
+#: engine/src/tree.rs
+msgid "That file is not a zip, or it is damaged."
+msgstr "Esse arquivo não é um zip, ou está danificado."
+
+#: engine/src/tree.rs
+msgid "That file has too many files inside."
+msgstr "Esse arquivo tem arquivos demais dentro."
+
+#: engine/src/tree.rs
+msgid "It has a file with a strange path: {name}"
+msgstr "Tem um arquivo com um caminho estranho: {name}"
+
+#: engine/src/tree.rs
+msgid "It's not the size it says: that file is damaged."
+msgstr "Não tem o tamanho que diz: esse arquivo está danificado."
+
+#: engine/src/tree.rs
+msgid "Couldn't copy {name}"
+msgstr "Não foi possível copiar {name}"
+
+#: engine/src/tune.rs
+msgid "That setting doesn't exist."
+msgstr "Essa configuração não existe."
+
+#: engine/src/tune.rs
+msgid "{label} can only be chosen when creating the world."
+msgstr "{label} só dá para escolher ao criar o mundo."
+
+#: engine/src/tune.rs
+msgid "That property doesn't exist."
+msgstr "Essa propriedade não existe."
+
+#: engine/src/tune.rs
+msgid "That value doesn't work for {key}."
+msgstr "Esse valor não serve para {key}."
+
+#: engine/src/tune.rs
+msgid "That name doesn't work for the world's folder."
+msgstr "Esse nome não serve para a pasta do mundo."
+
+#: engine/src/tune.rs
+msgid "The image is missing."
+msgstr "Falta a imagem."
+
+#: engine/src/tune.rs
+msgid "There is no Java there. Choose the java.exe file in its bin folder."
+msgstr "Não há nenhum Java aí. Escolha o arquivo java.exe na pasta bin dele."
+
+#: engine/src/tune.rs
+msgid "That is Java {version}, and this server needs {java} or a newer one."
+msgstr "Esse é o Java {version}, e este servidor precisa do {java} ou de um mais novo."
+
+#: engine/src/tune.rs
+msgid "That Java is 32-bit, and with it a server can't use the memory it needs."
+msgstr "Esse Java é de 32 bits, e com ele um servidor não consegue usar a memória de que precisa."
+
+#: engine/src/tune.rs
+msgid "Remove “{line}”: bonfire sets the port, the address and the world, and they are changed in Settings."
+msgstr "Tire “{line}”: a porta, o endereço e o mundo quem define é o bonfire, e eles são mudados em Configurações."
+
+#: engine/src/tune.rs
+msgid "The settings of {name}."
+msgstr "As configurações de {name}."
+
+#: engine/src/tune.rs
+msgid "Turn off the server before deleting it."
+msgstr "Desligue o servidor antes de apagar."
+
+#: engine/src/tune.rs
+msgid "The server is gone, but its backups are still in “{path}”."
+msgstr "O servidor não existe mais, mas as cópias dele continuam em “{path}”."
+
+#: engine/src/tune.rs
+msgid "Couldn't move it to the recycle bin. Close whatever has it open and try again."
+msgstr "Não foi possível mover para a lixeira. Feche o que estiver com ele aberto e tente de novo."
+
+#: engine/src/update.rs
+msgid "The notice of the new version is damaged."
+msgstr "O aviso da versão nova está danificado."
+
+#: engine/src/update.rs
+msgid "The new version doesn't have bonfire's signature, so nothing is touched."
+msgstr "A versão nova não tem a assinatura do bonfire, então nada é mexido."
+
+#: engine/src/update.rs
+msgid "Couldn't check for a new version"
+msgstr "Não foi possível procurar uma versão nova"
+
+#: engine/src/update.rs
+msgid "The new program is damaged, so nothing was changed."
+msgstr "O programa novo está danificado, então nada foi mudado."
+
+#: engine/src/update.rs
+msgid "Windows doesn't let the program be changed. Move it to a folder of yours, such as Documents, and try again."
+msgstr "O Windows não deixa mudar o programa. Mova-o para uma pasta sua, como Documentos, e tente de novo."
+
+#: engine/src/update.rs
+msgid "Couldn't install the new version. You still have the one you had."
+msgstr "Não foi possível instalar a versão nova. A que você tinha continua."
+
+#: engine/src/update.rs
+msgid "The previous version is no longer there."
+msgstr "A versão anterior não está mais lá."
+
+#: engine/src/update.rs
+msgid "The program was left with the name {path}"
+msgstr "O programa ficou com o nome {path}"
+
+#: engine/src/why.rs
+msgid "The system"
+msgstr "O sistema"
+
+#: engine/src/why.rs
+msgid "The connection failed."
+msgstr "A conexão falhou."
+
+#: engine/src/why.rs
+msgid "The compressed file asks for a password."
+msgstr "O arquivo compactado pede uma senha."
+
+#: engine/src/why.rs
+msgid "The compressed file is damaged or incomplete."
+msgstr "O arquivo compactado está danificado ou incompleto."
+
+#: engine/src/why.rs
+msgid "The compressed file is made in a way that can't be opened here."
+msgstr "O arquivo compactado foi feito de um jeito que não dá para abrir aqui."
+
+#: engine/src/why.rs
+msgid "It's not written as expected."
+msgstr "Não está escrito como se esperava."
+
+#: engine/src/why.rs
+msgid "Another program is using it."
+msgstr "Outro programa está usando."
+
+#: engine/src/why.rs
+msgid "{system} doesn't give permission."
+msgstr "{system} não dá permissão."
+
+#: engine/src/why.rs
+msgid "There is no space left on the drive."
+msgstr "Não há mais espaço no disco."
+
+#: engine/src/why.rs
+msgid "That drive can't be written to."
+msgstr "Não dá para gravar nesse disco."
+
+#: engine/src/why.rs
+msgid "The path is too long, or has something that {system} doesn't accept."
+msgstr "O caminho é longo demais, ou tem algo que {system} não aceita."
+
+#: engine/src/why.rs
+msgid "It was not found."
+msgstr "Não foi encontrado."
+
+#: engine/src/why.rs
+msgid "There is already something with that name."
+msgstr "Já existe algo com esse nome."
+
+#: engine/src/why.rs
+msgid "The folder is not empty."
+msgstr "A pasta não está vazia."
+
+#: engine/src/why.rs
+msgid "It's incomplete."
+msgstr "Está incompleto."
+
+#: engine/src/why.rs
+msgid "It has something that makes no sense."
+msgstr "Tem algo que não faz sentido."
+
+#: engine/src/why.rs
+msgid "Another program is using that port."
+msgstr "Outro programa está usando essa porta."
+
+#: engine/src/worlds.rs
+msgid "“{name}” is open. Leave that world, or turn off its server, so all of it can be copied."
+msgstr "“{name}” está aberto. Saia desse mundo, ou desligue o servidor dele, para poder copiar tudo."
+
+#: engine/src/worlds.rs
+msgid "Couldn't read level.dat"
+msgstr "Não foi possível ler o level.dat"
+
+#: engine/src/worlds.rs
+msgid "Its level.dat file makes no sense"
+msgstr "O arquivo level.dat dele não faz sentido"
+
+#: engine/src/worlds.rs
+msgid "There is no Minecraft world there: its level.dat file is missing."
+msgstr "Não há nenhum mundo de Minecraft aí: falta o arquivo level.dat."
+
+#: engine/src/worlds.rs
+msgid "There is more than one world there. Unzip it and choose the folder of one: {names}."
+msgstr "Há mais de um mundo aí. Descompacte e escolha a pasta de um: {names}."
+
+#: engine/src/worlds.rs
+msgid "There is more than one world there. Choose the folder of one: {names}."
+msgstr "Há mais de um mundo aí. Escolha a pasta de um: {names}."
+
+#: tunnel/src/code.rs
+msgid "That code is not valid. Copy all of it, from “juego-” on."
+msgstr "Esse código não é válido. Copie inteiro, a partir de “juego-”."
+
+#: tunnel/src/code.rs
+msgid "The code is missing something, or it changed when it was copied. Ask for it again."
+msgstr "Falta algo no código, ou ele mudou ao ser copiado. Peça de novo."
+
+#: tunnel/src/code.rs
+msgid "The code is from another version of the program. You both need the same one."
+msgstr "O código é de outra versão do programa. Vocês dois precisam da mesma."
+
+#: tunnel/src/code.rs
+msgid "That code is not valid."
+msgstr "Esse código não é válido."
+
+#: tunnel/src/host.rs
+msgid "There are already 254 invitations. Remove one."
+msgstr "Já há 254 convites. Remova algum."
+
+#: tunnel/src/host.rs
+msgid "This invitation doesn't exist, or it was withdrawn."
+msgstr "Esse convite não existe, ou foi retirado."
+
+#: tunnel/src/host.rs
+msgid "Another PC already uses this invitation. Ask for a new one."
+msgstr "Outro PC já usa esse convite. Peça um novo."
+
+#: tunnel/src/host.rs
+msgid "Your friend's PC couldn't save your access. It may be out of disk space."
+msgstr "O PC do seu amigo não conseguiu salvar seu acesso. Pode estar sem espaço no disco."
+
+#: tunnel/src/join.rs
+msgid "Couldn't reach your friend's PC. Check that they have the app open and that you both have internet."
+msgstr "Não foi possível chegar ao PC do seu amigo. Verifique se o app está aberto lá e se vocês dois têm internet."
+
+#: tunnel/src/join.rs
+msgid "Your friend's PC didn't answer the request. It may have an older version."
+msgstr "O PC do seu amigo não respondeu ao pedido. Pode ter uma versão anterior."
+
+#: tunnel/src/join.rs
+msgid "Your friend's PC answered: “{answer}”"
+msgstr "O PC do seu amigo respondeu: “{answer}”"
+
+#: tunnel/src/join.rs
+msgid "The host took away your access."
+msgstr "O anfitrião tirou seu acesso."
+
+#: tunnel/src/join.rs
+msgid "You joined with this invitation from another window."
+msgstr "Você entrou com esse convite por outra janela."
+
+#: tunnel/src/net.rs
+msgid "Couldn't get the network ready: {e}"
+msgstr "Não foi possível preparar a rede: {e}"
+
+#: engine/profiles/minecraft.toml
+msgid "Gameplay"
+msgstr "Partida"
+
+#: engine/profiles/minecraft.toml
+msgid "Open Minecraft Java on version {version}."
+msgstr "Abra o Minecraft Java na versão {version}."
+
+#: engine/profiles/minecraft.toml
+msgid "Go to Multiplayer: the server shows up by itself, at the end of the list."
+msgstr "Entre em Multijogador: o servidor aparece sozinho, no fim da lista."
+
+#: engine/profiles/minecraft.toml
+msgid "If it doesn't, choose Add Server and paste the address. It will always be the same."
+msgstr "Se não aparecer, escolha Adicionar servidor e cole o endereço. Ele será sempre o mesmo."
+
+#: engine/profiles/minecraft.toml
+msgid "Vanilla"
+msgstr "Original"
+
+#: engine/profiles/minecraft.toml
+msgid "Mojang's server, just as it is, with nothing added."
+msgstr "O servidor da Mojang, do jeito que é, sem nada a mais."
+
+#: engine/profiles/minecraft.toml
+msgid "plugin"
+msgstr "plugin"
+
+#: engine/profiles/minecraft.toml
+msgid "Plugins"
+msgstr "Plugins"
+
+#: engine/profiles/minecraft.toml
+msgid "Paper"
+msgstr "Paper"
+
+#: engine/profiles/minecraft.toml
+msgid "Runs smoother and takes plugins. Your friends join with the normal Minecraft."
+msgstr "Roda mais leve e aceita plugins. Seus amigos entram com o Minecraft normal."
+
+#: engine/profiles/minecraft.toml
+msgid "mod"
+msgstr "mod"
+
+#: engine/profiles/minecraft.toml
+msgid "Mods"
+msgstr "Mods"
+
+#: engine/profiles/minecraft.toml
+msgid "Fabric"
+msgstr "Fabric"
+
+#: engine/profiles/minecraft.toml
+msgid "For light mods. Your friends have to install some of them too."
+msgstr "Para mods leves. Alguns seus amigos também precisam instalar."
+
+#: engine/profiles/minecraft.toml
+msgid "NeoForge"
+msgstr "NeoForge"
+
+#: engine/profiles/minecraft.toml
+msgid "For big mods on new versions. Your friends install the same ones."
+msgstr "Para mods grandes em versões novas. Seus amigos instalam os mesmos."
+
+#: engine/profiles/minecraft.toml
+msgid "Forge"
+msgstr "Forge"
+
+#: engine/profiles/minecraft.toml
+msgid "For classic mods and modpacks. Your friends install the same ones."
+msgstr "Para os mods e modpacks clássicos. Seus amigos instalam os mesmos."
+
+#: engine/profiles/minecraft.toml
+msgid "With plugins"
+msgstr "Com plugins"
+
+#: engine/profiles/minecraft.toml
+msgid "A server you already had."
+msgstr "Um servidor que você já tinha."
+
+#: engine/profiles/minecraft.toml
+msgid "With mods"
+msgstr "Com mods"
+
+#: engine/profiles/minecraft.toml
+msgid "Downloading Minecraft"
+msgstr "Baixando o Minecraft"
+
+#: engine/profiles/minecraft.toml
+msgid "Getting Paper ready"
+msgstr "Preparando o Paper"
+
+#: engine/profiles/minecraft.toml
+msgid "Loading libraries"
+msgstr "Carregando bibliotecas"
+
+#: engine/profiles/minecraft.toml
+msgid "Loading the mods"
+msgstr "Carregando os mods"
+
+#: engine/profiles/minecraft.toml
+msgid "Starting Minecraft"
+msgstr "Iniciando o Minecraft"
+
+#: engine/profiles/minecraft.toml
+msgid "Getting the world ready"
+msgstr "Preparando o mundo"
+
+#: engine/profiles/minecraft.toml
+msgid "That name belongs to someone else. Join with yours."
+msgstr "Esse nome é de outra pessoa. Entre com o seu."
+
+#: engine/profiles/minecraft.toml
+msgid "It was decided by whoever runs the server."
+msgstr "Foi decisão de quem cuida do servidor."
+
+#: engine/profiles/minecraft.toml
+msgid "Your things are being given back to you. Join again in a few seconds."
+msgstr "Suas coisas estão sendo devolvidas. Entre de novo em alguns segundos."
+
+#: engine/profiles/minecraft.toml
+msgid "You were taken out of the server. You can join again."
+msgstr "Você foi retirado do servidor. Pode entrar de novo."
+
+#: engine/profiles/minecraft.toml
+msgid "Another server or program on this PC uses it. Close it and turn this one on again, or change the number in the mod's configuration."
+msgstr "Outro servidor ou programa neste PC está usando essa porta. Feche-o e ligue este de novo, ou mude o número na configuração do mod."
+
+#: engine/profiles/minecraft.toml
+msgid "The voice chat couldn't open its port"
+msgstr "O chat de voz não conseguiu abrir a porta"
+
+#: engine/profiles/minecraft.toml
+msgid "Close the other Minecraft server you have open and turn this one on again."
+msgstr "Feche o outro servidor de Minecraft que está aberto e ligue este de novo."
+
+#: engine/profiles/minecraft.toml
+msgid "Another program uses the port"
+msgstr "Outro programa usa a porta"
+
+#: engine/profiles/minecraft.toml
+msgid "Another server is using it. Close it from Task Manager (it's called java) and turn this one on again."
+msgstr "Outro servidor está usando a porta. Feche-o pelo Gerenciador de Tarefas (ele se chama java) e ligue este de novo."
+
+#: engine/profiles/minecraft.toml
+msgid "The world is already open"
+msgstr "O mundo já está aberto"
+
+#: engine/profiles/minecraft.toml
+msgid "Close other programs, or change the server's memory in Settings."
+msgstr "Feche outros programas, ou mude a memória do servidor em Configurações."
+
+#: engine/profiles/minecraft.toml
+msgid "There is not enough memory"
+msgstr "Falta memória"
+
+#: engine/profiles/minecraft.toml
+msgid "Minecraft can't open it on an earlier version. Update the server or restore a backup."
+msgstr "O Minecraft não pode abri-lo em uma versão anterior. Atualize o servidor ou restaure uma cópia."
+
+#: engine/profiles/minecraft.toml
+msgid "The world is from a newer version"
+msgstr "O mundo é de uma versão mais nova"
+
+#: engine/profiles/minecraft.toml
+msgid "Look in Console to see which one complains. Usually another mod is missing, or it's from another version of Minecraft."
+msgstr "Veja no Console qual está reclamando. Em geral falta outro mod, ou é de outra versão do Minecraft."
+
+#: engine/profiles/minecraft.toml
+msgid "Some mods don't fit together"
+msgstr "Há mods que não combinam"
+
+#: engine/profiles/minecraft.toml
+msgid "It's usually because of an antivirus, a VPN or Windows' temporary folder. Restart the PC and turn it on again."
+msgstr "Em geral é por causa de um antivírus, uma VPN ou a pasta temporária do Windows. Reinicie o PC e ligue de novo."
+
+#: engine/profiles/minecraft.toml
+msgid "Java couldn't open its internal connection"
+msgstr "O Java não conseguiu abrir sua conexão interna"
+
+#: engine/profiles/minecraft.toml
+msgid "That mod goes in each player's Minecraft, not in the server. Look in Console to see which one it is and turn it off in Mods."
+msgstr "Esse mod vai no Minecraft de cada jogador, não no servidor. Veja no Console qual é e desligue-o em Mods."
+
+#: engine/profiles/minecraft.toml
+msgid "There is a mod that is only for playing"
+msgstr "Há um mod que é só para jogar"
+
+#: engine/profiles/minecraft.toml
+msgid "Look in Console to see which one it asks for and which version, and add it in Mods."
+msgstr "Veja no Console qual ele pede e de qual versão, e adicione em Mods."
+
+#: engine/profiles/minecraft.toml
+msgid "A mod is missing"
+msgstr "Falta um mod"
+
+#: engine/profiles/minecraft.toml
+msgid "Look in Console to see which one it is, and remove the oldest version in Mods."
+msgstr "Veja no Console qual é e remova a versão mais antiga em Mods."
+
+#: engine/profiles/minecraft.toml
+msgid "There is a repeated mod"
+msgstr "Há um mod repetido"
+
+#: engine/profiles/minecraft.toml
+msgid "It's usually a plugin or a mod made for another version of Minecraft. Remove the last one you added."
+msgstr "Em geral é um plugin ou mod feito para outra versão do Minecraft. Remova o último que você adicionou."
+
+#: engine/profiles/minecraft.toml
+msgid "Something asks for a newer Java"
+msgstr "Algo pede um Java mais novo"
+
+#: engine/profiles/minecraft.toml
+msgid "Lower the simulation distance in Settings. If you just added a plugin or a mod, try without it."
+msgstr "Diminua a distância de simulação em Configurações. Se acabou de adicionar um plugin ou mod, tente sem ele."
+
+#: engine/profiles/minecraft.toml
+msgid "The server froze"
+msgstr "O servidor travou"
+
+#: engine/profiles/minecraft.toml
+msgid "When the list is reloaded, it takes out the ones who are no longer in it."
+msgstr "Ao recarregar a lista, tira quem não está mais nela."
+
+#: engine/profiles/minecraft.toml
+msgid "Kick anyone who is not in the allowlist"
+msgstr "Expulsar quem não está na lista branca"
+
+#: engine/profiles/minecraft.toml
+msgid "When they join, each player goes back to the mode chosen for the server."
+msgstr "Ao entrar, cada jogador volta para o modo escolhido para o servidor."
+
+#: engine/profiles/minecraft.toml
+msgid "Force the game mode"
+msgstr "Forçar o modo de jogo"
+
+#: engine/profiles/minecraft.toml
+msgid "Animals spawn"
+msgstr "Aparecem animais"
+
+#: engine/profiles/minecraft.toml
+msgid "Villagers spawn"
+msgstr "Aparecem aldeões"
+
+#: engine/profiles/minecraft.toml
+msgid "If you turn it off, it looks offline in Multiplayer, although people can join."
+msgstr "Se desligar, em Multijogador parece desligado, mas dá para entrar."
+
+#: engine/profiles/minecraft.toml
+msgid "Show up in the server list"
+msgstr "Aparecer na lista de servidores"
+
+#: engine/profiles/minecraft.toml
+msgid "The names are not shown in the server list."
+msgstr "Os nomes não aparecem na lista de servidores."
+
+#: engine/profiles/minecraft.toml
+msgid "Hide who is playing"
+msgstr "Ocultar quem está jogando"
+
+#: engine/profiles/minecraft.toml
+msgid "It asks each player for Mojang's signature. Off, it avoids some warnings when writing."
+msgstr "Pede a cada jogador a assinatura da Mojang. Desligado, evita alguns avisos ao escrever."
+
+#: engine/profiles/minecraft.toml
+msgid "Require signed chat"
+msgstr "Exigir chat assinado"
+
+#: engine/profiles/minecraft.toml
+msgid "It checks with Mojang where each player connects from."
+msgstr "Confere com a Mojang de onde cada jogador se conecta."
+
+#: engine/profiles/minecraft.toml
+msgid "Reject connections through a VPN"
+msgstr "Recusar conexões por VPN"
+
+#: engine/profiles/minecraft.toml
+msgid "If you turn it off, it won't be known here which invitation each friend joins with."
+msgstr "Se desligar, não vai dar para saber aqui com qual convite cada amigo entra."
+
+#: engine/profiles/minecraft.toml
+msgid "Write IP addresses in the log"
+msgstr "Escrever os endereços IP no registro"
+
+#: engine/profiles/minecraft.toml
+msgid "Operators see what is written in the console"
+msgstr "Operadores veem o que se escreve no console"
+
+#: engine/profiles/minecraft.toml
+msgid "Operators see what arrives through RCON"
+msgstr "Operadores veem o que chega pelo RCON"
+
+#: engine/profiles/minecraft.toml
+msgid "It lets another program send commands with a password. If you don't use one, it's better off."
+msgstr "Deixa outro programa enviar comandos com uma senha. Se não usa nenhum, é melhor desligado."
+
+#: engine/profiles/minecraft.toml
+msgid "Remote control (RCON)"
+msgstr "Controle remoto (RCON)"
+
+#: engine/profiles/minecraft.toml
+msgid "RCON port"
+msgstr "Porta do RCON"
+
+#: engine/profiles/minecraft.toml
+msgid "RCON password"
+msgstr "Senha do RCON"
+
+#: engine/profiles/minecraft.toml
+msgid "Answer server list websites"
+msgstr "Responder a sites de listas de servidores"
+
+#: engine/profiles/minecraft.toml
+msgid "Port for those websites"
+msgstr "Porta para esses sites"
+
+#: engine/profiles/minecraft.toml
+msgid "Performance data through JMX"
+msgstr "Dados de desempenho por JMX"
+
+#: engine/profiles/minecraft.toml
+msgid "Safer if the power goes out. Off, it can run smoother on slow drives."
+msgstr "Mais seguro se faltar luz. Desligado, pode rodar mais leve em discos lentos."
+
+#: engine/profiles/minecraft.toml
+msgid "Save the world without waiting its turn"
+msgstr "Salvar o mundo sem esperar a vez"
+
+#: engine/profiles/minecraft.toml
+msgid "Optimized network on Linux"
+msgstr "Rede otimizada no Linux"
+
+#: engine/profiles/minecraft.toml
+msgid "Whoever rejects it can't join."
+msgstr "Quem recusar não pode entrar."
+
+#: engine/profiles/minecraft.toml
+msgid "Require the resource pack"
+msgstr "Exigir o pacote de recursos"
+
+#: engine/profiles/minecraft.toml
+msgid "The internet address each player downloads it from."
+msgstr "O endereço na internet de onde cada jogador o baixa."
+
+#: engine/profiles/minecraft.toml
+msgid "Resource pack"
+msgstr "Pacote de recursos"
+
+#: engine/profiles/minecraft.toml
+msgid "Message when offering the resource pack"
+msgstr "Mensagem ao oferecer o pacote de recursos"
+
+#: engine/profiles/minecraft.toml
+msgid "Fingerprint of the resource pack"
+msgstr "Impressão digital do pacote de recursos"
+
+#: engine/profiles/minecraft.toml
+msgid "Accept players who come from another server"
+msgstr "Aceitar jogadores que vêm de outro servidor"
+
+#: engine/profiles/minecraft.toml
+msgid "In minutes. With 0 nobody is kicked."
+msgstr "Em minutos. Com 0, ninguém é expulso."
+
+#: engine/profiles/minecraft.toml
+msgid "Kick whoever doesn't move"
+msgstr "Expulsar quem não se mexe"
+
+#: engine/profiles/minecraft.toml
+msgid "Seconds it waits before stopping the world. With 0 it doesn't pause."
+msgstr "Segundos que espera antes de parar o mundo. Com 0, não pausa."
+
+#: engine/profiles/minecraft.toml
+msgid "Pause when nobody is there"
+msgstr "Pausar quando não há ninguém"
+
+#: engine/profiles/minecraft.toml
+msgid "Milliseconds without answering before it closes by itself. With -1 it never does."
+msgstr "Milissegundos sem responder antes de fechar sozinho. Com -1, nunca faz isso."
+
+#: engine/profiles/minecraft.toml
+msgid "Close it if it freezes"
+msgstr "Fechar se travar"
+
+#: engine/profiles/minecraft.toml
+msgid "As a percentage. Lowering it helps the connection."
+msgstr "Em porcentagem. Diminuir alivia a conexão."
+
+#: engine/profiles/minecraft.toml
+msgid "Distance at which animals and monsters are seen"
+msgstr "Distância em que se veem animais e monstros"
+
+#: engine/profiles/minecraft.toml
+msgid "From how many bytes on. With -1 nothing is compressed."
+msgstr "A partir de quantos bytes. Com -1, nada é comprimido."
+
+#: engine/profiles/minecraft.toml
+msgid "Compress what is sent"
+msgstr "Comprimir o que é enviado"
+
+#: engine/profiles/minecraft.toml
+msgid "It kicks whoever sends more. With 0 there is no limit."
+msgstr "Expulsa quem enviar mais. Com 0, não há limite."
+
+#: engine/profiles/minecraft.toml
+msgid "Limit of packets per second"
+msgstr "Limite de pacotes por segundo"
+
+#: engine/profiles/minecraft.toml
+msgid "Power of the operators"
+msgstr "Poder dos operadores"
+
+#: engine/profiles/minecraft.toml
+msgid "Touch the protected area"
+msgstr "Mexer na área protegida"
+
+#: engine/profiles/minecraft.toml
+msgid "Cheats and command blocks"
+msgstr "Trapaças e blocos de comandos"
+
+#: engine/profiles/minecraft.toml
+msgid "Also kick players"
+msgstr "Também expulsar jogadores"
+
+#: engine/profiles/minecraft.toml
+msgid "Everything, even turning it off"
+msgstr "Tudo, até desligar"
+
+#: engine/profiles/minecraft.toml
+msgid "Power of datapack functions"
+msgstr "Poder das funções dos datapacks"
+
+#: engine/profiles/minecraft.toml
+msgid "Minimum"
+msgstr "Mínimo"
+
+#: engine/profiles/minecraft.toml
+msgid "Cheats"
+msgstr "Trapaças"
+
+#: engine/profiles/minecraft.toml
+msgid "How the world is compressed"
+msgstr "Como o mundo é comprimido"
+
+#: engine/profiles/minecraft.toml
+msgid "Takes less space"
+msgstr "Ocupa menos"
+
+#: engine/profiles/minecraft.toml
+msgid "Saves faster"
+msgstr "Salva mais rápido"
+
+#: engine/profiles/minecraft.toml
+msgid "Not compressed"
+msgstr "Sem compressão"
+
+#: engine/profiles/minecraft.toml
+msgid "With another name a new world is created, and today's one stays saved in its folder."
+msgstr "Com outro nome, um mundo novo é criado, e o de agora fica salvo na pasta dele."
+
+#: engine/profiles/minecraft.toml
+msgid "World folder"
+msgstr "Pasta do mundo"
+
+#: engine/profiles/minecraft.toml
+msgid "Key of the network control"
+msgstr "Chave do controle pela rede"
+
+#: engine/profiles/minecraft.toml
+msgid "Password of the certificate"
+msgstr "Senha do certificado"
+
+#: engine/profiles/minecraft.toml
+msgid "On peaceful there are no monsters or hunger. On hard, hunger can kill."
+msgstr "No pacífico não há monstros nem fome. No difícil, a fome pode matar."
+
+#: engine/profiles/minecraft.toml
+msgid "Difficulty"
+msgstr "Dificuldade"
+
+#: engine/profiles/minecraft.toml
+msgid "Peaceful"
+msgstr "Pacífico"
+
+#: engine/profiles/minecraft.toml
+msgid "Easy"
+msgstr "Fácil"
+
+#: engine/profiles/minecraft.toml
+msgid "Normal"
+msgstr "Normal"
+
+#: engine/profiles/minecraft.toml
+msgid "Hard"
+msgstr "Difícil"
+
+#: engine/profiles/minecraft.toml
+msgid "The one each player gets the first time they join."
+msgstr "O que cada jogador recebe na primeira vez que entra."
+
+#: engine/profiles/minecraft.toml
+msgid "Game mode"
+msgstr "Modo de jogo"
+
+#: engine/profiles/minecraft.toml
+msgid "Survival"
+msgstr "Sobrevivência"
+
+#: engine/profiles/minecraft.toml
+msgid "Creative"
+msgstr "Criativo"
+
+#: engine/profiles/minecraft.toml
+msgid "Adventure"
+msgstr "Aventura"
+
+#: engine/profiles/minecraft.toml
+msgid "If you turn it off, hits and arrows between friends do nothing."
+msgstr "Se desligar, golpes e flechas entre amigos não fazem nada."
+
+#: engine/profiles/minecraft.toml
+msgid "Damage between players"
+msgstr "Dano entre jogadores"
+
+#: engine/profiles/minecraft.toml
+msgid "You come back with your items and your experience."
+msgstr "Você renasce com seus itens e sua experiência."
+
+#: engine/profiles/minecraft.toml
+msgid "Keep everything when you die"
+msgstr "Manter tudo ao morrer"
+
+#: engine/profiles/minecraft.toml
+msgid "Health comes back by itself when the hunger bar is full."
+msgstr "A vida volta sozinha quando a barra de fome está cheia."
+
+#: engine/profiles/minecraft.toml
+msgid "Recover health without potions"
+msgstr "Recuperar vida sem poções"
+
+#: engine/profiles/minecraft.toml
+msgid "To skip the night. With 1 % it's enough for one to sleep."
+msgstr "Para pular a noite. Com 1%, basta uma pessoa dormir."
+
+#: engine/profiles/minecraft.toml
+msgid "Players who have to sleep"
+msgstr "Jogadores que precisam dormir"
+
+#: engine/profiles/minecraft.toml
+msgid "%"
+msgstr "%"
+
+#: engine/profiles/minecraft.toml
+msgid "It shows the direction of each player above the experience bar."
+msgstr "Mostra a direção de cada jogador em cima da barra de experiência."
+
+#: engine/profiles/minecraft.toml
+msgid "See where the others are"
+msgstr "Ver onde os outros estão"
+
+#: engine/profiles/minecraft.toml
+msgid "Two worlds with the same seed come out the same. Empty, it's random."
+msgstr "Dois mundos com a mesma semente saem iguais. Vazia, é aleatória."
+
+#: engine/profiles/minecraft.toml
+msgid "Seed"
+msgstr "Semente"
+
+#: engine/profiles/minecraft.toml
+msgid "What the ground is like. It can only be chosen when creating the world."
+msgstr "Como é o chão. Só dá para escolher ao criar o mundo."
+
+#: engine/profiles/minecraft.toml
+msgid "Terrain"
+msgstr "Terreno"
+
+#: engine/profiles/minecraft.toml
+msgid "Flat"
+msgstr "Plano"
+
+#: engine/profiles/minecraft.toml
+msgid "Large biomes"
+msgstr "Biomas grandes"
+
+#: engine/profiles/minecraft.toml
+msgid "Amplified"
+msgstr "Amplificado"
+
+#: engine/profiles/minecraft.toml
+msgid "Also temples, mines and fortresses. It can only be chosen when creating the world."
+msgstr "Também templos, minas e fortalezas. Só dá para escolher ao criar o mundo."
+
+#: engine/profiles/minecraft.toml
+msgid "Villages and structures"
+msgstr "Vilas e estruturas"
+
+#: engine/profiles/minecraft.toml
+msgid "Whoever dies stays as a spectator. It can only be chosen when creating the world."
+msgstr "Quem morre fica como espectador. Só dá para escolher ao criar o mundo."
+
+#: engine/profiles/minecraft.toml
+msgid "Hardcore"
+msgstr "Hardcore"
+
+#: engine/profiles/minecraft.toml
+msgid "Blocks from the center to the border. It can be changed whenever you want."
+msgstr "Blocos do centro até a borda. Dá para mudar quando quiser."
+
+#: engine/profiles/minecraft.toml
+msgid "Size of the world"
+msgstr "Tamanho do mundo"
+
+#: engine/profiles/minecraft.toml
+msgid "No limit"
+msgstr "Sem limite"
+
+#: engine/profiles/minecraft.toml
+msgid "1,000 blocks"
+msgstr "1.000 blocos"
+
+#: engine/profiles/minecraft.toml
+msgid "2,500 blocks"
+msgstr "2.500 blocos"
+
+#: engine/profiles/minecraft.toml
+msgid "5,000 blocks"
+msgstr "5.000 blocos"
+
+#: engine/profiles/minecraft.toml
+msgid "10,000 blocks"
+msgstr "10.000 blocos"
+
+#: engine/profiles/minecraft.toml
+msgid "Zombies, skeletons, creepers and company."
+msgstr "Zumbis, esqueletos, creepers e companhia."
+
+#: engine/profiles/minecraft.toml
+msgid "Monsters spawn"
+msgstr "Aparecem monstros"
+
+#: engine/profiles/minecraft.toml
+msgid "If you turn it off, creepers don't make holes and endermen don't take anything. Villager farms don't work either."
+msgstr "Se desligar, os creepers não fazem buracos e os endermen não levam nada. Fazendas de aldeões também não funcionam."
+
+#: engine/profiles/minecraft.toml
+msgid "Monsters break blocks"
+msgstr "Monstros quebram blocos"
+
+#: engine/profiles/minecraft.toml
+msgid "They attack from the sky whoever has not slept for three nights."
+msgstr "Atacam do céu quem está há três noites sem dormir."
+
+#: engine/profiles/minecraft.toml
+msgid "Phantoms if nobody sleeps"
+msgstr "Espectros se ninguém dormir"
+
+#: engine/profiles/minecraft.toml
+msgid "If you turn it off, lightning or a fireplace don't burn the house."
+msgstr "Se desligar, um raio ou uma lareira não queimam a casa."
+
+#: engine/profiles/minecraft.toml
+msgid "Fire spreads"
+msgstr "O fogo se espalha"
+
+#: engine/profiles/minecraft.toml
+msgid "If you turn it off, it stays at the time it is right then."
+msgstr "Se desligar, fica na hora em que estiver nesse momento."
+
+#: engine/profiles/minecraft.toml
+msgid "Day and night go by"
+msgstr "O dia e a noite passam"
+
+#: engine/profiles/minecraft.toml
+msgid "Rain, snow and storms."
+msgstr "Chuva, neve e tempestades."
+
+#: engine/profiles/minecraft.toml
+msgid "Weather changes"
+msgstr "O clima muda"
+
+#: engine/profiles/minecraft.toml
+msgid "If you turn it off, portals lead nowhere."
+msgstr "Se desligar, os portais não levam a lugar nenhum."
+
+#: engine/profiles/minecraft.toml
+msgid "The Nether can be entered"
+msgstr "Dá para entrar no Nether"
+
+#: engine/profiles/minecraft.toml
+msgid "The normal one is 3. With 9 they grow three times as fast, and so do the rest of the plants."
+msgstr "O normal é 3. Com 9, crescem três vezes mais rápido, e o resto das plantas também."
+
+#: engine/profiles/minecraft.toml
+msgid "Crop speed"
+msgstr "Velocidade das plantações"
+
+#: engine/profiles/minecraft.toml
+msgid "A bonfire among friends"
+msgstr "Uma fogueira entre amigos"
+
+#: engine/profiles/minecraft.toml
+msgid "The line seen in Multiplayer, below the name."
+msgstr "A linha que aparece em Multijogador, embaixo do nome."
+
+#: engine/profiles/minecraft.toml
+msgid "Message in the server list"
+msgstr "Mensagem na lista de servidores"
+
+#: engine/profiles/minecraft.toml
+msgid "Each one uses memory and internet from your PC."
+msgstr "Cada um gasta memória e internet do seu PC."
+
+#: engine/profiles/minecraft.toml
+msgid "Players at once"
+msgstr "Jogadores ao mesmo tempo"
+
+#: engine/profiles/minecraft.toml
+msgid "How much terrain it sends to each player. Lower it if the game stutters."
+msgstr "Quanto terreno envia a cada jogador. Diminua se o jogo engasgar."
+
+#: engine/profiles/minecraft.toml
+msgid "View distance"
+msgstr "Distância de visão"
+
+#: engine/profiles/minecraft.toml
+msgid "chunks"
+msgstr "chunks"
+
+#: engine/profiles/minecraft.toml
+msgid "How far animals move and machines work. It's what loads the PC the most."
+msgstr "Até onde os animais se mexem e as máquinas funcionam. É o que mais pesa no PC."
+
+#: engine/profiles/minecraft.toml
+msgid "Simulation distance"
+msgstr "Distância de simulação"
+
+#: engine/profiles/minecraft.toml
+msgid "Blocks around the spawn point that only an operator can touch. With 0 anyone can build."
+msgstr "Blocos ao redor do ponto de surgimento em que só um operador pode mexer. Com 0, qualquer um constrói."
+
+#: engine/profiles/minecraft.toml
+msgid "Protected area at spawn"
+msgstr "Área protegida no surgimento"
+
+#: engine/profiles/minecraft.toml
+msgid "blocks"
+msgstr "blocos"
+
+#: engine/profiles/minecraft.toml
+msgid "With delay or with mods, Minecraft mistakes a jump for flying and kicks the player."
+msgstr "Com atraso ou com mods, o Minecraft confunde um pulo com voo e expulsa o jogador."
+
+#: engine/profiles/minecraft.toml
+msgid "Don't kick whoever seems to fly"
+msgstr "Não expulsar quem parece voar"
+
+#: engine/profiles/minecraft.toml
+msgid "Many downloaded adventure maps need them."
+msgstr "Muitos mapas de aventura baixados precisam deles."
+
+#: engine/profiles/minecraft.toml
+msgid "Command blocks"
+msgstr "Blocos de comandos"
+
+#: engine/profiles/minecraft.toml
+msgid "Besides the invitation, only those in the list can join."
+msgstr "Além do convite, só entra quem estiver na lista."
+
+#: engine/profiles/minecraft.toml
+msgid "Allowlist"
+msgstr "Lista branca"
+
+#: engine/profiles/minecraft.toml
+msgid "If you turn it off, someone with an invitation could join with another person's name."
+msgstr "Se desligar, alguém com convite pode entrar com o nome de outra pessoa."
+
+#: engine/profiles/minecraft.toml
+msgid "Check accounts with Mojang"
+msgstr "Verificar as contas com a Mojang"
+
+#: engine/profiles/minecraft.toml
+msgid "Voice chat"
+msgstr "Chat de voz"
+
+#: engine/profiles/minecraft.toml
+msgid "Map"
+msgstr "Mapa"
+
+#: engine/profiles/minecraft.toml
+msgid "Survival with friends"
+msgstr "Sobrevivência com amigos"
+
+#: engine/profiles/minecraft.toml
+msgid "Normal difficulty, no phantoms, and it's enough for one to sleep."
+msgstr "Dificuldade normal, sem espectros, e basta uma pessoa dormir."
+
+#: engine/profiles/minecraft.toml
+msgid "Relaxed"
+msgstr "Sem estresse"
+
+#: engine/profiles/minecraft.toml
+msgid "Easy, you lose nothing when you die and creepers don't break the house."
+msgstr "Fácil, você não perde nada ao morrer e os creepers não quebram a casa."
+
+#: engine/profiles/minecraft.toml
+msgid "Endless blocks in a flat world, always daytime and with no monsters."
+msgstr "Blocos sem fim em um mundo plano, sempre de dia e sem monstros."
+
+#: engine/profiles/minecraft.toml
+msgid "Hard and with no second chances."
+msgstr "Difícil e sem segundas chances."
+
+#: engine/profiles/minecraft.toml
+msgid "As it comes"
+msgstr "Como vem"
+
+#: engine/profiles/minecraft.toml
+msgid "Minecraft's normal rules, with nothing changed."
+msgstr "As regras normais do Minecraft, sem mudar nada."
+
+#: engine/profiles/minecraft.toml
+msgid "the Minecraft terms of use"
+msgstr "os termos de uso do Minecraft"

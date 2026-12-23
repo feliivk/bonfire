@@ -1,6 +1,7 @@
-//! Los dibujos que se pueden elegir como icono de un servidor. Cada uno es una
-//! cuadrícula de 16×16 con los cuatro tonos del fuego del servidor:
-//! `#` borde, `o` cuerpo, `+` luz, `*` brillo y `.` nada.
+//! The drawings that can be chosen as a server's icon. Each one is a 16×16 grid with the four tones
+//! of the server's fire: `#` edge, `o` body, `+` light, `*` shine and `.` nothing.
+
+use i18n::mark;
 
 pub struct Drawing {
     pub id: &'static str,
@@ -11,7 +12,7 @@ pub struct Drawing {
 pub const DRAWINGS: [Drawing; 16] = [
     Drawing {
         id: "espada",
-        label: "Espada",
+        label: mark!("Sword"),
         rows: [
             ".............###",
             "............#*+#",
@@ -33,7 +34,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "pico",
-        label: "Pico",
+        label: mark!("Pickaxe"),
         rows: [
             "....#######.....",
             "...#**+++oo##...",
@@ -55,7 +56,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "casa",
-        label: "Casa",
+        label: mark!("House"),
         rows: [
             ".......##.......",
             "......#++#......",
@@ -77,7 +78,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "arbol",
-        label: "Árbol",
+        label: mark!("Tree"),
         rows: [
             ".....######.....",
             "...##++++oo##...",
@@ -99,7 +100,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "calavera",
-        label: "Calavera",
+        label: mark!("Skull"),
         rows: [
             "....########....",
             "..##******++##..",
@@ -121,7 +122,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "corona",
-        label: "Corona",
+        label: mark!("Crown"),
         rows: [
             "................",
             ".......##.......",
@@ -143,7 +144,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "gema",
-        label: "Gema",
+        label: mark!("Gem"),
         rows: [
             "................",
             "...##########...",
@@ -165,7 +166,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "estrella",
-        label: "Estrella",
+        label: mark!("Star"),
         rows: [
             ".......##.......",
             "......#**#......",
@@ -187,7 +188,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "castillo",
-        label: "Castillo",
+        label: mark!("Castle"),
         rows: [
             "###..######..###",
             "#*#..#**++#..#o#",
@@ -209,7 +210,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "barco",
-        label: "Barco",
+        label: mark!("Boat"),
         rows: [
             ".......#........",
             ".......##.......",
@@ -231,7 +232,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "seta",
-        label: "Seta",
+        label: mark!("Mushroom"),
         rows: [
             "................",
             ".....######.....",
@@ -253,7 +254,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "engranaje",
-        label: "Engranaje",
+        label: mark!("Gear"),
         rows: [
             "......####......",
             "..##..#**#..##..",
@@ -275,7 +276,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "pocion",
-        label: "Poción",
+        label: mark!("Potion"),
         rows: [
             "......####......",
             "......#oo#......",
@@ -297,7 +298,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "cohete",
-        label: "Cohete",
+        label: mark!("Rocket"),
         rows: [
             ".......##.......",
             "......#**#......",
@@ -319,7 +320,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "portal",
-        label: "Portal",
+        label: mark!("Portal"),
         rows: [
             ".##############.",
             ".#o##########o#.",
@@ -341,7 +342,7 @@ pub const DRAWINGS: [Drawing; 16] = [
     },
     Drawing {
         id: "corazon",
-        label: "Corazón",
+        label: mark!("Heart"),
         rows: [
             "................",
             "..####....####..",
@@ -368,11 +369,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn todos_miden_lo_mismo() {
+    fn all_are_the_same_size() {
         for d in &DRAWINGS {
             for (y, row) in d.rows.iter().enumerate() {
-                assert_eq!(row.len(), 16, "{} en la fila {y}", d.id);
-                assert!(row.chars().all(|c| "#o+*.".contains(c)), "{} en la fila {y}", d.id);
+                assert_eq!(row.len(), 16, "{} on row {y}", d.id);
+                assert!(row.chars().all(|c| "#o+*.".contains(c)), "{} on row {y}", d.id);
             }
         }
         let mut ids: Vec<&str> = DRAWINGS.iter().map(|d| d.id).collect();

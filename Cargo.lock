@@ -366,6 +366,7 @@ dependencies = [
  "ed25519-dalek",
  "engine",
  "flate2",
+ "i18n",
  "image",
  "rfd",
  "serde_json",
@@ -1583,6 +1584,7 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "flate2",
+ "i18n",
  "image",
  "regex-lite",
  "reqwest",
@@ -2516,6 +2518,19 @@ dependencies = [
  "tower-service",
  "tracing",
 ]
+
+[[package]]
+name = "i18n"
+version = "0.1.0"
+dependencies = [
+ "i18n-macro",
+ "toml 1.2.3+spec-1.1.0",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "i18n-macro"
+version = "0.1.0"
 
 [[package]]
 name = "iana-time-zone"
@@ -6520,6 +6535,7 @@ dependencies = [
  "bytes",
  "data-encoding",
  "getrandom 0.3.4",
+ "i18n",
  "iroh",
  "serde",
  "serde_json",

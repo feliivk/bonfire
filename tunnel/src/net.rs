@@ -1,28 +1,29 @@
-//! Preparación común del extremo iroh y estado de la conexión.
+//! Common setup of the iroh endpoint and the connection status.
 
 use crate::wire::ALPN;
 use anyhow::{Result, anyhow};
+use i18n::t;
 use iroh::endpoint::{Connection, QuicTransportConfig, presets};
 use iroh::{Endpoint, RelayMode, SecretKey};
 use std::time::Duration;
 
-/// Cola de datagramas pequeña: con mala red es mejor perder paquetes viejos
-/// que acumular segundos de retraso.
+/// Small datagram queue: on a bad network it is better to lose old packets than to pile up seconds
+/// of lag.
 const DATAGRAM_QUEUE: usize = 128 * 1024;
-/// Lo que se guarda en memoria de cada PC mientras el juego no lo recoge. Con el
-/// límite de fábrica, que es ninguno, un solo amigo podría llenarla.
+/// What is kept in memory from each PC while the game does not pick it up. With the default limit,
+/// which is none, a single friend could fill it.
 const UNREAD: u32 = 8 * 1024 * 1024;
-/// Conexiones a la vez de cada PC: el juego, y lo que abra el navegador en el mapa.
+/// Simultaneous connections per PC: the game, and whatever the browser opens on the map.
 const STREAMS: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Network {
-    /// Conexión directa si se puede; si no, por un servidor intermedio.
+    /// Direct connection if possible; otherwise, through a relay server.
     #[default]
     Internet,
-    /// Obliga a pasar por el intermedio. Sirve para probar el peor caso.
+    /// Forces going through the relay. Useful for testing the worst case.
     RelayOnly,
-    /// Sin servicios externos: solo direcciones conocidas de antemano.
+    /// Without external services: only addresses known in advance.
     Local,
 }
 
@@ -44,10 +45,10 @@ pub(crate) async fn bind(secret: SecretKey, network: Network) -> Result<Endpoint
         .transport_config(transport)
         .bind()
         .await
-        .map_err(|e| anyhow!("No se pudo preparar la red: {e:#}"))
+        .map_err(|e| anyhow!(t!("Couldn't get the network ready: {e}", e = format!("{e:#}"))))
 }
 
-/// Cómo va la conexión con el otro PC en este momento.
+/// How the connection with the other PC is going right now.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Link {
     pub direct: bool,

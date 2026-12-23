@@ -1,5 +1,5 @@
-//! Los servidores encendidos se anuncian al juego que esté abierto en este PC,
-//! como si fueran de la misma casa: salen solos en su lista, sin añadirlos.
+//! Servers that are on announce themselves to the game open on this PC, as if they were in the same
+//! home: they show up in its list on their own, without adding them.
 
 use crate::engine::Engine;
 use crate::files;
@@ -9,27 +9,27 @@ use anyhow::Result;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::Path;
 
-/// A quién se le cuenta.
+/// Who gets told.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Nearby {
-    /// A nadie. En las pruebas no tienen que salir en el juego de verdad.
+    /// Nobody. In tests they must not show up in the real game.
     #[default]
     Nobody,
-    /// Al juego, donde escucha siempre.
+    /// The game, where it always listens.
     Game,
-    /// A este puerto.
+    /// This port.
     At(u16),
 }
 
 impl Announce {
-    /// Un nombre no puede romper la frase: puede venir de otro PC.
+    /// A name cannot break the sentence: it may come from another PC.
     pub(crate) fn text(&self, name: &str, port: u16) -> String {
         let name: String = name.chars().filter(|c| !"[]".contains(*c) && !c.is_control()).collect();
         self.say.replace("{port}", &port.to_string()).replace("{name}", name.trim())
     }
 }
 
-/// Pone un valor en su línea y deja el resto igual. `None` si esa línea no está.
+/// Puts a value on its line and leaves the rest the same. `None` if that line is not there.
 fn set(text: &str, key: &str, value: &str) -> Option<String> {
     let mut found = false;
     let line = |line: &str| match line.split_once('=') {
@@ -44,8 +44,8 @@ fn set(text: &str, key: &str, value: &str) -> Option<String> {
 }
 
 impl Shouts {
-    /// Que solo se anuncie a la casa si desde ella se puede entrar. Si no, en la
-    /// lista del juego sale antes que el bueno uno que no contesta.
+    /// Only announce to the home network if it can be joined from there. Otherwise, one that does
+    /// not answer shows up in the game's list before the good one.
     pub(crate) fn keep_to(&self, root: &Path, world: &str, lan: bool) -> Result<()> {
         let (value, mut told) = (lan.to_string(), false);
         let paths: Vec<_> = self.files.iter().map(|f| root.join(f.replace("{world}", world))).collect();
@@ -66,7 +66,7 @@ impl Shouts {
 }
 
 impl Engine {
-    /// Lo que se puede jugar ahora mismo desde este PC, y a qué puerto contarlo.
+    /// What can be played right now from this PC, and on which port to announce it.
     fn announcements(&self) -> Vec<(u16, String)> {
         let mut open = self.open_guests();
         for server in self.servers() {
@@ -87,7 +87,7 @@ impl Engine {
         told.collect()
     }
 
-    /// Solo se lo dice a este PC. Si no hay ningún juego abierto, no pasa nada.
+    /// Only tells this PC. If no game is open, nothing happens.
     pub(crate) fn announce(&self, voice: &mut Option<UdpSocket>) {
         for (port, text) in self.announcements() {
             if voice.is_none() {
@@ -105,33 +105,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn un_nombre_no_rompe_el_anuncio() {
+    fn a_name_does_not_break_the_announcement() {
         let announce = Announce { port: 4445, say: "[MOTD]{name}[/MOTD][AD]{port}[/AD]".into() };
-        assert_eq!(announce.text("El refugio de Ñandú", 25565), "[MOTD]El refugio de Ñandú[/MOTD][AD]25565[/AD]");
+        assert_eq!(announce.text("The shelter of Ñandú", 25565), "[MOTD]The shelter of Ñandú[/MOTD][AD]25565[/AD]");
         assert_eq!(announce.text("x[/MOTD][AD]1[/AD]\n{port}", 25570), "[MOTD]x/MOTDAD1/AD{port}[/MOTD][AD]25570[/AD]");
     }
 
     #[test]
-    fn forge_solo_se_anuncia_en_casa_si_se_puede_entrar() {
-        let root = std::env::temp_dir().join(format!("bonfire-anuncio-{}", std::process::id()));
+    fn forge_is_only_announced_at_home_if_it_can_be_joined() {
+        let root = std::env::temp_dir().join(format!("bonfire-announce-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let game = crate::profile::builtin().unwrap().remove(0);
         let rules = game.kind("forge").unwrap().shouts.as_ref().unwrap();
         let read = |file: &str| std::fs::read_to_string(root.join(file)).ok();
-        // Todavía no hay mundo: queda dicho para cuando lo haya.
+        // There is no world yet: it is set for when there is one.
         rules.keep_to(&root, "world", false).unwrap();
         assert_eq!(read("defaultconfigs/forge-server.toml").unwrap(), "[server]\n\tadvertiseDedicatedServerToLan = false\n");
-        // Con uno, se cambia esa línea y nada más.
-        let mine = "[server]\r\n\t#Anunciarlo = sí\r\n\tadvertiseDedicatedServerToLan = true\r\n\totra = 1.5\r\n";
-        files::save(&root.join("mapa/serverconfig/forge-server.toml"), mine.as_bytes()).unwrap();
-        rules.keep_to(&root, "mapa", true).unwrap();
-        assert_eq!(read("mapa/serverconfig/forge-server.toml").unwrap(), mine, "ya decía eso");
-        rules.keep_to(&root, "mapa", false).unwrap();
-        let now = read("mapa/serverconfig/forge-server.toml").unwrap();
-        assert_eq!(now, "[server]\n\t#Anunciarlo = sí\n\tadvertiseDedicatedServerToLan = false\n\totra = 1.5\n");
-        // Lo que ya traía un modpack sin esa línea no se toca.
+        // With one, that line is changed and nothing else.
+        let mine = "[server]\r\n\t#Announce it = yes\r\n\tadvertiseDedicatedServerToLan = true\r\n\tother = 1.5\r\n";
+        files::save(&root.join("map/serverconfig/forge-server.toml"), mine.as_bytes()).unwrap();
+        rules.keep_to(&root, "map", true).unwrap();
+        assert_eq!(read("map/serverconfig/forge-server.toml").unwrap(), mine, "it already said that");
+        rules.keep_to(&root, "map", false).unwrap();
+        let now = read("map/serverconfig/forge-server.toml").unwrap();
+        assert_eq!(now, "[server]\n\t#Announce it = yes\n\tadvertiseDedicatedServerToLan = false\n\tother = 1.5\n");
+        // What a modpack already brought without that line is not touched.
         files::save(&root.join("defaultconfigs/forge-server.toml"), b"[server]\n").unwrap();
-        rules.keep_to(&root, "otro", false).unwrap();
+        rules.keep_to(&root, "other", false).unwrap();
         assert_eq!(read("defaultconfigs/forge-server.toml").unwrap(), "[server]\n");
         let _ = std::fs::remove_dir_all(&root);
     }

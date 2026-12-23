@@ -1,6 +1,6 @@
-//! El menú del botón derecho. Es el del navegador, y solo se le deja lo que sirve
-//! para escribir y copiar: lo demás es de una página web, como volver atrás,
-//! actualizar o imprimir. Si no queda nada, no sale.
+//! The right-click menu. It is the browser's, and only what is for typing and copying is left in
+//! it: the rest belongs to a web page, such as going back, reloading or printing. If nothing is
+//! left, it does not appear.
 
 use dioxus::desktop::window;
 use dioxus::desktop::wry::WebViewExtWindows;
@@ -12,18 +12,18 @@ use webview2_com::{ContextMenuRequestedEventHandler, take_pwstr};
 use windows_core::{Interface, PWSTR, Result};
 
 const USEFUL: [&str; 6] = ["undo", "redo", "cut", "copy", "paste", "selectAll"];
-/// Cómo se apunta una raya entre dos grupos.
+/// How a divider between two groups is recorded.
 const LINE: &str = "-";
 
-/// Quien se entera en un ensayo de lo que traería. Ahí no llega a salir: aunque la
-/// ventana esté fuera de la pantalla, Windows lo pinta dentro.
+/// What learns in a rehearsal what it would contain. There it never appears: even with the window
+/// off screen, Windows paints it inside.
 pub static TOLD: OnceLock<fn(&str)> = OnceLock::new();
 
-/// Se llama una vez, con la página ya abierta.
+/// Called once, with the page already open.
 pub fn trim() -> Result<()> {
     let page = window().webview.webview();
     let Ok(chooses) = page.cast::<ICoreWebView2_11>() else {
-        // Un navegador de antes de 2022 no deja elegir qué trae: mejor ninguno.
+        // A browser from before 2022 does not allow choosing what it contains: better none at all.
         return unsafe { page.Settings()?.SetAreDefaultContextMenusEnabled(false) };
     };
     let asked = ContextMenuRequestedEventHandler::create(Box::new(|_, menu| {
@@ -38,7 +38,7 @@ pub fn trim() -> Result<()> {
     unsafe { chooses.add_ContextMenuRequested(&asked, &mut 0) }
 }
 
-/// Quita lo demás y dice qué quedó.
+/// Removes the rest and says what stayed.
 unsafe fn keep_useful(items: &ICoreWebView2ContextMenuItemCollection) -> Result<Vec<String>> {
     let mut left: Vec<String> = Vec::new();
     unsafe {
@@ -50,7 +50,7 @@ unsafe fn keep_useful(items: &ICoreWebView2ContextMenuItemCollection) -> Result<
             item.Name(&mut name)?;
             item.Kind(&mut kind)?;
             let name = if kind == SEPARATOR { LINE.to_string() } else { take_pwstr(name) };
-            // Una raya solo separa si ya hay algo encima.
+            // A divider only separates if there is already something above.
             let stays = if name == LINE { left.last().is_some_and(|last| last != LINE) } else { USEFUL.contains(&name.as_str()) };
             if stays {
                 left.push(name);

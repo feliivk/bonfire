@@ -1,6 +1,6 @@
-//! Las instancias de otros launchers: el Minecraft con el que ya se juega, con
-//! sus mods puestos. De ahí sale un servidor igual sin descargarlos otra vez, y
-//! lo que el launcher apuntó de cada uno sirve para ponerles nombre.
+//! Other launchers' instances: the Minecraft already being played, with its mods installed. From
+//! there comes a server just like it without downloading them again, and what the launcher recorded
+//! about each one serves to name them.
 
 use crate::addons::{self, Installed};
 use crate::detect::{self, Found, Shape, pretty};
@@ -16,6 +16,7 @@ use crate::tree::Tree;
 use crate::worlds::{self, World};
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Local, NaiveDateTime, Utc};
+use i18n::t;
 use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, de};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -23,30 +24,30 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// La ficha de una instancia de Prism Launcher, MultiMC o PolyMC.
+/// The card of a Prism Launcher, MultiMC or PolyMC instance.
 const PRISM: &str = "mmc-pack.json";
-/// La de la aplicación de CurseForge.
+/// That of the CurseForge app.
 const CURSE: &str = "minecraftinstance.json";
 
-/// Prism Launcher y sus parientes: su carpeta de datos, el archivo de sus ajustes
-/// y cómo se llaman. Son los que saben abrir una instancia ya dentro de un servidor.
+/// Prism Launcher and its relatives: their data folder, their settings file and what they are
+/// called. They are the ones that can open an instance straight into a server.
 const FAMILY: [(&str, &str, &str); 3] = [
     ("PrismLauncher", "prismlauncher.cfg", "Prism Launcher"),
     ("PolyMC", "polymc.cfg", "PolyMC"),
     ("multimc", "multimc.cfg", "MultiMC"),
 ];
 
-/// Cómo llama Prism Launcher a la carpeta del juego.
+/// What Prism Launcher calls the game folder.
 const GAMES: [&str; 2] = ["minecraft", ".minecraft"];
 
-/// Lo que cada pieza de Prism Launcher significa aquí.
+/// What each Prism Launcher component means here.
 const PIECES: [(&str, Source); 3] =
     [("net.neoforged", Source::NeoForge), ("net.minecraftforge", Source::Forge), ("net.fabricmc.fabric-loader", Source::Fabric)];
 
-/// Lo que un servidor siempre usa.
+/// What a server always uses.
 const OURS: [&str; 5] = ["mods", "config", "defaultconfigs", "kubejs", "scripts"];
 
-/// Lo que es de quien juega, o lo que el juego vuelve a crear.
+/// What belongs to the player, or what the game creates again.
 const THEIRS: [&str; 24] = [
     "assets",
     "backups",
@@ -75,30 +76,30 @@ const THEIRS: [&str; 24] = [
 ];
 const THEIRS_TOO: [&str; 5] = [".", "distant_horizons", "fancymenu", "replay", "xaero"];
 
-/// Una carpeta que nadie conoce y pesa más que esto no es configuración.
+/// A folder nobody knows that weighs more than this is not configuration.
 const HEAVY: u64 = 256 << 20;
 
-/// Una instancia ya leída.
+/// An instance already read.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Instance {
     name: String,
     target: Target,
-    /// Dónde está el juego dentro de la instancia, con su barra al final. Vacío
-    /// si es la misma carpeta.
+    /// Where the game is inside the instance, with its slash at the end. Empty if it is the same
+    /// folder.
     game: String,
     icon: Option<Vec<u8>>,
     pack: Option<PackInfo>,
-    /// Las carpetas que se copian además de las de siempre.
+    /// The folders copied besides the usual ones.
     more: HashSet<String>,
-    /// Lo que el launcher apuntó de cada mod, por su archivo.
+    /// What the launcher recorded about each mod, by its file.
     cards: HashMap<String, Card>,
 }
 
-/// Un mod, según el launcher que lo instaló.
+/// A mod, according to the launcher that installed it.
 #[derive(Clone, Debug, PartialEq)]
 struct Card {
     record: Installed,
-    /// La huella SHA-1, si la apuntó.
+    /// The SHA-1 fingerprint, if it recorded it.
     sha1: String,
 }
 
@@ -109,14 +110,14 @@ pub(crate) fn read(tree: &Tree) -> Result<Option<Instance>> {
     if tree.has(CURSE) { curse(tree).map(Some) } else { Ok(None) }
 }
 
-/// Si esa carpeta es la del juego de una instancia, la de la instancia entera.
+/// If that folder is an instance's game folder, the one of the whole instance.
 pub(crate) fn whole(path: &Path) -> Option<&Path> {
     path.parent().filter(|up| up.join(PRISM).is_file() && !path.join(PRISM).exists())
 }
 
-// ── Prism Launcher y parientes ────────────────────────────────
+// ── Prism Launcher and relatives ────────────────────────────────
 
-/// Las líneas `clave=valor` de su configuración.
+/// The `key=value` lines of its configuration.
 fn ini(text: &str) -> HashMap<String, String> {
     let pair = |line: &str| {
         let (key, value) = line.split_once('=')?;
@@ -125,7 +126,7 @@ fn ini(text: &str) -> HashMap<String, String> {
     text.lines().filter(|l| !l.starts_with(['[', '#', ';'])).filter_map(pair).collect()
 }
 
-/// Lo que va entre comillas trae escrito con barras lo que no es texto simple.
+/// What is between quotes has anything that is not plain text written with backslashes.
 fn unquote(value: &str) -> String {
     let value = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value);
     let (mut out, mut rest) = (String::new(), value.chars().peekable());
@@ -161,15 +162,15 @@ struct Piece {
     cached_version: Option<String>,
 }
 
-/// Qué Minecraft usa, según su ficha.
+/// Which Minecraft it uses, according to its card.
 fn prism_target(raw: &[u8]) -> Result<Target> {
-    let list: Pieces = serde_json::from_slice(raw).context("La ficha de esa instancia está dañada.")?;
+    let list: Pieces = serde_json::from_slice(raw).context(t!("The details of that instance are damaged."))?;
     let piece = |uid: &str| {
         let found = list.components.iter().find(|c| c.uid == uid)?;
         found.version.clone().or(found.cached_version.clone())
     };
-    ensure!(piece("org.quiltmc.quilt-loader").is_none(), "Esa instancia usa Quilt, y bonfire todavía no sabe montarlo.");
-    let version = piece("net.minecraft").context("Esa instancia no dice qué Minecraft usa.")?;
+    ensure!(piece("org.quiltmc.quilt-loader").is_none(), t!("That instance uses Quilt, and bonfire can't set it up yet."));
+    let version = piece("net.minecraft").context(t!("That instance doesn't say which Minecraft it uses."))?;
     let loader = PIECES.iter().find_map(|(uid, source)| Some((*source, piece(uid)?)));
     let (source, loader) = loader.map_or((Source::Mojang, None), |(source, loader)| (source, Some(loader)));
     Ok((source, version, loader))
@@ -180,7 +181,7 @@ fn prism(tree: &Tree) -> Result<Instance> {
     let told = ini(&tree.text("instance.cfg").unwrap_or_default());
     let get = |key: &str| told.get(key).filter(|v| !v.trim().is_empty()).cloned();
     let game = GAMES.into_iter().find(|g| tree.under(g).next().is_some()).unwrap_or(GAMES[0]);
-    // Al instalar un modpack, apunta lo que copió fuera de la lista de mods.
+    // On installing a modpack, records what it copied outside the mod list.
     let lists = ["flame/overrides.txt", "mrpack/overrides.txt", "mrpack/server-overrides.txt"];
     let brought: Vec<String> = lists.iter().filter_map(|f| tree.text(f)).flat_map(|t| folders(t.lines())).collect();
     let index = format!("{game}/mods/.index");
@@ -196,7 +197,7 @@ fn prism(tree: &Tree) -> Result<Instance> {
     })
 }
 
-/// El modpack que sigue una instancia, según su configuración.
+/// The modpack an instance follows, according to its configuration.
 fn prism_pack(told: &HashMap<String, String>) -> Option<PackInfo> {
     let get = |key: &str| told.get(key).filter(|v| !v.trim().is_empty()).cloned();
     let provider = match get("ManagedPackType")?.as_str() {
@@ -216,7 +217,7 @@ fn prism_pack(told: &HashMap<String, String>) -> Option<PackInfo> {
     })
 }
 
-/// Un archivo de los que Prism Launcher guarda por cada mod.
+/// One of the files Prism Launcher keeps for each mod.
 fn prism_card(text: &str) -> Option<(String, Card)> {
     let data: toml::Table = text.parse().ok()?;
     let word = |table: Option<&toml::Value>, key: &str| match table?.get(key)? {
@@ -249,8 +250,8 @@ fn prism_card(text: &str) -> Option<(String, Card)> {
     Some((file, Card { record, sha1: sha1.unwrap_or_default() }))
 }
 
-/// El dibujo de la instancia: Prism Launcher los guarda todos juntos, y al
-/// exportar una pone el suyo dentro.
+/// The instance's picture: Prism Launcher keeps them all together, and on exporting one it puts its
+/// own inside.
 fn picture(tree: &Tree, key: &str) -> Option<Vec<u8>> {
     files::inside(key)?;
     let own = DRAWN.iter().find_map(|end| tree.bytes(&format!("{key}.{end}"), PICTURE));
@@ -258,7 +259,7 @@ fn picture(tree: &Tree, key: &str) -> Option<Vec<u8>> {
 }
 
 const DRAWN: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
-/// Ningún dibujo pesa más que esto.
+/// No picture weighs more than this.
 const PICTURE: u64 = 8 << 20;
 
 fn shared_picture(instance: &Path, key: &str) -> Option<Vec<u8>> {
@@ -267,10 +268,10 @@ fn shared_picture(instance: &Path, key: &str) -> Option<Vec<u8>> {
     DRAWN.iter().find_map(|end| std::fs::read(all.join(format!("{key}.{end}"))).ok())
 }
 
-// ── La aplicación de CurseForge ───────────────────────────────
+// ── The CurseForge app ──────────────────────────────────────────
 
-/// Un texto o un número de la ficha. De cualquier otra cosa no se guarda nada: son
-/// archivos muy grandes, y uno puede estar escrito para llenar la memoria.
+/// A text or a number from the card. Nothing is kept of anything else: they are very large files,
+/// and one can be written to fill up memory.
 #[derive(Clone, Default)]
 struct Word(Option<String>);
 
@@ -281,12 +282,12 @@ impl<'de> Deserialize<'de> for Word {
             type Value = Word;
 
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("un dato")
+                f.write_str(t!("a piece of data"))
             }
             fn visit_str<E: de::Error>(self, text: &str) -> Result<Word, E> {
                 Ok(Word(Some(text.trim().to_string()).filter(|t| !t.is_empty())))
             }
-            // El cero es su manera de decir que no hay.
+            // Zero is its way of saying there is none.
             fn visit_u64<E: de::Error>(self, number: u64) -> Result<Word, E> {
                 Ok(Word((number != 0).then(|| number.to_string())))
             }
@@ -315,7 +316,7 @@ impl<'de> Deserialize<'de> for Word {
     }
 }
 
-/// `null` es como no estar.
+/// `null` is the same as not being there.
 fn maybe<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(from: D) -> Result<T, D::Error> {
     Ok(Option::deserialize(from)?.unwrap_or_default())
 }
@@ -404,10 +405,10 @@ struct CurseHash {
 
 fn curse(tree: &Tree) -> Result<Instance> {
     let raw = tree.bytes(CURSE, 128 << 20).unwrap_or_default();
-    let told: Curse = serde_json::from_slice(&raw).context("La ficha de esa instancia está dañada.")?;
+    let told: Curse = serde_json::from_slice(&raw).context(t!("The details of that instance are damaged."))?;
     let loader = &told.base_mod_loader;
     let version = told.game_version.0.clone().or_else(|| loader.minecraft_version.0.clone());
-    let version = version.context("Esa instancia no dice qué Minecraft usa.")?;
+    let version = version.context(t!("That instance doesn't say which Minecraft it uses."))?;
     let (source, loader) = match &loader.name.0 {
         Some(name) => packs::loader(name, &version)?,
         None => (Source::Mojang, None),
@@ -424,7 +425,7 @@ fn curse(tree: &Tree) -> Result<Instance> {
     })
 }
 
-/// La imagen que hay en una ruta escrita en la ficha, que puede ser de cualquiera.
+/// The image at a path written in the card, which can be anyone's.
 fn drawn(path: &Path) -> Option<Vec<u8>> {
     let near = !detect::elsewhere(path) && path.metadata().is_ok_and(|info| info.is_file() && info.len() <= PICTURE);
     std::fs::read(path).ok().filter(|_| near)
@@ -452,7 +453,7 @@ fn curse_card(one: CurseAddon) -> Option<(String, Card)> {
     let project = one.addon.0.filter(|_| file.ends_with(".jar"))?;
     let says = |side: &str| upload.game_version.iter().any(|v| v.0.as_deref() == Some(side));
     let for_players = says("Client") && !says("Server");
-    // El tipo 1 es SHA-1.
+    // Type 1 is SHA-1.
     let sha1 = upload.hashes.into_iter().find(|hash| hash.kind.0.as_deref() == Some("1")).and_then(|hash| hash.value.0);
     let theirs = |url: &String| url.starts_with("https://www.curseforge.com/");
     let record = Installed {
@@ -476,9 +477,9 @@ fn day(text: &str) -> Option<NaiveDateTime> {
     text.parse::<DateTime<Utc>>().ok().map(|d| d.with_timezone(&Local).naive_local())
 }
 
-// ── Lo que se trae de una instancia ───────────────────────────
+// ── What is brought over from an instance ───────────────────────
 
-/// La primera carpeta de cada ruta.
+/// The first folder of each path.
 fn folders<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
     paths.filter_map(|p| p.split_once(['/', '\\'])).map(|(top, _)| top.to_string()).collect()
 }
@@ -488,8 +489,8 @@ fn theirs(folder: &str) -> bool {
     THEIRS.contains(&folder.as_str()) || THEIRS_TOO.iter().any(|start| folder.starts_with(start))
 }
 
-/// Qué carpetas hacen falta además de las de siempre: las que trajo el modpack
-/// o, si no se sabe cuáles fueron, las que no son del jugador ni pesan mucho.
+/// Which folders are needed besides the usual ones: those the modpack brought or, if it is not
+/// known which they were, those that are not the player's and do not weigh much.
 fn more(tree: &Tree, game: &str, brought: Vec<String>) -> HashSet<String> {
     let mut out: HashSet<String> = brought.into_iter().collect();
     if out.is_empty() {
@@ -509,13 +510,13 @@ fn more(tree: &Tree, game: &str, brought: Vec<String>) -> HashSet<String> {
 }
 
 impl Instance {
-    /// Dónde va cada archivo en el servidor, o nada si es de quien juega.
+    /// Where each file goes on the server, or nowhere if it is the player's.
     fn place(&self, name: &str) -> Option<String> {
         let rest = name.strip_prefix(self.game.as_str())?;
-        // Los archivos sueltos son las opciones y las listas del jugador.
+        // The loose files are the player's options and lists.
         let (top, inner) = rest.split_once('/')?;
         let ours = OURS.contains(&top) || self.more.contains(top);
-        // Algunos mods guardan sus propias descargas entre los demás.
+        // Some mods keep their own downloads among the rest.
         let deep = top == "mods" && inner.split_once('/').is_some_and(|(folder, _)| folder != self.target.1);
         (ours && !deep).then(|| rest.to_string())
     }
@@ -560,8 +561,8 @@ impl Instance {
 }
 
 impl Engine {
-    /// Copia de una instancia lo que le sirve a un servidor, y apaga lo que es
-    /// solo para quien juega. Devuelve lo que se sabe de cada mod.
+    /// Copies from an instance what is useful to a server, and turns off what is only for players.
+    /// Returns what is known about each mod.
     pub(crate) async fn take_from(
         &self,
         server: &Arc<Server>,
@@ -570,13 +571,13 @@ impl Engine {
         place: Place,
     ) -> Result<Vec<Installed>> {
         let Place { root: to, mods: folder, loaders } = place;
-        let (progress, one) = (self.progress(server, "Copiando los mods y su configuración"), server.clone());
+        let (progress, one) = (self.progress(server, t!("Copying the mods and their configuration")), server.clone());
         let copy = move || -> Result<Vec<Installed>> {
             let place = |name: &str| instance.place(name);
             let total = tree.weigh(&|name| place(name).is_some());
             files::check_room(&to, total)?;
             one.left_out(&tree.copy(&to, &place, &adding(|done| progress(done, Some(total))))?);
-            // El Minecraft original no lleva mods, y entonces ya está.
+            // Original Minecraft has no mods, and then that is it.
             let Some(folder) = folder else { return Ok(vec![]) };
             let mut records: Vec<Installed> = instance.cards.into_values().map(|c| c.record).collect();
             let known: HashSet<String> = records.iter().filter(|r| r.for_players).map(|r| r.file.clone()).collect();
@@ -590,10 +591,10 @@ impl Engine {
             }
             Ok(records)
         };
-        tokio::task::spawn_blocking(copy).await?.context("No se pudieron copiar los mods")
+        tokio::task::spawn_blocking(copy).await?.context(t!("Couldn't copy the mods"))
     }
 
-    /// Las instancias con mods que ya hay en los launchers de este PC.
+    /// The modded instances already in this PC's launchers.
     pub async fn instances(&self, game: &str) -> Vec<Found> {
         let Ok(game) = self.game(game).cloned() else { return vec![] };
         let homes = self.0.places.launchers.clone();
@@ -605,9 +606,9 @@ impl Engine {
     }
 }
 
-// ── Dónde están ───────────────────────────────────────────────
+// ── Where they are ──────────────────────────────────────────────
 
-/// Cada instancia de una carpeta de instancias, por orden.
+/// Every instance in an instances folder, in order.
 fn each(home: &Path) -> Vec<PathBuf> {
     let mut all: Vec<PathBuf> = std::fs::read_dir(home).into_iter().flatten().flatten().map(|e| e.path()).collect();
     all.retain(|dir| dir.join(PRISM).is_file() || dir.join(CURSE).is_file());
@@ -615,15 +616,15 @@ fn each(home: &Path) -> Vec<PathBuf> {
     all
 }
 
-/// Lo justo de una instancia para saber si con ella se puede entrar en un sitio.
+/// Just enough of an instance to know whether it can be used to get in somewhere.
 pub(crate) struct Brief {
     pub dir: PathBuf,
     pub name: String,
     pub source: Source,
     pub version: String,
-    /// Los archivos de los que están encendidos.
+    /// The files of those that are on.
     pub mods: HashSet<String>,
-    /// Cuándo se jugó por última vez.
+    /// When it was last played.
     pub played: u64,
     key: Option<String>,
 }
@@ -634,8 +635,7 @@ impl Brief {
     }
 }
 
-/// Las que puede abrir Prism Launcher. Solo lee su ficha: una instancia entera
-/// son miles de archivos.
+/// Those Prism Launcher can open. Only reads their card: a whole instance is thousands of files.
 pub(crate) fn briefs(home: &Path) -> Vec<Brief> {
     let read = |dir: PathBuf| {
         let (source, version, _) = prism_target(&std::fs::read(dir.join(PRISM)).ok()?).ok()?;
@@ -655,8 +655,8 @@ pub(crate) fn briefs(home: &Path) -> Vec<Brief> {
     each(home).into_iter().filter_map(read).collect()
 }
 
-/// El programa que abre las instancias de esa carpeta. Si la carpeta está en otro
-/// sitio, no dice de quién es, y sirve el primero que haya.
+/// The program that opens the instances in that folder. If the folder is somewhere else, it does
+/// not say whose it is, and the first one there is will do.
 pub(crate) fn opener<'a>(home: &Path, programs: &'a [Program]) -> Option<&'a Program> {
     let installed = |name: &str| programs.iter().find(|p| p.is(name) && p.path.is_some());
     let beside = |settings: &str| home.parent().is_some_and(|up| up.join(settings).is_file());
@@ -666,8 +666,8 @@ pub(crate) fn opener<'a>(home: &Path, programs: &'a [Program]) -> Option<&'a Pro
     }
 }
 
-/// Los que instalan un paquete de mods si se les pasa. Primero el que después
-/// entra directo; a los demás launchers hay que arrastrárselo.
+/// Those that install a mod pack if handed one. First the one that then gets in directly; the rest
+/// of the launchers need it dragged onto them.
 pub(crate) fn installers(programs: &[Program], pack: &Path) -> Vec<(String, Run)> {
     let known: [(&str, &[&str]); 2] = [("Prism Launcher", &["--import"]), ("Modrinth App", &[])];
     let pack = pack.to_string_lossy();
@@ -681,7 +681,7 @@ pub(crate) fn installers(programs: &[Program], pack: &Path) -> Vec<(String, Run)
     out
 }
 
-/// Los mundos de cada instancia, con el nombre de la suya.
+/// The worlds of each instance, with its name.
 pub(crate) fn worlds(homes: &[PathBuf]) -> Vec<World> {
     let of = |dir: PathBuf| {
         let told = std::fs::read_to_string(dir.join("instance.cfg")).ok().and_then(|text| ini(&text).remove("name"));
@@ -692,7 +692,7 @@ pub(crate) fn worlds(homes: &[PathBuf]) -> Vec<World> {
     homes.iter().flat_map(|home| each(home)).flat_map(of).collect()
 }
 
-/// Lo que los launchers saben de cada mod que instalaron, por su huella SHA-1.
+/// What the launchers know about each mod they installed, by its SHA-1 fingerprint.
 pub(crate) fn known(homes: &[PathBuf]) -> HashMap<String, Installed> {
     let mut out = HashMap::new();
     for dir in homes.iter().flat_map(|home| each(home)) {
@@ -707,7 +707,7 @@ pub(crate) fn known(homes: &[PathBuf]) -> HashMap<String, Installed> {
     out
 }
 
-/// El modpack de una instancia y dónde tiene los mods, sin mirar nada más.
+/// An instance's modpack and where it has the mods, without looking at anything else.
 fn pack_in(dir: &Path) -> Option<(PackInfo, PathBuf)> {
     if let Ok(text) = std::fs::read_to_string(dir.join("instance.cfg")) {
         let game = GAMES.map(|game| dir.join(game)).into_iter().find(|game| game.is_dir())?;
@@ -717,18 +717,18 @@ fn pack_in(dir: &Path) -> Option<(PackInfo, PathBuf)> {
     Some((curse_pack(&serde_json::from_slice(&raw).ok()?)?, dir.join("mods")))
 }
 
-/// Con menos mods, dos servidores distintos se parecen por casualidad.
+/// With fewer mods, two different servers look alike by chance.
 const ENOUGH: usize = 10;
 
-/// Cómo empieza el nombre de un mod, que no cambia de una versión a otra:
+/// How a mod's name starts, which does not change from one version to another:
 /// `create-1.20.1-0.5.1.jar` → `create`.
 fn stem(file: &str) -> String {
     let start = file.split(|c: char| c.is_ascii_digit()).next().unwrap_or(file);
     start.trim_end_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
 }
 
-/// El modpack con el que se juega en este PC y que lleva esos mismos mods, y
-/// cuáles de ellos son suyos: un servidor suele tener alguno más.
+/// The modpack played on this PC that has those same mods, and which of them are its own: a server
+/// usually has a few more.
 pub(crate) fn pack_of(homes: &[PathBuf], files: &[String]) -> Option<(PackInfo, BTreeSet<String>)> {
     if files.len() < ENOUGH {
         return None;
@@ -742,13 +742,13 @@ pub(crate) fn pack_of(homes: &[PathBuf], files: &[String]) -> Option<(PackInfo, 
     };
     let all = homes.iter().flat_map(|home| each(home)).filter_map(look);
     let (shared, mut pack, theirs) = all.max_by_key(|(shared, ..)| *shared)?;
-    // Un servidor pequeño puede llevar solo mods que también están en un modpack
-    // enorme, y no por eso es ese. Al suyo le faltan los que son solo para jugar.
+    // A small server may have only mods that are also in a huge modpack, and that does not make it
+    // that one. A server of its own modpack lacks only the ones just for playing.
     if shared * 100 < files.len() * 60 || shared * 3 < theirs.len() {
         return None;
     }
-    // Si un mod está allí en otra versión, el modpack tampoco es la misma, y no
-    // hay forma de saber cuál. Uno que no está lo añadió el usuario.
+    // If a mod is there in another version, the modpack is not the same version either, and there
+    // is no way to know which one. One that is not there was added by the user.
     let stems: HashSet<String> = theirs.iter().map(|f| stem(f)).collect();
     let moved = files.iter().filter(|f| !theirs.contains(*f) && stems.contains(&stem(f))).count();
     if moved > 0 {
@@ -757,7 +757,7 @@ pub(crate) fn pack_of(homes: &[PathBuf], files: &[String]) -> Option<(PackInfo, 
     Some((pack, files.iter().filter(|f| theirs.contains(*f) || stems.contains(&stem(f))).cloned().collect()))
 }
 
-/// Las carpetas donde guardan sus instancias los launchers de este PC.
+/// The folders where this PC's launchers keep their instances.
 pub(crate) fn homes() -> Vec<PathBuf> {
     let Some(home) = std::env::home_dir() else { return vec![] };
     let mut data = if cfg!(windows) {
@@ -772,7 +772,7 @@ pub(crate) fn homes() -> Vec<PathBuf> {
     for (name, settings, _) in FAMILY {
         for at in data.iter().map(|d| d.join(name)).filter(|d| d.is_dir()) {
             let told = std::fs::read_to_string(at.join(settings)).map(|t| ini(&t)).unwrap_or_default();
-            // Una ruta entera sustituye a la de siempre.
+            // A full path replaces the usual one.
             out.push(at.join(told.get("InstanceDir").map_or("instances", String::as_str)));
         }
     }
@@ -797,13 +797,13 @@ mod tests {
         format!("{{\"components\":[{}],\"formatVersion\":1}}", list.iter().map(one).collect::<Vec<_>>().join(","))
     }
 
-    /// Una instancia de Prism Launcher con un modpack de CurseForge.
+    /// A Prism Launcher instance with a CurseForge modpack.
     pub(crate) fn walking(dir: &Path) {
         put(dir, PRISM, pieces(&[("org.lwjgl3", "3.3.1"), ("net.minecraft", "1.20.1"), ("net.minecraftforge", "47.4.0")]));
         put(
             dir,
             "instance.cfg",
-            "[General]\nConfigVersion=1.2\nInstanceType=OneSix\niconKey=curseforge_1\nname=\"Cursed Walking, la de los \\x5a\\\"ombis\\\"\"\n\
+            "[General]\nConfigVersion=1.2\nInstanceType=OneSix\niconKey=curseforge_1\nname=\"Cursed Walking, the one with the \\x5a\\\"ombies\\\"\"\n\
              ManagedPack=true\nManagedPackType=flame\nManagedPackID=682001\nManagedPackName=Cursed Walking\n\
              ManagedPackVersionID=8603430\nManagedPackVersionName=v3.3 (patch)\n",
         );
@@ -821,19 +821,19 @@ mod tests {
             )
         };
         put(dir, "minecraft/mods/.index/jei.pw.toml", card("jei.jar", "Just Enough Items (JEI)", "", 10, "AA11"));
-        put(dir, "minecraft/mods/.index/luces.pw.toml", card("luces.jar", "Luces", "client", 20, "bb22"));
+        put(dir, "minecraft/mods/.index/lights.pw.toml", card("lights.jar", "Lights", "client", 20, "bb22"));
         for file in [
             "mods/jei.jar",
-            "mods/luces.jar",
-            "mods/viejo.jar.disabled",
-            "mods/navegador/enorme.jar",
+            "mods/lights.jar",
+            "mods/old.jar.disabled",
+            "mods/browser/huge.jar",
             "config/a.toml",
             "tacz/pack/b.json",
             "mod_data/c.dat",
             "shaderpacks/c.txt",
             "fancymenu_setups/d.txt",
             "XaeroWaypoints/e.txt",
-            "saves/Mi mundo/region/r.0.0.mca",
+            "saves/My world/region/r.0.0.mca",
             "logs/latest.log",
             "options.txt",
         ] {
@@ -842,37 +842,37 @@ mod tests {
     }
 
     #[test]
-    fn lee_una_instancia_de_prism() {
+    fn reads_a_prism_instance() {
         let root = temp("prism");
         let dir = root.join("instances/walking");
         walking(&dir);
-        put(&root, "icons/curseforge_1.png", "un dibujo");
+        put(&root, "icons/curseforge_1.png", "a picture");
         let tree = Tree::open(&dir).unwrap();
         let instance = read(&tree).unwrap().unwrap();
         let found = instance.found(&dir, &tree, &game()).unwrap();
-        assert_eq!(found.name, "Cursed Walking, la de los Z\"ombis\"");
+        assert_eq!(found.name, "Cursed Walking, the one with the Z\"ombies\"");
         assert_eq!((found.kind.as_str(), found.version.as_str(), found.loader.as_deref()), ("forge", "1.20.1", Some("47.4.0")));
         assert_eq!((found.shape, found.mods, found.has_world, found.accepted), (Shape::Instance, 2, false, false));
-        assert_eq!(found.icon.as_deref(), Some(&b"un dibujo"[..]));
+        assert_eq!(found.icon.as_deref(), Some(&b"a picture"[..]));
         let pack = found.pack.unwrap();
         assert_eq!(
             (pack.provider, pack.title.as_str(), pack.version.as_str()),
             (Provider::CurseForge, "Cursed Walking", "v3.3 (patch)")
         );
-        // Va lo del modpack y se queda lo del jugador.
+        // The modpack's things go and the player's stay.
         let kept: Vec<String> = tree.files.keys().filter_map(|f| instance.place(f)).collect();
-        assert_eq!(kept, ["config/a.toml", "mods/jei.jar", "mods/luces.jar", "mods/viejo.jar.disabled", "tacz/pack/b.json"]);
+        assert_eq!(kept, ["config/a.toml", "mods/jei.jar", "mods/lights.jar", "mods/old.jar.disabled", "tacz/pack/b.json"]);
         assert_eq!(found.size, 20);
         let jei = &instance.cards["jei.jar"].record;
         assert_eq!(
             (jei.title.as_str(), jei.page.as_str()),
             ("Just Enough Items (JEI)", "https://www.curseforge.com/projects/11")
         );
-        assert!(jei.friends && !jei.for_players && instance.cards["luces.jar"].record.for_players);
+        assert!(jei.friends && !jei.for_players && instance.cards["lights.jar"].record.for_players);
         assert_eq!(known(&[root.join("instances")])["aa11"].title, "Just Enough Items (JEI)");
-        // Con la carpeta del juego también vale.
+        // The game folder also works.
         assert_eq!(detect::inspect(&dir.join("minecraft"), &game()).unwrap().path, dir);
-        // Sin la lista del modpack, va todo lo que no se sabe del jugador.
+        // Without the modpack's list, everything not known to be the player's goes.
         std::fs::remove_file(dir.join("flame/overrides.txt")).unwrap();
         let tree = Tree::open(&dir).unwrap();
         let instance = read(&tree).unwrap().unwrap();
@@ -881,14 +881,14 @@ mod tests {
     }
 
     #[test]
-    fn lee_las_demas_instancias() {
-        let root = temp("instancias");
+    fn reads_the_other_instances() {
+        let root = temp("instances");
         let kind = |loader: &[(&str, &str)]| {
-            let _ = std::fs::remove_dir_all(root.join("una"));
-            put(&root, "una/instance.cfg", "name=Con amigos\n");
-            put(&root, "una/mmc-pack.json", pieces(loader));
-            put(&root, "una/.minecraft/mods/a.jar", "1");
-            let found = detect::inspect(&root.join("una"), &game())?;
+            let _ = std::fs::remove_dir_all(root.join("one"));
+            put(&root, "one/instance.cfg", "name=With friends\n");
+            put(&root, "one/mmc-pack.json", pieces(loader));
+            put(&root, "one/.minecraft/mods/a.jar", "1");
+            let found = detect::inspect(&root.join("one"), &game())?;
             anyhow::Ok((found.kind, found.version, found.loader.unwrap_or_default(), found.mods, found.pack))
         };
         let own = |k: &str, v: &str, l: &str| (k.to_string(), v.to_string(), l.to_string(), 1, None);
@@ -902,9 +902,9 @@ mod tests {
         let quilt = kind(&[("net.minecraft", "1.21.1"), ("org.quiltmc.quilt-loader", "0.26.0")]);
         assert!(quilt.unwrap_err().to_string().contains("Quilt"));
         let old = kind(&[("net.minecraft", "1.7.10"), ("net.minecraftforge", "10.13.4.1614")]);
-        assert!(old.unwrap_err().to_string().contains("empieza en la 1.12.2"));
+        assert!(old.unwrap_err().to_string().contains("starts at 1.12.2"));
 
-        // La aplicación de CurseForge lo guarda todo en un solo archivo.
+        // The CurseForge app keeps everything in a single file.
         put(
             &root,
             "app/minecraftinstance.json",
@@ -916,8 +916,8 @@ mod tests {
                    "webSiteURL":"https://www.curseforge.com/minecraft/mc-mods/deeperdarker","thumbnailUrl":"https://media.forgecdn.net/a.png",
                    "installedFile":{"id":7,"fileDate":"2026-06-05T17:53:49.813Z","gameVersion":["1.21.1","Client","Server"],
                                     "hashes":[{"type":2,"value":"no"},{"type":1,"value":"CC33"}]}},
-                  {"addonID":2,"name":"Luces","installedFile":{"fileName":"b.jar","gameVersion":["1.21.1","Client"]}},
-                  {"addonID":3,"name":"Una textura","installedFile":{"fileName":"t.zip"}}]}"#,
+                  {"addonID":2,"name":"Lights","installedFile":{"fileName":"b.jar","gameVersion":["1.21.1","Client"]}},
+                  {"addonID":3,"name":"A texture","installedFile":{"fileName":"t.zip"}}]}"#,
         );
         for file in ["mods/a.jar", "mods/b.jar", "config/a.toml", "kubejs/x.js", "resourcepacks/r.zip", "saves/m/level.dat"] {
             put(&root.join("app"), file, "1");

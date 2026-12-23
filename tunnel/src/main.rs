@@ -1,4 +1,4 @@
-//! Prototipo de consola para probar la conexión entre dos PC.
+//! Console prototype to test the connection between two PCs.
 
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
@@ -7,17 +7,17 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tunnel::{Host, InviteCode, Link, Network, Port, Proto, Status, Store, join, load_or_create_key};
 
 const HELP: &str = "\
-Comparte un servidor de juegos con amigos sin abrir puertos.
+Shares a game server with friends without opening ports.
 
-  tunel compartir <juego> <puerto>... [--amigo <nombre>]...
-      tunel compartir Minecraft tcp:25565 --amigo Ana
-      tunel compartir Palworld udp:8211 --amigo Ana --amigo Luis
+  tunnel share <game> <port>... [--friend <name>]...
+      tunnel share Minecraft tcp:25565 --friend Ana
+      tunnel share Palworld udp:8211 --friend Ana --friend Luis
 
-  tunel entrar <código>
+  tunnel join <code>
 
-Opciones:
-  --datos <carpeta>      Dónde guardar tus claves (por defecto, .tunel en tu usuario)
-  --solo-intermediario   No intenta conexión directa; sirve para probar el peor caso
+Options:
+  --data <folder>   Where to keep your keys (by default, .tunnel in your user folder)
+  --relay-only      Does not try a direct connection: good for testing the worst case
 ";
 
 struct Args {
@@ -28,15 +28,15 @@ struct Args {
 }
 
 fn args() -> Result<Args> {
-    let home = std::env::home_dir().context("No se encontró tu carpeta de usuario")?;
-    let mut out = Args { words: vec![], friends: vec![], data: home.join(".tunel"), network: Network::Internet };
+    let home = std::env::home_dir().context("Your user folder was not found")?;
+    let mut out = Args { words: vec![], friends: vec![], data: home.join(".tunnel"), network: Network::Internet };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
-            "--amigo" => out.friends.push(it.next().context("Falta el nombre después de --amigo")?),
-            "--datos" => out.data = it.next().context("Falta la carpeta después de --datos")?.into(),
-            "--solo-intermediario" => out.network = Network::RelayOnly,
-            other if other.starts_with("--") => bail!("No existe la opción {other}"),
+            "--friend" => out.friends.push(it.next().context("The name after --friend is missing")?),
+            "--data" => out.data = it.next().context("The folder after --data is missing")?.into(),
+            "--relay-only" => out.network = Network::RelayOnly,
+            other if other.starts_with("--") => bail!("There is no option {other}"),
             _ => out.words.push(arg),
         }
     }
@@ -45,14 +45,14 @@ fn args() -> Result<Args> {
 
 fn describe(link: Option<Link>) -> String {
     match link {
-        None => "conectando".into(),
-        Some(l) => format!("{}, {} ms", if l.direct { "directa" } else { "por intermediario" }, l.rtt.as_millis()),
+        None => "connecting".into(),
+        Some(l) => format!("{}, {} ms", if l.direct { "direct" } else { "through a relay" }, l.rtt.as_millis()),
     }
 }
 
 #[tokio::main]
 async fn main() {
-    // Con doble clic no hay argumentos: entonces se pregunta todo.
+    // On a double click there are no arguments: then everything is asked.
     let asking = std::env::args().len() == 1;
     let result = if asking { menu().await } else { run().await };
     let code = match result {
@@ -60,12 +60,12 @@ async fn main() {
         Err(e) => {
             eprintln!("\nError: {e:#}");
             if asking {
-                let _ = ask("\nPulsa Enter para cerrar.");
+                let _ = ask("\nPress Enter to close.");
             }
             1
         }
     };
-    // Salida directa: una lectura de teclado a medias dejaría la ventana colgada.
+    // Direct exit: a half-done keyboard read would leave the window hung.
     std::process::exit(code);
 }
 
@@ -75,12 +75,12 @@ fn ask(question: &str) -> Result<String> {
     std::io::stdout().flush()?;
     let mut line = String::new();
     if std::io::stdin().read_line(&mut line)? == 0 {
-        bail!("No se recibió ninguna respuesta");
+        bail!("No answer was received");
     }
     Ok(line.trim().to_string())
 }
 
-/// Repite la pregunta hasta que la respuesta sirva.
+/// Repeats the question until the answer is usable.
 fn ask_until<T>(question: &str, check: impl Fn(&str) -> Result<T>) -> Result<T> {
     loop {
         match check(&ask(question)?) {
@@ -93,32 +93,32 @@ fn ask_until<T>(question: &str, check: impl Fn(&str) -> Result<T>) -> Result<T> 
 fn option(answer: &str, max: u8) -> Result<u8> {
     match answer.parse() {
         Ok(n) if (1..=max).contains(&n) => Ok(n),
-        _ => bail!("Escribe un número del 1 al {max}."),
+        _ => bail!("Type a number from 1 to {max}."),
     }
 }
 
 async fn menu() -> Result<()> {
     let mut args = args()?;
-    println!("Juega con amigos sin abrir puertos\n");
-    println!("  1  Compartir mi servidor");
-    println!("  2  Entrar al servidor de un amigo\n");
-    if ask_until("Escribe 1 o 2 y pulsa Enter:", |a| option(a, 2))? == 2 {
-        let code = ask_until("\nPega el código que te pasaron:", |a| {
+    println!("Play with friends without opening ports\n");
+    println!("  1  Share my server");
+    println!("  2  Join a friend's server\n");
+    if ask_until("Type 1 or 2 and press Enter:", |a| option(a, 2))? == 2 {
+        let code = ask_until("\nPaste the code you were given:", |a| {
             a.parse::<InviteCode>()?;
             Ok(a.to_string())
         })?;
         return enter(&code, &args).await;
     }
 
-    println!("\n¿Qué juego?\n  1  Minecraft Java\n  2  Palworld\n  3  Otro\n");
-    let (game, port) = match ask_until("Escribe el número:", |a| option(a, 3))? {
+    println!("\nWhich game?\n  1  Minecraft Java\n  2  Palworld\n  3  Another\n");
+    let (game, port) = match ask_until("Type the number:", |a| option(a, 3))? {
         1 => ("Minecraft".to_string(), "tcp:25565".parse()?),
         2 => ("Palworld".to_string(), "udp:8211".parse()?),
-        _ => (ask("Nombre del juego:")?, ask_until("Puerto, por ejemplo tcp:7777 o udp:8211:", |a| a.parse::<Port>())?),
+        _ => (ask("Name of the game:")?, ask_until("Port, for example tcp:7777 or udp:8211:", |a| a.parse::<Port>())?),
     };
-    let friend = ask_until("\nNombre de tu amigo:", |a| {
+    let friend = ask_until("\nName of your friend:", |a| {
         if a.is_empty() {
-            bail!("Escribe un nombre para saber de quién es el código.")
+            bail!("Type a name, to know whose code it is.")
         }
         Ok(a.to_string())
     })?;
@@ -131,11 +131,11 @@ async fn run() -> Result<()> {
     let args = args()?;
     let words: Vec<&str> = args.words.iter().map(String::as_str).collect();
     match words.as_slice() {
-        ["compartir", game, ports @ ..] if !ports.is_empty() => {
+        ["share", game, ports @ ..] if !ports.is_empty() => {
             let ports = ports.iter().map(|p| p.parse()).collect::<Result<Vec<Port>>>()?;
             share(game, ports, &args).await
         }
-        ["entrar", code @ ..] if !code.is_empty() => enter(&code.concat(), &args).await,
+        ["join", code @ ..] if !code.is_empty() => enter(&code.concat(), &args).await,
         _ => {
             print!("{HELP}");
             Ok(())
@@ -144,25 +144,25 @@ async fn run() -> Result<()> {
 }
 
 async fn share(game: &str, ports: Vec<Port>, args: &Args) -> Result<()> {
-    let store = Store::open(&args.data.join("anfitrion.json"))?;
+    let store = Store::open(&args.data.join("host.json"))?;
     let tcp: Vec<u16> = ports.iter().filter(|p| p.proto == Proto::Tcp).map(|p| p.number).collect();
     let host = Host::start(game, ports, store, args.network).await?;
-    println!("Conectando...");
+    println!("Connecting...");
     if !host.online(Duration::from_secs(15)).await {
-        println!("Aviso: no se pudo contactar con internet. Puede que tus amigos no te encuentren todavía.");
+        println!("Warning: the internet could not be reached. Your friends may not find you yet.");
     }
-    println!("Compartiendo {game}. Deja esta ventana abierta.\n");
+    println!("Sharing {game}. Leave this window open.\n");
     for port in tcp {
         let probe = tokio::net::TcpStream::connect(("127.0.0.1", port));
         if !matches!(tokio::time::timeout(Duration::from_millis(500), probe).await, Ok(Ok(_))) {
-            println!("OJO: tu servidor de {game} no está encendido (puerto {port}).");
-            println!("Enciéndelo cuando quieras; no hace falta cerrar esta ventana.\n");
+            println!("CAREFUL: your {game} server is not on (port {port}).");
+            println!("Turn it on whenever you want; this window does not have to be closed.\n");
         }
     }
     for name in &args.friends {
-        println!("Código para {name}:\n{}\n", host.invite(name)?);
+        println!("Code for {name}:\n{}\n", host.invite(name)?);
     }
-    println!("Puedes escribir: invitar <nombre> · quitar <nombre> · amigos · salir\n");
+    println!("You can type: invite <name> · remove <name> · friends · exit\n");
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdin_open = true;
@@ -177,51 +177,51 @@ async fn share(game: &str, ports: Vec<Port>, args: &Args) -> Result<()> {
                     continue;
                 };
                 match line.trim().split_once(' ').unwrap_or((line.trim(), "")) {
-                    ("invitar", name) if !name.is_empty() => println!("Código para {name}:\n{}\n", host.invite(name)?),
-                    ("quitar", name) if !name.is_empty() => {
+                    ("invite", name) if !name.is_empty() => println!("Code for {name}:\n{}\n", host.invite(name)?),
+                    ("remove", name) if !name.is_empty() => {
                         let found = host.revoke(name.trim())?;
-                        println!("{}", if found { format!("{name} ya no puede entrar.") } else { format!("No hay ninguna invitación para {name}.") });
+                        println!("{}", if found { format!("{name} can no longer join.") } else { format!("There is no invitation for {name}.") });
                     }
-                    ("amigos", _) => for f in host.friends() {
-                        let state = if f.online { describe(f.link) } else if f.joined_before { "desconectado".into() } else { "aún no usó su código".into() };
+                    ("friends", _) => for f in host.friends() {
+                        let state = if f.online { describe(f.link) } else if f.joined_before { "offline".into() } else { "has not used their code yet".into() };
                         println!("  {}: {state}", f.name);
                     },
-                    ("salir", _) => break,
+                    ("exit", _) => break,
                     ("", _) => {}
-                    _ => println!("No entiendo eso. Prueba: invitar, quitar, amigos o salir."),
+                    _ => println!("I do not understand that. Try: invite, remove, friends or exit."),
                 }
             }
             _ = tick.tick() => {
                 let now: Vec<String> = host.friends().into_iter().filter(|f| f.online).map(|f| f.name).collect();
                 for name in now.iter().filter(|n| !online.contains(n)) {
-                    println!("{name} se conectó.");
+                    println!("{name} connected.");
                 }
                 for name in online.iter().filter(|n| !now.contains(n)) {
-                    println!("{name} se desconectó.");
+                    println!("{name} disconnected.");
                 }
                 online = now;
             }
         }
     }
-    println!("Cerrando...");
+    println!("Closing...");
     host.shutdown().await;
     Ok(())
 }
 
 async fn enter(code: &str, args: &Args) -> Result<()> {
     let code: InviteCode = code.parse()?;
-    let key = load_or_create_key(&args.data.join("amigo.json"))?;
-    println!("Buscando a tu amigo...");
+    let key = load_or_create_key(&args.data.join("friend.json"))?;
+    println!("Looking for your friend...");
     let mut joined = join(&code, key, args.network, None, &[], &[]).await?;
-    println!("Dentro de {}. En el juego, conéctate a:\n", joined.game);
+    println!("You are in {}. In the game, connect to:\n", joined.game);
     for port in &joined.ports {
         let kind = if port.shared.proto == Proto::Tcp { "TCP" } else { "UDP" };
         println!("  127.0.0.1:{}  ({kind})", port.local);
         if port.local != port.shared.number {
-            println!("  El {} ya estaba ocupado en tu PC, por eso cambia.", port.shared.number);
+            println!("  {} was already taken on your PC, that is why it changes.", port.shared.number);
         }
     }
-    println!("\nDeja esta ventana abierta mientras juegas. Ctrl+C para salir.\n");
+    println!("\nLeave this window open while you play. Ctrl+C to exit.\n");
 
     let mut tick = tokio::time::interval(Duration::from_secs(2));
     let mut shown = (None, Duration::ZERO);
@@ -231,18 +231,18 @@ async fn enter(code: &str, args: &Args) -> Result<()> {
             changed = joined.status.changed() => {
                 changed?;
                 match joined.status.borrow_and_update().clone() {
-                    Status::Online => println!("Conectado otra vez."),
-                    Status::Reconnecting => println!("Se perdió la conexión. Reintentando..."),
-                    Status::PortsChanged => bail!("Tu amigo cambió los puertos del servidor. Vuelve a entrar con el mismo código."),
+                    Status::Online => println!("Connected again."),
+                    Status::Reconnecting => println!("The connection was lost. Trying again..."),
+                    Status::PortsChanged => bail!("Your friend changed the ports of the server. Join again with the same code."),
                     Status::Ended(reason) => bail!(reason),
                 }
                 shown.0 = None;
             }
             _ = tick.tick() => if let Some(link) = joined.link() {
-                // Solo se repite si cambia algo que se note jugando.
+                // It only repeats if something noticeable while playing changes.
                 let jump = link.rtt.abs_diff(shown.1) > Duration::from_millis(20);
                 if shown.0 != Some(link.direct) || jump {
-                    println!("Conexión {}", describe(Some(link)));
+                    println!("Connection {}", describe(Some(link)));
                     shown = (Some(link.direct), link.rtt);
                 }
             }

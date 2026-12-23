@@ -1,7 +1,8 @@
-//! Lo que bonfire pide a internet: listas en JSON y archivos comprobados.
+//! What bonfire asks of the internet: JSON lists and verified files.
 
 use crate::files::WRITING;
 use anyhow::{Context, Result, bail, ensure};
+use i18n::t;
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use reqwest::redirect::Policy;
 use reqwest::{Client, RequestBuilder, Response, StatusCode, Url};
@@ -21,21 +22,21 @@ use tokio::time::sleep;
 #[derive(Clone)]
 pub struct Http {
     client: Client,
-    /// Cada cuánto se mira si una descarga avanza.
+    /// How often to check that a download is making progress.
     pulse: Duration,
 }
 
-/// La huella que publica el sitio de origen.
+/// The fingerprint published by the source site.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hash {
     Sha1(String),
     Sha256(String),
     Sha512(String),
-    /// El origen no publica ninguna; queda la protección de HTTPS.
+    /// The source publishes none; the protection of HTTPS remains.
     Unknown,
 }
 
-/// Un archivo de internet y cómo comprobar que llegó bien.
+/// A file from the internet and how to check that it arrived intact.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Download {
     pub name: String,
@@ -44,13 +45,13 @@ pub struct Download {
     pub size: Option<u64>,
 }
 
-/// El sitio contestó, pero no tiene eso.
+/// The site answered, but does not have that.
 #[derive(Debug)]
 pub struct Missing(String);
 
 impl std::fmt::Display for Missing {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{} no tiene lo que se pidió.", self.0)
+        f.write_str(&t!("{site} doesn't have what was requested.", site = self.0))
     }
 }
 
@@ -85,7 +86,7 @@ impl Hash {
         expected.eq_ignore_ascii_case(&found)
     }
 
-    /// Si un archivo que ya está en el disco es el que se espera.
+    /// Whether a file already on disk is the expected one.
     pub fn fits(&self, path: &Path) -> bool {
         let read = || -> std::io::Result<Hasher> {
             let (mut file, mut hasher) = (std::fs::File::open(path)?, self.hasher());
@@ -122,7 +123,7 @@ impl Download {
     }
 }
 
-/// Solo lo que puede ir en una dirección sin cambiarla.
+/// Only what can go in an address without changing it.
 pub fn encode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {
@@ -136,19 +137,19 @@ pub fn site(url: &str) -> &str {
     url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or(url)
 }
 
-/// Cuántos archivos se bajan a la vez en un lote.
+/// How many files are downloaded at once in a batch.
 const AT_ONCE: usize = 6;
-/// Lo más que se lee de una respuesta que va entera a la memoria, como una lista.
+/// The most that is read of a response that goes whole into memory, such as a list.
 const ANSWER: usize = 32 << 20;
-/// Lo más que se baja cuando nadie dijo cuánto es.
+/// The most that is downloaded when nobody said how much it is.
 const UNTOLD: u64 = 2 << 30;
-/// Lo menos que tiene que llegar entre una mirada y la siguiente.
+/// The least that has to arrive between one check and the next.
 const TRICKLE: u64 = 64 << 10;
-/// Lo que se espera antes de cada reintento.
+/// How long to wait before each retry.
 const WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
 
-/// Una página segura no puede mandar a otra que no lo es: por el camino podrían
-/// cambiar lo que se baja, y a veces no hay huella con la que darse cuenta.
+/// A secure page cannot redirect to one that is not: along the way what is downloaded could be
+/// changed, and sometimes there is no fingerprint to notice it with.
 fn falls(from: &Url, to: &Url) -> bool {
     from.scheme() == "https" && to.scheme() != "https"
 }
@@ -158,14 +159,14 @@ fn redirects() -> Policy {
         let before = hop.previous();
         let (lost, fell) = (before.len() > 10, before.last().is_some_and(|from| falls(from, hop.url())));
         match (lost, fell) {
-            (true, _) => hop.error("La página da demasiadas vueltas."),
-            (_, true) => hop.error("La página manda a otra sin cifrar."),
+            (true, _) => hop.error(t!("The page redirects too many times.")),
+            (_, true) => hop.error(t!("The page redirects to one that is not encrypted.")),
             _ => hop.follow(),
         }
     })
 }
 
-/// Lo que se está bajando. Si no llega a terminar, por lo que sea, se borra.
+/// What is being downloaded. If it does not finish, for whatever reason, it is deleted.
 struct Half(PathBuf);
 
 impl Drop for Half {
@@ -176,8 +177,8 @@ impl Drop for Half {
 
 impl Http {
     pub fn new() -> Result<Self> {
-        // El otro proveedor exige un compilador de C para cada sistema. Falla
-        // solo si ya había uno instalado, y entonces sirve ese.
+        // The other provider requires a C compiler for each system. It only fails if one was
+        // already installed, and then that one works.
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = Client::builder()
@@ -192,12 +193,12 @@ impl Http {
     async fn ask(&self, request: RequestBuilder, url: &str) -> Result<Response> {
         let host = site(url);
         let answer = request.header(ACCEPT, "*/*").send().await;
-        let answer = answer.with_context(|| format!("No se pudo llegar a {host}. Comprueba tu conexión a internet."))?;
+        let answer = answer.with_context(|| t!("Couldn't reach {host}. Check your internet connection."))?;
         match answer.status() {
             s if s.is_success() => Ok(answer),
             StatusCode::NOT_FOUND => Err(Missing(host.into()).into()),
-            StatusCode::TOO_MANY_REQUESTS => bail!("{host} pide esperar un poco antes de seguir. Prueba en un minuto."),
-            s => bail!("{host} contestó con un error ({}). Prueba más tarde.", s.as_u16()),
+            StatusCode::TOO_MANY_REQUESTS => bail!(t!("{host} asks to wait a bit before going on. Try again in a minute.")),
+            s => bail!(t!("{host} answered with an error ({code}). Try again later.", code = s.as_u16())),
         }
     }
 
@@ -213,14 +214,14 @@ impl Http {
         understand(url, &self.bytes(url).await?)
     }
 
-    /// Pregunta por muchas cosas a la vez; no cambia nada en el otro lado.
+    /// Asks about many things at once; changes nothing on the other side.
     pub async fn post<T: DeserializeOwned>(&self, url: &str, body: &impl Serialize) -> Result<T> {
         let request = self.client.post(url).header(CONTENT_TYPE, "application/json").body(serde_json::to_vec(body)?);
         understand(url, &whole(self.ask(request, url).await?, url).await?)
     }
 
-    /// Descarga a `dest`. El archivo solo aparece allí si está completo y su
-    /// huella coincide.
+    /// Downloads to `dest`. The file only appears there if it is complete and its fingerprint
+    /// matches.
     pub async fn download(&self, what: &Download, dest: &Path, progress: Progress<'_>) -> Result<()> {
         if let Some(dir) = dest.parent() {
             tokio::fs::create_dir_all(dir).await?;
@@ -234,34 +235,34 @@ impl Http {
     async fn receive(&self, what: &Download, part: &Path, progress: Progress<'_>) -> Result<()> {
         let (mut answer, host) = (self.ask(self.client.get(&what.url), &what.url).await?, site(&what.url));
         let total = answer.content_length().or(what.size);
-        // Un poco más se perdona: hay modpacks que cuentan mal lo que ocupa.
+        // A little extra is forgiven: some modpacks miscount their size.
         let most = what.size.filter(|size| *size > 0).map_or(UNTOLD, |size| size.saturating_add(size / 10 + (1 << 20)));
         let mut file =
-            tokio::fs::File::create(part).await.with_context(|| format!("No se pudo escribir en {}", part.display()))?;
+            tokio::fs::File::create(part).await.with_context(|| t!("Couldn't write to {path}", path = part.display()))?;
         let mut hasher = what.hash.hasher();
         let (mut done, mut seen, mut since) = (0, 0, Instant::now());
         progress(0, total);
-        while let Some(chunk) = answer.chunk().await.with_context(|| format!("Se cortó la descarga de {host}."))? {
+        while let Some(chunk) = answer.chunk().await.with_context(|| t!("The download from {host} was cut off."))? {
             done += chunk.len() as u64;
-            ensure!(done <= most, "{host} manda mucho más de lo que anunciaba, así que no se guardó.");
+            ensure!(done <= most, t!("{host} sends much more than it announced, so it was not saved."));
             if since.elapsed() >= self.pulse {
-                ensure!(done - seen >= TRICKLE, "{host} casi no manda nada. Prueba más tarde.");
+                ensure!(done - seen >= TRICKLE, t!("{host} is sending almost nothing. Try again later."));
                 (seen, since) = (done, Instant::now());
             }
             hasher.update(&chunk);
-            file.write_all(&chunk).await.context("No se pudo guardar la descarga. ¿Queda espacio en el disco?")?;
+            file.write_all(&chunk).await.context(t!("Couldn't save the download. Is there space left on the drive?"))?;
             progress(done, total);
         }
         file.flush().await?;
         drop(file);
-        // Sin huella, al menos que no falte ni sobre nada.
+        // Without a fingerprint, at least nothing should be missing or left over.
         let whole = what.hash != Hash::Unknown || what.size.is_none_or(|size| size == done);
-        ensure!(whole && what.hash.matches(hasher), "La descarga de {host} llegó dañada. Vuelve a intentarlo.");
+        ensure!(whole && what.hash.matches(hasher), t!("The download from {host} arrived damaged. Try again."));
         Ok(())
     }
 
-    /// Descarga un lote, varios a la vez y con reintentos. Lo que ya está y
-    /// coincide no se baja otra vez, así que se puede retomar.
+    /// Downloads a batch, several at once and with retries. What is already there and matches is
+    /// not downloaded again, so it can be resumed.
     pub async fn download_all(&self, items: Vec<(Download, PathBuf)>, progress: Progress<'_>) -> Result<()> {
         let total: u64 = items.iter().filter_map(|(d, _)| d.size).sum();
         let (done, slots) = (Arc::new(AtomicU64::new(0)), Arc::new(Semaphore::new(AT_ONCE)));
@@ -287,7 +288,7 @@ impl Http {
                             done.fetch_sub(seen.load(Ordering::Relaxed), Ordering::Relaxed);
                             match waits.next() {
                                 Some(wait) => sleep(*wait).await,
-                                None => return Err(e.context(format!("No se pudo descargar {}", what.name))),
+                                None => return Err(e.context(t!("Couldn't download {name}", name = what.name))),
                             }
                         }
                     }
@@ -299,7 +300,7 @@ impl Http {
         loop {
             tokio::select! {
                 finished = tasks.join_next() => match finished {
-                    // Al salir con un error, el resto del lote se cancela.
+                    // On exiting with an error, the rest of the batch is canceled.
                     Some(result) => result??,
                     None => break,
                 },
@@ -313,15 +314,16 @@ impl Http {
 
 async fn whole(mut answer: Response, url: &str) -> Result<Vec<u8>> {
     let mut all = vec![];
-    while let Some(chunk) = answer.chunk().await.with_context(|| format!("Se cortó la respuesta de {}.", site(url)))? {
+    while let Some(chunk) = answer.chunk().await.with_context(|| t!("The answer from {site} was cut off.", site = site(url)))? {
         all.extend_from_slice(&chunk);
-        ensure!(all.len() <= ANSWER, "{} contestó algo demasiado grande.", site(url));
+        ensure!(all.len() <= ANSWER, t!("{site} answered something too big.", site = site(url)));
     }
     Ok(all)
 }
 
 fn understand<T: DeserializeOwned>(url: &str, body: &[u8]) -> Result<T> {
-    serde_json::from_slice(body).with_context(|| format!("{} contestó algo que bonfire no entiende.", site(url)))
+    serde_json::from_slice(body)
+        .with_context(|| t!("{site} answered something that bonfire doesn't understand.", site = site(url)))
 }
 
 #[cfg(test)]
@@ -331,10 +333,10 @@ mod tests {
     use tokio::io::AsyncReadExt;
     use tokio::net::TcpListener;
 
-    /// Un sitio que manda trozos de `size` bytes, con una pausa entre ellos.
+    /// A site that sends chunks of `size` bytes, with a pause between them.
     async fn site_of(size: usize, times: usize, pause: Duration) -> String {
         let door = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/algo", door.local_addr().unwrap());
+        let url = format!("http://{}/something", door.local_addr().unwrap());
         tokio::spawn(async move {
             let (mut who, _) = door.accept().await.unwrap();
             let _ = who.read(&mut [0; 4096]).await;
@@ -350,30 +352,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn una_descarga_que_no_es_lo_que_decia_no_deja_nada() {
-        let (dir, http) = (temp("descarga-rara"), Http { pulse: Duration::from_millis(200), ..Http::new().unwrap() });
+    async fn a_download_that_is_not_what_it_claimed_leaves_nothing() {
+        let (dir, http) = (temp("download-odd"), Http { pulse: Duration::from_millis(200), ..Http::new().unwrap() });
         let none = Duration::ZERO;
-        // Dice mil bytes y manda ocho megas.
+        // Says a thousand bytes and sends eight megabytes.
         let url = site_of(1 << 20, 8, none).await;
-        let much = Download::new("mucho", url, Hash::Unknown, Some(1000));
-        // Manda un byte de vez en cuando y no acaba nunca.
+        let much = Download::new("much", url, Hash::Unknown, Some(1000));
+        // Sends a byte now and then and never finishes.
         let url = site_of(1, 10_000, Duration::from_millis(20)).await;
-        let slow = Download::new("lento", url, Hash::Unknown, None);
-        for (what, says) in [(much, "más de lo que anunciaba"), (slow, "casi no manda nada")] {
+        let slow = Download::new("slow", url, Hash::Unknown, None);
+        for (what, says) in [(much, "more than it announced"), (slow, "sending almost nothing")] {
             let error = http.download(&what, &dir.join(&what.name), &|_, _| {}).await.unwrap_err();
             assert!(format!("{error:#}").contains(says), "{error:#}");
-            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{} dejó algo", what.name);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{} left something", what.name);
         }
         let error = http.bytes(&site_of(1 << 20, 40, none).await).await.unwrap_err();
-        assert!(error.to_string().contains("demasiado grande"), "{error:#}");
+        assert!(error.to_string().contains("too big"), "{error:#}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn de_una_pagina_segura_no_se_pasa_a_otra_sin_cifrar() {
+    fn a_secure_page_does_not_lead_to_an_unencrypted_one() {
         let url = |text: &str| Url::parse(text).unwrap();
         assert!(falls(&url("https://a.com/x"), &url("http://a.com/x")));
         assert!(!falls(&url("https://a.com/x"), &url("https://b.com/y")));
-        assert!(!falls(&url("http://127.0.0.1/x"), &url("http://127.0.0.1/y")), "las pruebas van sin cifrar");
+        assert!(!falls(&url("http://127.0.0.1/x"), &url("http://127.0.0.1/y")), "tests go without encryption");
     }
 }

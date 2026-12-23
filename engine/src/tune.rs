@@ -1,5 +1,4 @@
-//! Lo que se cambia de un servidor ya montado: ajustes, nombre, icono, grupo y
-//! cómo arranca.
+//! What gets changed on a server already set up: settings, name, icon, group and how it starts.
 
 use crate::art::{self, Icon};
 use crate::command::{self, line, split_memory, words};
@@ -13,9 +12,10 @@ use crate::server::{Phase, Record, Server};
 use crate::setup::{check_group, same_group};
 use anyhow::{Context, Result, ensure};
 use chrono::Local;
+use i18n::t;
 use std::path::{Path, PathBuf};
 
-/// Lo que se puede cambiar del arranque. Vacío, decide bonfire.
+/// What can be changed about startup. Empty, bonfire decides.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Startup {
     pub java: String,
@@ -24,9 +24,9 @@ pub struct Startup {
     pub args: String,
 }
 
-/// Un perfil más nuevo puede traer un ajuste para algo que hasta ahora solo
-/// estaba en el archivo. Mientras nadie lo elija en la ventana, vale lo que ya
-/// decía; si no, se perdería al encender.
+/// A newer profile may bring a setting for something that until now was only in the file. Until
+/// someone chooses it in the window, what it already said holds; otherwise, it would be lost on
+/// turning it on.
 pub(crate) fn keep_lines(server: &Server, game: &Profile) -> Result<()> {
     let record = server.record();
     let Some(rules) = game.properties.as_ref().filter(|_| record.todo.is_empty()) else { return Ok(()) };
@@ -46,17 +46,17 @@ pub(crate) fn keep_lines(server: &Server, game: &Profile) -> Result<()> {
 }
 
 impl Engine {
-    /// Cambia un ajuste. Si el juego lo permite, se nota al momento.
+    /// Changes a setting. If the game allows it, it takes effect right away.
     pub fn set(&self, id: &str, key: &str, value: Value) -> Result<()> {
         let server = self.server(id)?;
         let record = server.record();
-        let setting = self.game(&record.game)?.setting(key).context("Ese ajuste no existe.")?;
-        ensure!(!setting.creation, "{} solo se elige al crear el mundo.", setting.label);
+        let setting = self.game(&record.game)?.setting(key).context(t!("That setting doesn't exist."))?;
+        ensure!(!setting.creation, t!("{label} can only be chosen when creating the world.", label = setting.label));
         setting.check(&value)?;
         let target = setting.target(&record.version);
         server.edit(|r| {
             r.settings.insert(key.into(), value.clone());
-            // Lo último que se toca manda sobre lo escrito a mano.
+            // The last thing touched wins over what was written by hand.
             if let Some(property) = target.and_then(|t| t.property.as_ref()) {
                 r.advanced.properties.remove(property);
             }
@@ -74,15 +74,15 @@ impl Engine {
         Ok(())
     }
 
-    /// Los archivos se escriben al encender. Apagado, además se ponen al día en
-    /// el acto, para que quien los abra vea lo que eligió.
+    /// The files are written on turning it on. When off, they are also updated on the spot, so that
+    /// whoever opens them sees what they chose.
     fn settle(&self, server: &Server) {
         if server.state().phase.idle() {
             let _ = self.write_files(server);
         }
     }
 
-    /// Todas las líneas de `server.properties`, con su control.
+    /// All the lines of `server.properties`, with their control.
     pub fn properties(&self, id: &str) -> Result<Vec<Property>> {
         let server = self.server(id)?;
         let facts = self.launch_facts(&server.state());
@@ -101,11 +101,11 @@ impl Engine {
             return self.set(id, &setting.key, value);
         }
         let all = self.properties(id)?;
-        let known = all.iter().find(|p| p.key == key).context("Esa propiedad no existe.")?;
-        ensure!(known.input.accepts(&value), "Ese valor no sirve para {key}.");
+        let known = all.iter().find(|p| p.key == key).context(t!("That property doesn't exist."))?;
+        ensure!(known.input.accepts(&value), t!("That value doesn't work for {key}."));
         let mut text = value.to_string();
         if key == WORLD {
-            text = properties::folder(&text).ok().context("Ese nombre no sirve para la carpeta del mundo.")?;
+            text = properties::folder(&text).ok().context(t!("That name doesn't work for the world's folder."))?;
         }
         self.edit(id, |r| {
             if key == WORLD {
@@ -122,19 +122,20 @@ impl Engine {
         self.edit(id, |r| r.name = name)
     }
 
-    /// Vacío, lo saca del grupo.
+    /// Empty, it takes it out of the group.
     pub fn set_group(&self, id: &str, group: &str) -> Result<()> {
         let group = self.spelled(check_group(group)?);
         self.edit(id, |r| r.group = group)
     }
 
-    /// Como ya se escribe ese grupo. En la portada, «Amigos» y «amigos» son el mismo.
+    /// The way that group is already written. On the home page, "Friends" and "friends" are the
+    /// same.
     pub(crate) fn spelled(&self, group: String) -> String {
         let known = self.servers().iter().map(|s| s.record().group.clone()).find(|g| same_group(g, &group));
         known.unwrap_or(group)
     }
 
-    /// Le cambia el nombre a un grupo entero.
+    /// Renames a whole group.
     pub fn rename_group(&self, old: &str, new: &str) -> Result<()> {
         let new = check_group(new)?;
         let new = if same_group(old, &new) { new } else { self.spelled(new) };
@@ -146,18 +147,18 @@ impl Engine {
     }
 
     pub fn set_icon(&self, id: &str, icon: Icon) -> Result<()> {
-        ensure!(!matches!(icon, Icon::Picture(_)), "Falta la imagen.");
+        ensure!(!matches!(icon, Icon::Picture(_)), t!("The image is missing."));
         self.edit(id, |r| r.icon = icon)
     }
 
-    /// Una imagen del usuario, recortada en un cuadrado.
+    /// A user's image, cropped to a square.
     pub fn set_picture(&self, id: &str, raw: &[u8]) -> Result<()> {
         let server = self.server(id)?;
         files::save(&server.picture(), &art::square(raw, 64)?)?;
         self.edit(id, |r| r.icon = Icon::Picture(Local::now().timestamp_millis() as u64))
     }
 
-    /// El icono de un servidor, en PNG de 64×64.
+    /// A server's icon, as a 64×64 PNG.
     pub fn icon(&self, id: &str) -> Result<Vec<u8>> {
         self.icon_of(&*self.server(id)?)
     }
@@ -179,12 +180,12 @@ impl Engine {
         })
     }
 
-    /// Lo que pondría bonfire si no se cambia nada.
+    /// What bonfire would put if nothing is changed.
     pub fn usual_startup(&self, id: &str) -> Result<Startup> {
         let record = self.server(id)?.record();
         let build = record.build.as_ref();
         Ok(Startup {
-            java: build.map(|b| format!("Java {}", java::choose(b.java))).unwrap_or_default(),
+            java: build.map(|b| format!("Java {choose}", choose = java::choose(b.java))).unwrap_or_default(),
             jvm: build.map(|b| line(&b.jvm)).unwrap_or_default(),
             start: build.map(|b| line(&b.start)).unwrap_or_default(),
             args: String::new(),
@@ -195,24 +196,28 @@ impl Engine {
         let record = self.server(id)?.record();
         let java = Some(new.java.trim().trim_matches('"')).filter(|j| !j.is_empty()).map(PathBuf::from);
         if let (Some(java), Some(build)) = (&java, &record.build) {
-            ensure!(java.is_file(), "Ahí no hay ningún Java. Elige el archivo java.exe de su carpeta bin.");
+            ensure!(java.is_file(), t!("There is no Java there. Choose the java.exe file in its bin folder."));
             let version = java::version_of(java);
             ensure!(
                 version.is_none_or(|v| v >= build.java),
-                "Ese es Java {}, y este servidor necesita el {} o uno más nuevo.",
-                version.unwrap_or_default(),
-                build.java
+                t!(
+                    "That is Java {version}, and this server needs {java} or a newer one.",
+                    version = version.unwrap_or_default(),
+                    java = build.java
+                )
             );
-            ensure!(!java::narrow(java), "Ese Java es de 32 bits, y con él un servidor no puede usar la memoria que necesita.");
+            ensure!(!java::narrow(java), t!("That Java is 32-bit, and with it a server can't use the memory it needs."));
         }
-        // La memoria tiene su propio ajuste; escrita aquí también, mandaría la
-        // última y no se sabría cuál.
+        // Memory has its own setting; written here too, the last one would win and there would be
+        // no telling which.
         let (memory, jvm) = split_memory(words(&new.jvm));
         let (args, taken) = self.game(&record.game)?.launch.ours.part(words(&new.args));
         ensure!(
             taken == Said::default(),
-            "Quita «{}»: el puerto, la dirección y el mundo los pone bonfire, y se cambian en Ajustes.",
-            line(&taken.words)
+            t!(
+                "Remove “{line}”: bonfire sets the port, the address and the world, and they are changed in Settings.",
+                line = line(&taken.words)
+            )
         );
         let filled = |text: String| Some(text).filter(|t| !t.is_empty());
         self.edit(id, |r| {
@@ -224,10 +229,10 @@ impl Engine {
         })
     }
 
-    /// La orden completa con la que se enciende, para leerla.
+    /// The full command it is turned on with, for reading.
     pub fn command_line(&self, id: &str) -> Result<String> {
         let record = self.server(id)?.record();
-        let build = record.build.as_ref().context("Todavía no está instalado.")?;
+        let build = record.build.as_ref().context(t!("It's not installed yet."))?;
         let own = record.advanced.java.clone().filter(|p| java::serves(p, build.java));
         let found = || java::find(&self.0.dirs, java::choose(build.java), self.0.system_java);
         let program = own.or_else(found).unwrap_or_else(|| "java".into());
@@ -235,8 +240,8 @@ impl Engine {
         Ok(line(&command::build(launch, &record, build, &program, self.temp())?))
     }
 
-    /// Donde Java hace su conexión interna. Si en la carpeta de bonfire no se
-    /// puede, se le da una que no existe: así usa la clásica, por `127.0.0.1`.
+    /// Where Java makes its internal connection. If that cannot be done in bonfire's folder, it is
+    /// given one that does not exist: that way it uses the classic one, over `127.0.0.1`.
     pub(crate) fn temp(&self) -> &Path {
         self.0.temp.get_or_init(|| {
             let dir = self.0.dirs.temp();
@@ -245,7 +250,7 @@ impl Engine {
         })
     }
 
-    /// Para los datos que no necesitan comprobación: color, memoria, horario…
+    /// For data that needs no checking: color, memory, schedule…
     pub fn edit(&self, id: &str, change: impl FnOnce(&mut Record)) -> Result<()> {
         let server = self.server(id)?;
         server.edit(change)?;
@@ -253,11 +258,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Empieza a contar desde ahora: guardar un horario no enciende nada.
+    /// Starts counting from now: saving a schedule turns nothing on.
     pub fn set_schedule(&self, id: &str, schedule: Option<Schedule>) -> Result<()> {
         let now = Local::now().naive_local();
         self.edit(id, |r| {
-            // Al volver a ponerlo se propone el que había.
+            // When setting it again, the previous one is suggested.
             r.schedule_before = r.schedule.or(r.schedule_before);
             r.schedule = schedule;
             r.schedule_done = schedule.and_then(|s| s.last(now)).map(|e| e.at);
@@ -277,31 +282,35 @@ impl Engine {
         all
     }
 
-    /// La plantilla que se perdería al guardar otra con ese nombre.
+    /// The template that would be lost by saving another with that name.
     pub fn template_named(&self, id: &str, name: &str) -> Option<String> {
         let folder = self.0.dirs.templates().join(&self.server(id).ok()?.record().game);
         let old: Template = files::read_json(&folder.join(format!("{}.json", files::slug(name)))).ok()??;
-        Some(old.name)
+        Some(old.name.to_string())
     }
 
-    /// Guarda los ajustes de un servidor para usarlos en otros. Si ya hay una con ese
-    /// nombre, la cambia por esta.
+    /// Saves a server's settings to use them on others. If there is already one with that name, it
+    /// is replaced with this one.
     pub fn save_template(&self, id: &str, name: &str) -> Result<()> {
         let record = self.server(id)?.record();
         let name = check_name(name)?;
         let slug = files::slug(&name);
         let mut settings = record.settings.clone();
         settings.remove("semilla");
-        let template =
-            Template { id: format!("propia-{slug}"), name, summary: format!("Los ajustes de {}.", record.name), settings };
+        let template = Template {
+            id: format!("propia-{slug}"),
+            name: name.into(),
+            summary: t!("The settings of {name}.", name = record.name).into(),
+            settings,
+        };
         files::save_json(&self.0.dirs.templates().join(&record.game).join(format!("{slug}.json")), &template)
     }
 
-    /// Manda el servidor y sus copias a la papelera del sistema.
+    /// Sends the server and its backups to the system's recycle bin.
     pub async fn delete(&self, id: &str) -> Result<()> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
-        ensure!(!server.state().phase.alive(), "Apaga el servidor antes de borrarlo.");
+        ensure!(!server.state().phase.alive(), t!("Turn off the server before deleting it."));
         let host = server.host.lock().unwrap().take();
         if let Some(host) = host {
             host.shutdown().await;
@@ -309,13 +318,13 @@ impl Engine {
         self.discard(&server.dir).await?;
         self.0.servers.lock().unwrap().remove(id);
         self.touch();
-        // Van después: si el servidor no se pudo borrar, sus copias siguen.
+        // They go after: if the server could not be deleted, its backups stay.
         let copies = self.0.dirs.backups(id);
-        let left = || format!("El servidor ya no está, pero sus copias siguen en «{}».", copies.display());
+        let left = || t!("The server is gone, but its backups are still in “{path}”.", path = copies.display());
         self.discard(&copies).await.with_context(left)
     }
 
-    /// Lo quita del disco. Se puede recuperar desde la papelera del sistema.
+    /// Removes it from disk. It can be recovered from the system's recycle bin.
     pub(crate) async fn discard(&self, path: &Path) -> Result<()> {
         let (path, bin) = (path.to_path_buf(), self.0.places.bin);
         tokio::task::spawn_blocking(move || {
@@ -327,7 +336,7 @@ impl Engine {
                 false if path.is_dir() => std::fs::remove_dir_all(&path).map_err(Into::into),
                 false => std::fs::remove_file(&path).map_err(Into::into),
             };
-            done.context("No se pudo mover a la papelera. Cierra lo que lo tenga abierto y repítelo.")
+            done.context(t!("Couldn't move it to the recycle bin. Close whatever has it open and try again."))
         })
         .await?
     }

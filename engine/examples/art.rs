@@ -1,5 +1,6 @@
-//! Guarda los dibujos en PNG para revisarlos y hace el icono del programa:
-//! `cargo run -p engine --example art -- carpeta`
+//! Saves the drawings as PNG to review them and makes the program's icon:
+//!
+//! `cargo run -p engine --example art -- folder`
 
 use engine::art::{self, CAMPER, FLAME, Flame, SPARK};
 use engine::drawings::DRAWINGS;
@@ -26,14 +27,14 @@ fn camp(land: Land, light: Option<Flame>, names: &[&str]) -> RgbaImage {
     img
 }
 
-/// El fuego solo, centrado en un cuadrado. Cada tamaño es un número entero de
-/// píxeles del dibujo, para que no salgan borrosos.
+/// The fire alone, centered in a square. Each size is a whole number of the drawing's pixels, so
+/// they do not come out blurry.
 fn icon(side: u32) -> RgbaImage {
     if side == 32 || side >= 64 {
-        // Los grandes llevan el claro del bosque detrás.
-        return imageops::resize(&art::server_icon(Flame::Brasa), side, side, imageops::FilterType::Nearest);
+        // The large ones have the forest clearing behind.
+        return imageops::resize(&art::server_icon(Flame::Ember), side, side, imageops::FilterType::Nearest);
     }
-    let one = imageops::crop_imm(&art::flame_sheet(Flame::Brasa, 0.95, SPARK), SPARK.0 * 2, 0, SPARK.0, SPARK.1).to_image();
+    let one = imageops::crop_imm(&art::flame_sheet(Flame::Ember, 0.95, SPARK), SPARK.0 * 2, 0, SPARK.0, SPARK.1).to_image();
     let times = side / SPARK.1;
     let one = art::scale(&one, times);
     let mut out = RgbaImage::new(side, side);
@@ -42,11 +43,11 @@ fn icon(side: u32) -> RgbaImage {
 }
 
 fn main() {
-    let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("carpeta"));
+    let dir = std::path::PathBuf::from(std::env::args().nth(1).expect("folder"));
     let names = ["Ana", "Luis", "Marta", "Steve", "Nico", "Valentina"];
     let mut board = RgbaImage::from_pixel(300, (SCENE.1 + 4) * 3 + 44, Rgba([12, 20, 23, 255]));
-    for (row, img) in [(Some(Flame::Brasa), 6), (None, 2), (Some(Flame::Alma), 3)]
-        .map(|(f, n)| camp(Land::Bosque, f, &names[..n]))
+    for (row, img) in [(Some(Flame::Ember), 6), (None, 2), (Some(Flame::Soul), 3)]
+        .map(|(f, n)| camp(Land::Forest, f, &names[..n]))
         .into_iter()
         .enumerate()
     {
@@ -62,30 +63,30 @@ fn main() {
         let one = imageops::crop_imm(&spark, SPARK.0 * 2, 0, SPARK.0, SPARK.1).to_image();
         imageops::overlay(&mut board, &one, 222 + (i as i64 % 3) * 16, foot + (i as i64 / 3) * 17);
     }
-    art::scale(&board, 4).save(dir.join("escena.png")).unwrap();
-    // Cada paisaje: apagado, encendido y entero, para ver también los lados.
+    art::scale(&board, 4).save(dir.join("scene.png")).unwrap();
+    // Each landscape: off, on and whole, to see the sides too.
     let gap = 4;
     let mut all = RgbaImage::from_pixel(466 * 2 + gap, (SCENE.1 + gap) * Land::ALL.len() as u32, Rgba([90, 90, 90, 255]));
     for (row, (land, flame)) in Land::ALL.into_iter().zip(Flame::ALL).enumerate() {
         let y = row as i64 * i64::from(SCENE.1 + gap);
-        for (x, img) in [camp(land, None, &[]), camp(land, Some(Flame::Brasa), &names[..row])].into_iter().enumerate() {
+        for (x, img) in [camp(land, None, &[]), camp(land, Some(Flame::Ember), &names[..row])].into_iter().enumerate() {
             let middle = imageops::crop_imm(&img, HEARTH.0 as u32 - 233, 0, 466, SCENE.1).to_image();
             imageops::overlay(&mut all, &middle, x as i64 * i64::from(466 + gap), y);
         }
         art::scale(&camp(land, Some(flame), &names[..4]), 2).save(dir.join(format!("{}.png", land.id()))).unwrap();
     }
-    art::scale(&all, 2).save(dir.join("paisajes.png")).unwrap();
+    art::scale(&all, 2).save(dir.join("landscapes.png")).unwrap();
     std::fs::write(dir.join("bonfire.ico"), art::ico(&[16, 32, 48, 64, 128, 256].map(icon)).unwrap()).unwrap();
     icon(64).save(dir.join("bonfire.png")).unwrap();
-    // Todos juntos y agrandados, para mirarlos.
+    // All together and enlarged, to look at them.
     let mut sizes = RgbaImage::from_pixel(560, 260, Rgba([32, 32, 32, 255]));
     let mut x = 2;
     for side in [16, 32, 48, 64, 128, 256] {
         imageops::overlay(&mut sizes, &icon(side), x, 2);
         x += i64::from(side) + 2;
     }
-    sizes.save(dir.join("iconos.png")).unwrap();
-    // Los dibujos que se pueden elegir, cada fila con un fuego distinto.
+    sizes.save(dir.join("icons.png")).unwrap();
+    // The drawings that can be chosen, each row with a different fire.
     let side = DRAWINGS.len() as u32 * 18 + 2;
     let mut all = RgbaImage::from_pixel(side, Flame::ALL.len() as u32 * 18 + 2, Rgba([24, 36, 40, 255]));
     for (y, color) in Flame::ALL.into_iter().enumerate() {
@@ -94,5 +95,5 @@ fn main() {
             imageops::overlay(&mut all, &one, x as i64 * 18 + 2, y as i64 * 18 + 2);
         }
     }
-    art::scale(&all, 5).save(dir.join("dibujos.png")).unwrap();
+    art::scale(&all, 5).save(dir.join("drawings.png")).unwrap();
 }

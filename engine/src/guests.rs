@@ -1,4 +1,4 @@
-//! Los servidores de los amigos: recuerda los códigos y mantiene la conexión.
+//! Friends' servers: remembers the codes and keeps the connection.
 
 use crate::art::Flame;
 use crate::engine::{Engine, address};
@@ -10,6 +10,7 @@ use crate::profile::Kind;
 use crate::providers::Provider;
 use crate::server::{Phase, Server, Side, State};
 use anyhow::{Context, Result, bail, ensure};
+use i18n::{mark, t, tr};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -21,19 +22,27 @@ use tunnel::{EndpointAddr, InviteCode, JoinError, Joined, Link, LocalPort, Secre
 
 const GUESTS: &str = "conexiones.json";
 
-/// Lo que ya había sigue en su sitio: guardar ahora lo borraría.
-const KEPT: &str = "No se pudo abrir la lista de los servidores de tus amigos, quizá porque la usa otro programa. Cierra bonfire y ábrelo otra vez.";
+/// What was there stays in place: saving now would erase it.
+const KEPT: &str = mark!(
+    "Couldn't open the list of your friends' servers, maybe because another program is using it. Close bonfire and open it again."
+);
 
-/// Lo que se le contesta a quien pide encender un servidor y no puede.
-pub(crate) const REFUSALS: [&str; 2] =
-    ["Tu amigo tiene otra versión de bonfire y no entiende ese pedido.", "Tu amigo no te dio permiso para encenderlo."];
+/// What whoever asks to turn on a server is told when they cannot. The text that travels is neither
+/// translated nor changed: it is the one every version recognizes.
+pub(crate) const REFUSALS: [tunnel::Refusal; 2] = [
+    (
+        "Tu amigo tiene otra versión de bonfire y no entiende ese pedido.",
+        mark!("Your friend has another version of bonfire, which doesn't understand that request."),
+    ),
+    ("Tu amigo no te dio permiso para encenderlo.", mark!("Your friend hasn't given you permission to turn it on.")),
+];
 
-/// Lo que el anfitrión le cuenta a cada amigo.
+/// What the host tells each friend.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct News {
     pub name: String,
     pub flame: String,
-    /// Dónde acampa. Vacío si el anfitrión usa una versión que no lo cuenta.
+    /// Where it camps. Empty if the host uses a version that does not say.
     #[serde(default)]
     pub land: String,
     pub game: String,
@@ -41,48 +50,48 @@ pub struct News {
     pub version: String,
     pub state: HostState,
     pub players: Vec<String>,
-    /// Este amigo puede encenderlo.
+    /// This friend can turn it on.
     pub can_start: bool,
-    /// Mods que también tiene que instalar.
+    /// Mods they have to install too.
     pub mods: Vec<String>,
-    /// Una huella corta de cada uno, para saber si un Minecraft de aquí los lleva.
+    /// A short fingerprint of each one, to know whether a Minecraft here has them.
     #[serde(default)]
     pub marks: Vec<String>,
-    /// Cuántos mods lleva el servidor en total.
+    /// How many mods the server has in total.
     #[serde(default)]
     pub count: usize,
-    /// El modpack que tiene que instalar.
+    /// The modpack they have to install.
     #[serde(default)]
     pub pack: Option<PackNews>,
-    /// Lo que va por los puertos que siguen al del juego, en su orden.
+    /// What goes through the ports following the game's, in their order.
     #[serde(default)]
     pub sides: Vec<Side>,
-    /// Con qué armar el mismo Minecraft en el PC del amigo.
+    /// What to build the same Minecraft with on the friend's PC.
     #[serde(default)]
     pub kit: Option<Kit>,
 }
 
-/// Algo del servidor que no es el juego y que también llega por el túnel.
+/// Something on the server that is not the game and also arrives through the tunnel.
 #[derive(Clone, PartialEq, Debug)]
 pub struct SideView {
     pub name: String,
-    /// Se mira en el navegador; lo demás lo busca el propio juego.
+    /// Viewed in the browser; the rest is looked up by the game itself.
     pub web: bool,
-    /// La dirección para el navegador, mientras esté abierta.
+    /// The address for the browser, while it is open.
     pub page: Option<String>,
-    /// Otro servidor o programa de este PC ocupa el puerto que necesita.
+    /// Another server or program on this PC is using the port it needs.
     pub blocked: bool,
 }
 
 impl SideView {
-    /// `wanted` es el puerto que tiene en el servidor, `here` el de este PC y
-    /// `home` el nombre con el que se abre su página.
+    /// `wanted` is the port it has on the server, `here` the one on this PC and `home` the name its
+    /// page opens with.
     pub(crate) fn new(side: &Side, wanted: u16, here: u16, home: &str) -> SideView {
         SideView {
-            name: side.name.clone(),
+            name: side.name.to_string(),
             web: side.page,
             page: (side.page && here != 0).then(|| format!("http://{home}:{here}")),
-            // El juego lo busca con un número fijo; el navegador va a cualquiera.
+            // The game looks for it on a fixed number; the browser goes to any.
             blocked: here == 0 || !side.page && here != wanted,
         }
     }
@@ -97,8 +106,8 @@ pub struct PackNews {
 }
 
 impl PackNews {
-    /// La página del modpack. Se arma aquí con sus partes, para que nadie pueda
-    /// mandarle a un amigo un enlace a otro sitio.
+    /// The modpack page. It is built here from its parts, so that nobody can send a friend a link
+    /// to another site.
     pub fn page(&self) -> Option<String> {
         let plain = !self.slug.is_empty() && self.slug.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c));
         let site = Provider::ALL.into_iter().find(|p| p.name().eq_ignore_ascii_case(&self.provider)).filter(|_| plain)?;
@@ -116,7 +125,7 @@ pub enum HostState {
 }
 
 impl News {
-    /// Los mods que caben en un mensaje, incluso con nombres largos.
+    /// The mods that fit in a message, even with long names.
     const MODS: usize = 300;
 
     pub(crate) fn of(kind: Option<&Kind>, state: &State, friend: &str) -> News {
@@ -151,8 +160,8 @@ impl News {
         news.tidy()
     }
 
-    /// Se recorta al mandarlo, para que quepa, y al recibirlo, para que otro PC
-    /// no pueda descolocar la ventana.
+    /// Trimmed on sending it, so that it fits, and on receiving it, so that another PC cannot throw
+    /// off the window.
     fn tidy(mut self) -> News {
         let cut = |text: &mut String, n| *text = tidy(text, n);
         cut(&mut self.name, 40);
@@ -166,7 +175,7 @@ impl News {
         self.marks.retain(|m| play::is_mark(m));
         self.marks.truncate(Self::MODS);
         self.sides.truncate(8);
-        self.sides.iter_mut().for_each(|s| cut(&mut s.name, 24));
+        self.sides.iter_mut().for_each(|s| s.name = tidy(&s.name, 24).into());
         if let Some(pack) = &mut self.pack {
             cut(&mut pack.title, 60);
             cut(&mut pack.version, 40);
@@ -180,7 +189,7 @@ impl News {
 pub struct GuestRecord {
     pub id: u64,
     code: String,
-    /// Una por servidor: dos conexiones con la misma identidad se pisarían.
+    /// One per server: two connections with the same identity would step on each other.
     key: SecretKey,
     pub name: String,
     pub flame: Flame,
@@ -188,7 +197,7 @@ pub struct GuestRecord {
     pub land: Land,
     pub game: String,
     pub version: String,
-    /// Los puertos de la última vez, para que la dirección no cambie.
+    /// Last time's ports, so the address does not change.
     ports: Vec<LocalPort>,
     #[serde(default)]
     played: Option<Played>,
@@ -199,9 +208,9 @@ pub enum GuestPhase {
     Connecting,
     Online,
     Reconnecting,
-    /// No se llega al PC del amigo; se reintenta de vez en cuando.
+    /// The friend's PC cannot be reached; it is retried every now and then.
     Away(String),
-    /// No se va a reintentar.
+    /// It is not going to be retried.
     Ended(String),
 }
 
@@ -214,12 +223,12 @@ pub struct GuestView {
     pub game: String,
     pub version: String,
     pub phase: GuestPhase,
-    /// Vacío si el anfitrión usa una versión que no lo cuenta.
+    /// Empty if the host uses a version that does not say.
     pub news: Option<News>,
     pub link: Option<Link>,
     pub address: Option<String>,
     pub sides: Vec<SideView>,
-    /// El juego de este PC está dentro ahora mismo.
+    /// The game on this PC is inside right now.
     pub playing: bool,
 }
 
@@ -228,7 +237,7 @@ pub(crate) struct Guest {
     joined: tokio::sync::Mutex<Option<Joined>>,
     wake: Notify,
     task: Mutex<Option<JoinHandle<()>>>,
-    /// Solo en las pruebas, que no usan internet.
+    /// Only in tests, which do not use the internet.
     addr: Option<EndpointAddr>,
 }
 
@@ -257,9 +266,9 @@ impl Guest {
         let record = &state.record;
         let told = state.news.iter().flat_map(|n| &n.sides);
         let sides = told.zip(record.ports.iter().skip(1));
-        // Para el navegador, dos puertos del mismo nombre son el mismo sitio: la
-        // página de un amigo podría leer lo que guarde ahí otro programa.
-        let home = format!("amigo-{}.localhost", record.id);
+        // To the browser, two ports on the same name are the same site: a friend's page could read
+        // what another program stores there.
+        let home = format!("friend-{}.localhost", record.id);
         GuestView {
             id: record.id,
             name: record.name.clone(),
@@ -284,7 +293,7 @@ impl Guest {
         self.state.lock().unwrap().record.played.clone()
     }
 
-    /// El juego, el nombre y el puerto de este PC, si ya se puede entrar.
+    /// The game, the name and this PC's port, if it can be joined already.
     pub(crate) fn open(&self) -> Option<(String, String, u16)> {
         let state = self.state.lock().unwrap();
         let on = state.phase == GuestPhase::Online && state.news.as_ref().is_some_and(|n| n.state == HostState::On);
@@ -297,7 +306,7 @@ impl Engine {
     pub(crate) async fn load_guests(&self) {
         let file = self.0.dirs.root.join(GUESTS);
         let mut raw = files::read(&file);
-        // Un antivirus o una copia de seguridad la pueden tener abierta un momento.
+        // An antivirus or a backup program may hold it open for a moment.
         for _ in 0..15 {
             if raw.is_ok() {
                 break;
@@ -308,17 +317,17 @@ impl Engine {
         let records = match raw.map(|raw| raw.map(|raw| serde_json::from_slice::<Vec<GuestRecord>>(&raw))) {
             Ok(None) => vec![],
             Ok(Some(Ok(records))) => records,
-            // Sin apartarla, la siguiente que se guarde se escribiría encima.
+            // Without setting it aside, the next one saved would overwrite it.
             Ok(Some(Err(_))) if std::fs::rename(&file, file.with_extension("dañado.json")).is_ok() => {
                 self.warn(
-                    "La lista de los servidores de tus amigos está dañada, y empieza vacía. Pídeles otro código. Lo que había quedó en conexiones.dañado.json."
+                    t!("The list of your friends' servers is damaged, so it starts empty. Ask them for another code. What was there is now in conexiones.dañado.json.")
                         .into(),
                 );
                 vec![]
             }
             _ => {
                 self.0.guests_kept.store(true, Ordering::Relaxed);
-                self.warn(KEPT.into());
+                self.warn(tr(KEPT).into());
                 vec![]
             }
         };
@@ -328,7 +337,7 @@ impl Engine {
     }
 
     fn save_guests(&self) -> Result<()> {
-        ensure!(!self.0.guests_kept.load(Ordering::Relaxed), KEPT);
+        ensure!(!self.0.guests_kept.load(Ordering::Relaxed), tr(KEPT));
         let guests = self.0.guests.lock().unwrap();
         let records: Vec<GuestRecord> = guests.iter().map(|g| g.state.lock().unwrap().record.clone()).collect();
         files::save_json(&self.0.dirs.root.join(GUESTS), &records)
@@ -336,10 +345,10 @@ impl Engine {
 
     pub(crate) fn guest(&self, id: u64) -> Result<Arc<Guest>> {
         let guests = self.0.guests.lock().unwrap();
-        guests.iter().find(|g| g.id() == id).cloned().context("Ese servidor ya no está en tu lista.")
+        guests.iter().find(|g| g.id() == id).cloned().context(t!("That server is no longer in your list."))
     }
 
-    /// Los servidores de amigos en los que se puede entrar ahora mismo.
+    /// The friends' servers that can be joined right now.
     pub(crate) fn open_guests(&self) -> Vec<(String, String, u16)> {
         self.0.guests.lock().unwrap().iter().filter_map(|g| g.open()).collect()
     }
@@ -349,7 +358,7 @@ impl Engine {
         self.save_guests()
     }
 
-    /// Guarda el código y se conecta por detrás. Devuelve su identificador.
+    /// Saves the code and connects in the background. Returns its identifier.
     pub fn join(&self, code: &str) -> Result<u64> {
         self.join_at(code, None)
     }
@@ -362,8 +371,10 @@ impl Engine {
                 let mut own = host.friends().into_iter().filter_map(|f| host.invite(&f.name).ok());
                 ensure!(
                     !own.any(|c| c.to_string() == code),
-                    "Ese código es de tu propio servidor «{}». Es para tu amigo: tú entras con la dirección que ves en su página.",
-                    server.record().name
+                    t!(
+                        "That code is for your own server “{name}”. It's for your friend: you join with the address on its page.",
+                        name = server.record().name
+                    )
                 );
             }
         }
@@ -372,16 +383,16 @@ impl Engine {
             let known = guests.iter().find(|g| g.state.lock().unwrap().record.code == code).map(|g| g.id());
             (known, guests.iter().map(|g| g.id()).max().unwrap_or(0) + 1)
         };
-        // Quien lo pega otra vez quiere volver a probar.
+        // Someone who pastes it again wants to try again.
         if let Some(known) = known {
             return self.retry_guest(known).map(|()| known);
         }
-        ensure!(!self.0.guests_kept.load(Ordering::Relaxed), KEPT);
+        ensure!(!self.0.guests_kept.load(Ordering::Relaxed), tr(KEPT));
         let record = GuestRecord {
             id,
             code,
             key: SecretKey::generate(),
-            name: "Servidor de un amigo".into(),
+            name: t!("A friend's server").into(),
             flame: Flame::default(),
             land: Land::default(),
             game: String::new(),
@@ -405,7 +416,7 @@ impl Engine {
         self.touch();
     }
 
-    /// Mantiene la conexión mientras la ventana esté abierta.
+    /// Keeps the connection while the window is open.
     async fn keep(self, guest: Arc<Guest>) {
         let show = |phase: GuestPhase| {
             let mut state = guest.state.lock().unwrap();
@@ -417,12 +428,12 @@ impl Engine {
             self.touch();
         };
         let mut wait = Duration::from_secs(5);
-        // Que cambie de puertos es normal. Si no para, se le hace esperar.
+        // Changing ports is normal. If it does not stop, it is made to wait.
         let mut calm = Duration::ZERO;
         loop {
             let record = guest.state.lock().unwrap().record.clone();
             let Ok(code) = record.code.parse::<InviteCode>() else {
-                return show(GuestPhase::Ended("El código guardado está dañado. Pídele otro a tu amigo.".into()));
+                return show(GuestPhase::Ended(t!("The saved code is damaged. Ask your friend for another one.").into()));
             };
             let own = self.own_ports();
             match join(&code, record.key, self.0.network, guest.addr.clone(), &record.ports, &own).await {
@@ -462,13 +473,13 @@ impl Engine {
         }
     }
 
-    /// Devuelve por qué terminó, o nada si solo hay que volver a entrar.
+    /// Returns why it ended, or nothing if it only has to join again.
     async fn stay(&self, guest: &Guest, joined: Joined) -> Option<String> {
         let (mut status, mut news) = (joined.status.clone(), joined.news.clone());
         *guest.joined.lock().await = Some(joined);
-        // Un servidor propio pudo encenderse mientras se conectaba.
+        // A server of your own may have been turned on while this was connecting.
         self.make_room(&self.own_ports()).await;
-        // El otro PC no decide cuántas veces se escribe en este disco.
+        // The other PC does not decide how many times this disk is written to.
         let (mut saved, mut unsaved) = (None::<Instant>, false);
         loop {
             let told = news.borrow_and_update().as_deref().and_then(|t| serde_json::from_str::<News>(t).ok());
@@ -513,17 +524,17 @@ impl Engine {
                     if changed.is_err() {
                         return None;
                     }
-                    // Si llegan muchas seguidas, basta con la última.
+                    // If many arrive in a row, the last one is enough.
                     sleep(Duration::from_millis(100)).await;
                 }
-                // Para que los milisegundos que se ven sean los de ahora.
+                // So that the milliseconds shown are the current ones.
                 _ = sleep(Duration::from_secs(3)) => {}
             }
         }
     }
 
-    /// Los que son de los servidores propios: el del juego siempre, para que uno
-    /// apagado no lo pierda, y los de sus mods mientras esté encendido.
+    /// The ones that belong to your own servers: the game's always, so one that is off does not
+    /// lose it, and its mods' while it is on.
     fn own_ports(&self) -> Vec<u16> {
         let of = |server: &Arc<Server>| {
             let state = server.state();
@@ -533,8 +544,8 @@ impl Engine {
         self.servers().iter().flat_map(of).collect()
     }
 
-    /// Un servidor propio va a abrir estos puertos: si alguno está puesto para el
-    /// de un amigo, se suelta sin salir de la partida.
+    /// A server of your own is about to open these ports: if any is set for a friend's one, it is
+    /// released without leaving the game.
     pub(crate) async fn make_room(&self, wanted: &[u16]) {
         let guests = self.0.guests.lock().unwrap().clone();
         for guest in guests {
@@ -565,18 +576,18 @@ impl Engine {
         Ok(())
     }
 
-    /// Pide al anfitrión que lo encienda.
+    /// Asks the host to turn it on.
     pub async fn ask_to_start(&self, id: u64) -> Result<()> {
         let guest = self.guest(id)?;
         let asking = guest.joined.lock().await.as_ref().map(|j| j.ask("encender".into()));
-        let answer = asking.context("Ahora mismo no hay conexión con tu amigo.")?.await?;
+        let answer = asking.context(t!("There is no connection to your friend right now."))?.await?;
         if answer != "ok" {
             bail!("{}", tunnel::answered(&answer, &REFUSALS));
         }
         Ok(())
     }
 
-    /// Lo quita de la lista. Para volver hará falta otra invitación.
+    /// Removes it from the list. Coming back will take another invitation.
     pub async fn forget(&self, id: u64) -> Result<()> {
         let guest = self.guest(id)?;
         self.0.guests.lock().unwrap().retain(|g| g.id() != id);

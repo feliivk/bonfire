@@ -1,4 +1,4 @@
-//! El armazón: la lista de la izquierda, la página abierta y los avisos.
+//! The frame: the list on the left, the open page and the notices.
 
 use crate::about::{self, About, UpdateButton, use_updates};
 use crate::camp::Spark;
@@ -16,16 +16,17 @@ use engine::art::{Flame, Icon as Look};
 use engine::prefs::OnClose;
 use engine::shortcut::Order;
 use engine::{GuestPhase, HostState, Phase, Snapshot};
+use i18n::{t, tr};
 use std::time::Duration;
 use tokio::time::sleep;
 
-/// La última foto del motor.
+/// The latest snapshot from the engine.
 pub static SNAP: GlobalSignal<Snapshot> = Signal::global(|| engine().snapshot());
 pub static PAGE: GlobalSignal<Page> = Signal::global(|| Page::Home);
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Page {
-    /// Todos los servidores; si no hay ninguno, la bienvenida.
+    /// All the servers; if there are none, the welcome screen.
     Home,
     Server(String),
     Guest(u64),
@@ -34,7 +35,7 @@ pub enum Page {
     Prefs,
 }
 
-/// Cambia de página con la foto al día: lo recién creado ya tiene que estar.
+/// Switches page with an up-to-date snapshot: what was just created has to be there already.
 pub fn open(page: Page) {
     refresh();
     *PAGE.write() = page;
@@ -47,7 +48,7 @@ fn refresh() {
     }
 }
 
-/// Lo que de verdad se puede enseñar: puede que ya no exista.
+/// What can really be shown: it may no longer exist.
 fn resolve(page: &Page, snap: &Snapshot) -> Page {
     let there = match page {
         Page::Server(id) => snap.servers.iter().any(|s| s.id == *id),
@@ -57,7 +58,7 @@ fn resolve(page: &Page, snap: &Snapshot) -> Page {
     if there { page.clone() } else { Page::Home }
 }
 
-/// Lo que piden los accesos directos del escritorio.
+/// What the desktop shortcuts ask for.
 async fn obey() {
     loop {
         let order = window::next_order().await;
@@ -65,7 +66,7 @@ async fn obey() {
         let server = engine().snapshot().servers.into_iter().find(|s| s.id == *id);
         open(server.as_ref().map_or(Page::Home, |s| Page::Server(s.id.clone())));
         match server {
-            None => tell("Ese servidor ya no está. Puedes borrar su atajo del escritorio.".into()),
+            None => tell(t!("That server is gone. You can delete its shortcut from the desktop.").into()),
             Some(s) if matches!(order, Order::Start(_)) && matches!(s.phase, Phase::Off | Phase::Crashed(_)) => {
                 power::act(Do::Start, &s.id);
             }
@@ -80,9 +81,9 @@ pub fn App() -> Element {
         window::zoom(PREFS.peek().zoom);
         #[cfg(windows)]
         if let Err(e) = crate::menus::trim() {
-            eprintln!("aviso: el botón derecho trae el menú de una página: {e}");
+            eprintln!("warning: the right button brings the menu of a page: {e}");
         }
-        // Aquí y no más tarde: escondida, la página ya no avanza.
+        // Here and no later: once hidden, the page no longer advances.
         if window::starts_hidden() {
             check(tray::hide());
         }
@@ -93,7 +94,7 @@ pub fn App() -> Element {
         let mut changes = engine().changes();
         loop {
             refresh();
-            // Una descarga avisa con cada trozo: con diez fotos por segundo sobra.
+            // A download reports every chunk: ten snapshots a second are plenty.
             sleep(Duration::from_millis(100)).await;
             if changes.changed().await.is_err() {
                 return;
@@ -102,7 +103,7 @@ pub fn App() -> Element {
     });
     use_future(obey);
     let page = use_memo(|| resolve(&PAGE.read(), &SNAP.read()));
-    // El color de lo que se está viendo tiñe también la lista y las ventanas.
+    // The color of what is being viewed also tints the list and the windows.
     let flame = use_memo(move || {
         let snap = SNAP.read();
         match page() {
@@ -113,9 +114,11 @@ pub fn App() -> Element {
         .unwrap_or_default()
     });
     rsx! {
-        div { class: "app", "data-flame": flame().id(), "data-still": if !PREFS.read().fire_moves { "" },
+        // No text is watched: in another language everything is mounted again.
+        for language in [PREFS.read().language.clone()] {
+        div { key: "{language}", class: "app", "data-flame": flame().id(), "data-still": if !PREFS.read().fire_moves { "" },
             Rail { page: page() }
-            // Con otra clave se monta de nuevo: cada página empieza desde arriba.
+            // With a different key it mounts again: every page starts from the top.
             for page in [page()] {
                 main { key: "{page:?}", class: "stage",
                     Warnings {}
@@ -135,10 +138,11 @@ pub fn App() -> Element {
             Closing {}
             Toasts {}
         }
+        }
     }
 }
 
-/// Una línea de la lista: el fuego o el icono, el nombre y cómo está.
+/// A line in the list: the fire or the icon, the name and how it is doing.
 #[component]
 fn Place(
     target: Page,
@@ -178,9 +182,9 @@ fn Place(
 fn Rail(page: Page) -> Element {
     let snap = SNAP.read();
     rsx! {
-        nav { class: "rail", aria_label: "Servidores",
-            button { class: "brand", onclick: move |_| about::show(), title: "Versión y actualizaciones",
-                Spark { flame: Flame::Brasa }
+        nav { class: "rail", aria_label: t!("Servers"),
+            button { class: "brand", onclick: move |_| about::show(), title: t!("Version and updates"),
+                Spark { flame: Flame::Ember }
                 span { "bonfire" }
             }
             div { class: "rail-lists",
@@ -190,7 +194,7 @@ fn Rail(page: Page) -> Element {
                         aria_current: if page == Page::Home { "page" },
                         onclick: move |_| open(Page::Home),
                         Icon { svg: icon::HOME }
-                        strong { "Servidores" }
+                        strong { {t!("Servers")} }
                     }
                     ul {
                         for s in grouped(&snap).into_iter().flat_map(|(_, servers)| servers) {
@@ -210,7 +214,7 @@ fn Rail(page: Page) -> Element {
                 }
                 if !snap.guests.is_empty() {
                     section {
-                        h2 { "De tus amigos" }
+                        h2 { {t!("From your friends")} }
                         ul {
                             for g in &snap.guests {
                                 li { key: "{g.id}",
@@ -235,21 +239,21 @@ fn Rail(page: Page) -> Element {
                     aria_current: if page == Page::Create { "page" },
                     onclick: move |_| open(Page::Create),
                     Icon { svg: icon::PLUS }
-                    span { "Crear servidor" }
+                    span { {t!("Create server")} }
                 }
                 button {
                     class: "btn btn-quiet",
                     aria_current: if page == Page::Join { "page" },
                     onclick: move |_| open(Page::Join),
                     Icon { svg: icon::JOIN }
-                    span { "Entrar con un código" }
+                    span { {t!("Join with a code")} }
                 }
             }
         }
     }
 }
 
-/// Lo que el motor quiso contar cuando nadie estaba mirando.
+/// What the engine wanted to say when nobody was looking.
 #[component]
 fn Warnings() -> Element {
     let warnings = SNAP.read().warnings.clone();
@@ -258,8 +262,8 @@ fn Warnings() -> Element {
     }
     rsx! {
         div { class: "page warnings",
-            Notice { bad: true, title: "Algo no salió bien", text: warnings.join("\n"),
-                button { class: "btn btn-s", onclick: move |_| engine().dismiss_warnings(), "Entendido" }
+            Notice { bad: true, title: t!("Something went wrong"), text: warnings.join("\n"),
+                button { class: "btn btn-s", onclick: move |_| engine().dismiss_warnings(), {t!("Got it")} }
             }
         }
     }
@@ -269,7 +273,7 @@ pub fn any_on(snap: &Snapshot) -> bool {
     snap.servers.iter().any(|s| s.phase.alive())
 }
 
-/// Qué se corta si se cierra ahora. Vacío si no hay nada en marcha.
+/// What gets cut off if it closes now. Empty if nothing is running.
 pub fn turning_off(snap: &Snapshot) -> String {
     let on: Vec<&str> = snap.servers.iter().filter(|s| s.phase.alive()).map(|s| s.record.name.as_str()).collect();
     let half = snap.servers.iter().filter(|s| s.phase.idle() && s.job.is_some());
@@ -278,23 +282,24 @@ pub fn turning_off(snap: &Snapshot) -> String {
     let mine: Vec<&str> = snap.guests.iter().filter(|g| g.playing).map(|g| g.name.as_str()).collect();
     let mut told = vec![];
     if !on.is_empty() {
-        let off = if on.len() == 1 { "apaga" } else { "apagan" };
-        told.push(format!("Antes se guarda el mundo y se {off} {}.", words::names(&on, 3)));
+        told.push(t!("First, bonfire saves the world and turns off {names}.", names = words::names(&on, 3)));
     }
     if !half.is_empty() {
-        told.push(format!("Antes se termina lo que se está haciendo en {}.", words::names(&half, 3)));
+        told.push(t!("First, what {names} is doing gets finished.", names = words::names(&half, 3)));
     }
     if !fresh.is_empty() {
-        let stay = if fresh.len() == 1 { "queda" } else { "quedan" };
-        told.push(format!("{} {stay} a medio instalar, y al volver podrás seguir.", words::names(&fresh, 3)));
+        told.push(t!(
+            "The installation of {names} is left half done, and you can go on with it when you come back.",
+            names = words::names(&fresh, 3)
+        ));
     }
     match snap.servers.iter().map(|s| s.players.len()).sum() {
         0 => {}
-        1 => told.push("Hay una persona jugando, y saldrá.".into()),
-        n => told.push(format!("Hay {n} personas jugando, y saldrán.")),
+        1 => told.push(t!("One person is playing, and they will be disconnected.").into()),
+        n => told.push(t!("{n} people are playing, and they will be disconnected.")),
     }
     if !mine.is_empty() {
-        told.push(format!("Estás jugando en {}, y se corta la partida.", words::names(&mine, 2)));
+        told.push(t!("You are playing in {names}, and the game will be cut off.", names = words::names(&mine, 2)));
     }
     told.join(" ")
 }
@@ -303,8 +308,8 @@ fn crowded(snap: &Snapshot) -> bool {
     snap.servers.iter().any(|s| !s.players.is_empty())
 }
 
-/// Al cerrar con algo en marcha se pregunta, salvo que ya se haya elegido qué
-/// hacer; si no hay nada, se cierra sin más.
+/// Closing with something running asks first, unless what to do was already chosen; if there is
+/// nothing, it just closes.
 #[component]
 fn Closing() -> Element {
     let mut asking = use_signal(|| false);
@@ -328,7 +333,7 @@ fn Closing() -> Element {
             }
             match PREFS.peek().on_close {
                 OnClose::Hide if check(tray::hide()).is_some() => {}
-                // Con gente dentro no se apaga sin avisar.
+                // With people inside, it does not turn off without warning.
                 OnClose::Leave if !crowded(&SNAP.peek()) => leave(),
                 _ => {
                     window::show();
@@ -341,7 +346,7 @@ fn Closing() -> Element {
     use_future(|| async {
         loop {
             window::MINIMIZING.notified().await;
-            // Sin el icono no habría cómo volver: se minimiza como siempre.
+            // Without the icon there would be no way back: it minimizes as usual.
             if tray::hide().is_err() {
                 window::minimize();
             }
@@ -362,38 +367,38 @@ fn Closing() -> Element {
         }
     };
     rsx! {
-        Dialog { title: "¿Cerrar bonfire?", onclose: move |_| if !busy() { asking.set(false) },
+        Dialog { title: t!("Close bonfire?"), onclose: move |_| if !busy() { asking.set(false) },
             p { class: "muted", "{turning_off(&SNAP.read())}" }
             if !busy() {
-                p { class: "muted", "{tray::STILL_ON}" }
+                p { class: "muted", {tr(tray::STILL_ON)} }
                 div { class: "field",
                     label { class: "check",
                         input { r#type: "checkbox", checked: always(), onchange: move |e| always.set(e.checked()) }
-                        span { class: "small", "Hacer siempre lo que elija ahora. Se cambia en Ajustes." }
+                        span { class: "small", {t!("Always do what I choose now. It can be changed in Settings.")} }
                     }
                 }
             }
             div { class: "row row-end",
-                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| asking.set(false), "Cancelar" }
+                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| asking.set(false), {t!("Cancel")} }
                 button { r#type: "button", class: "btn", aria_busy: busy(),
                     onclick: move |_| {
                         choose(OnClose::Leave);
                         leave();
                     },
-                    if busy() { "Guardando" Wait {} } else if own { "Apagar y cerrar" } else { "Cerrar" }
+                    if busy() { {t!("Saving")} Wait {} } else if own { {t!("Turn off and close")} } else { {t!("Close")} }
                 }
                 if !busy() {
                     button { r#type: "button", class: "btn btn-main",
                         onclick: move |_| {
                             choose(OnClose::Hide);
                             asking.set(false);
-                            // Que el diálogo se quite antes de que la página se pare.
+                            // Let the dialog go away before the page stops.
                             spawn(async {
                                 sleep(Duration::from_millis(60)).await;
                                 _ = check(tray::hide());
                             });
                         },
-                        "{tray::HIDE}"
+                        {tr(tray::HIDE)}
                     }
                 }
             }

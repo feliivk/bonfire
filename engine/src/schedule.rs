@@ -1,15 +1,15 @@
-//! El horario en que un servidor se enciende y se apaga solo.
+//! The schedule on which a server turns on and off by itself.
 
 use chrono::{Datelike, Days, Duration, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Schedule {
-    /// De lunes a domingo: los días en que se enciende.
+    /// Monday to Sunday: the days it turns on.
     pub days: [bool; 7],
-    /// Minutos desde medianoche.
+    /// Minutes since midnight.
     pub on: u16,
-    /// Si es menor que `on`, se apaga de madrugada, al día siguiente.
+    /// If it is less than `on`, it turns off in the early hours, the next day.
     pub off: u16,
 }
 
@@ -31,7 +31,8 @@ impl Schedule {
             .flat_map(move |on| [Event { at: on, on: true }, Event { at: on + length, on: false }])
     }
 
-    /// Lo último que debió pasar. Si se enciende justo al apagarse, gana encender.
+    /// The last thing that should have happened. If it turns on right as it turns off, turning on
+    /// wins.
     pub fn last(&self, now: NaiveDateTime) -> Option<Event> {
         self.events(now).filter(|e| e.at <= now).max_by_key(|e| (e.at, e.on))
     }
@@ -47,13 +48,13 @@ mod tests {
     use chrono::NaiveDate;
 
     fn at(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
-        // El 21 de diciembre de 2026 es lunes.
+        // December 21, 2026 is a Monday.
         NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(hour, minute, 0).unwrap()
     }
 
     #[test]
-    fn cruza_la_medianoche() {
-        // Viernes y sábado, de 19:00 a 01:00.
+    fn crosses_midnight() {
+        // Friday and Saturday, from 19:00 to 01:00.
         let s = Schedule { days: [false, false, false, false, true, true, false], on: 19 * 60, off: 60 };
         assert_eq!(s.last(at(25, 18, 59)), Some(Event { at: at(20, 1, 0), on: false }));
         assert_eq!(s.last(at(25, 19, 0)), Some(Event { at: at(25, 19, 0), on: true }));
@@ -64,7 +65,7 @@ mod tests {
     }
 
     #[test]
-    fn sin_dias_no_hace_nada_y_todo_el_dia_no_se_apaga() {
+    fn no_days_does_nothing_and_all_day_never_turns_off() {
         let never = Schedule { days: [false; 7], on: 0, off: 0 };
         assert_eq!((never.last(at(21, 9, 0)), never.next(at(21, 9, 0))), (None, None));
         let always = Schedule { days: [true; 7], on: 0, off: 0 };

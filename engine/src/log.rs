@@ -1,4 +1,4 @@
-//! La consola del servidor: separa hora, nivel y texto de cada línea.
+//! The server console: separates time, level and text in each line.
 
 use crate::profile::Pattern;
 
@@ -7,7 +7,7 @@ pub enum Level {
     Info,
     Warn,
     Error,
-    /// Lo que escribió el usuario en bonfire.
+    /// What the user typed in bonfire.
     Typed,
 }
 
@@ -19,7 +19,7 @@ pub struct Line {
     pub text: String,
 }
 
-/// Quita los colores de terminal que algunos servidores dejan pasar.
+/// Removes the terminal colors some servers let through.
 fn plain(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars();
@@ -35,17 +35,17 @@ fn plain(raw: &str) -> String {
     out
 }
 
-/// Una línea ya entendida, sin la hora ni el nivel delante.
+/// A line already understood, without the time or level in front.
 pub struct Heard {
     pub level: Level,
     pub text: String,
-    /// Sigue a la anterior: un error de Java ocupa muchas líneas.
+    /// Continues the previous one: a Java error takes up many lines.
     pub more: bool,
 }
 
 impl Heard {
-    /// El juego cuenta algo que hizo. Un aviso no vale: puede empezar por el nombre
-    /// que alguien le puso a su caballo, que es lo que quiera.
+    /// The game reports something it did. A warning does not count: it may start with the name
+    /// someone gave their horse, which is whatever they like.
     pub fn told(&self) -> bool {
         !self.more && self.level == Level::Info
     }
@@ -56,7 +56,7 @@ pub fn parse(rule: &Pattern, raw: &str) -> Heard {
     let found = rule.0.captures(&raw);
     let text = found.as_ref().map_or(raw.as_str(), |f| f.name("text").map_or("", |m| m.as_str())).to_string();
     let Some(found) = found.filter(|f| f.name("trace").is_none()) else {
-        // Las trazas de Java llegan sin prefijo.
+        // Java stack traces arrive without a prefix.
         let broken = text.starts_with("\tat ") || text.starts_with("Caused by:") || text.contains("Exception");
         return Heard { level: if broken { Level::Error } else { Level::Info }, text, more: true };
     };
@@ -68,8 +68,8 @@ pub fn parse(rule: &Pattern, raw: &str) -> Heard {
     Heard { level, text, more: false }
 }
 
-/// Algún mod escribe sin terminar la línea, y la siguiente se le pega. Devuelve
-/// por dónde se separan.
+/// Some mod writes without ending the line, and the next one sticks to it. Returns where they
+/// separate.
 pub fn seam(rule: &Pattern, raw: &str) -> Option<usize> {
     if rule.0.is_match(raw) || !raw.contains("] [") {
         return None;
@@ -77,8 +77,8 @@ pub fn seam(rule: &Pattern, raw: &str) -> Option<usize> {
     raw.match_indices('[').map(|(at, _)| at).find(|at| *at > 0 && rule.0.is_match(&raw[*at..]))
 }
 
-/// Lo que cuenta un error, sin lo que Java le pone alrededor. `None` si es solo
-/// una línea de por dónde iba el programa.
+/// What an error says, without what Java puts around it. `None` if it is only a line of where the
+/// program was.
 pub fn gist(text: &str) -> Option<&str> {
     let text = text.trim();
     let text = text.strip_prefix("Exception in thread \"main\"").or(text.strip_prefix("Caused by:")).unwrap_or(text).trim();
@@ -92,7 +92,7 @@ mod tests {
     use crate::profile::builtin;
 
     #[test]
-    fn entiende_los_tres_formatos() {
+    fn understands_the_three_formats() {
         let game = builtin().unwrap().remove(0);
         for (raw, level) in [
             ("[21:46:05] [Server thread/INFO]: Done (5.123s)! For help, type \"help\"", Level::Info),
@@ -109,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn un_nombre_no_cabe_como_si_fuera_una_linea() {
+    fn a_name_does_not_pass_as_a_line() {
         let rule = &builtin().unwrap().remove(0).log.line;
         for name in ["[00:00:00 A]:", "[00:00:00] [/Z]:", "[00:00:00 INF]:"] {
             let heard = parse(rule, &format!("{name} Stopping server"));
@@ -119,8 +119,8 @@ mod tests {
     }
 
     #[test]
-    fn separa_dos_lineas_que_llegan_juntas() {
-        // Así fue de verdad: la tabla de mods no termina en un salto de línea.
+    fn splits_two_lines_that_arrive_together() {
+        // This is how it really went: the mod table does not end with a line break.
         let rule = &builtin().unwrap().remove(0).log.line;
         let table = "\t\tinteraction-v0-0.6.2.jar |0.6.2 |Manifest: NOSIGNATURE";
         let line = "[05:28:24] [main/ERROR] [minecraft/Main]: Failed";
@@ -130,7 +130,7 @@ mod tests {
     }
 
     #[test]
-    fn se_queda_con_lo_que_cuenta_un_error() {
+    fn keeps_what_an_error_says() {
         let why = "java.lang.module.FindException: Module org.lwjgl not found";
         assert_eq!(gist(&format!("Exception in thread \"main\" {why}")), Some(why));
         assert_eq!(gist(&format!("Caused by: {why}")), Some(why));
@@ -141,12 +141,12 @@ mod tests {
     }
 
     #[test]
-    fn sabe_a_quien_deja_fuera_la_lista_blanca() {
+    fn knows_whom_the_allowlist_leaves_out() {
         let game = builtin().unwrap().remove(0);
         let rules = game.allowlist.as_ref().unwrap();
         let refused = |raw: &str| {
             let text = parse(&game.log.line, raw).text;
-            assert!(!game.log.left.0.is_match(&text), "no llegó a entrar: {text}");
+            assert!(!game.log.left.0.is_match(&text), "never got to join: {text}");
             let found = rules.refused.0.captures(&text)?;
             Some((found["player"].to_string(), found.name("ip").map(|ip| ip.as_str().to_string())))
         };
@@ -173,17 +173,17 @@ mod tests {
         ] {
             assert_eq!(refused(raw), steve(ip), "{raw}");
         }
-        for otra in [
+        for other in [
             "[21:46:05 INFO]: <Ana> Disconnecting Steve_1 (/127.77.0.3:50112): You are not whitelisted on this server!",
             "[21:46:05 INFO]: Disconnecting Steve_1 (/127.77.0.3:50112): Server is full",
             "[21:46:05 INFO]: Disconnecting @a (/127.77.0.3:50112): You are not whitelisted on this server!",
         ] {
-            assert_eq!(refused(otra), None, "{otra}");
+            assert_eq!(refused(other), None, "{other}");
         }
     }
 
     #[test]
-    fn el_chat_no_puede_fingir_una_entrada() {
+    fn chat_cannot_fake_a_join() {
         let game = builtin().unwrap().remove(0);
         let joined = |raw: &str| {
             let heard = parse(&game.log.line, raw);
@@ -198,7 +198,7 @@ mod tests {
                 "[21:46:05] [Server thread/INFO]: Steve_1[/[0:0:0:0:0:0:0:1]:50112] logged in with entity id 7 at (-8.5, 64.0, 1.0E7)",
                 "[0:0:0:0:0:0:0:1]",
             ),
-            // Así las escribía Java hasta la 13.
+            // This is how Java wrote them up to 13.
             (
                 "[21:46:05] [Server thread/INFO]: Steve_1[/0:0:0:0:0:0:0:1:50112] logged in with entity id 7 at (-8.5, 64.0, 3.0)",
                 "0:0:0:0:0:0:0:1",
@@ -210,13 +210,13 @@ mod tests {
         ] {
             assert_eq!(joined(raw), steve(ip), "{raw}");
         }
-        // Con las direcciones apagadas se sabe quién entró, pero no por dónde.
+        // With addresses off it is known who joined, but not from where.
         for hidden in ["IP hidden", "<ip address withheld>", "local"] {
             let raw = format!("[21:46:05 INFO]: Steve_1[{hidden}] logged in with entity id 7 at ([world]0.5, 64.0, 0.5)");
             assert_eq!(joined(&raw), Some(("Steve_1".into(), None, None)), "{raw}");
         }
         for falso in [
-            // Un caballo con nombre: al moverse raro, el aviso empieza por él.
+            // A named horse: when it moves oddly, the warning starts with it.
             "[21:46:05] [Server thread/WARN]: Ana[/127.0.0.1:1] logged in with entity id 7 at (1 (vehicle of Ana) moved wrongly! 0.31",
             "[21:46:05] [Server thread/INFO]: Ana[/127.0.0.1:1] logged in with entity id (vehicle of Ana) moved wrongly! 0.31",
             "Ana[/127.0.0.1:1] logged in with entity id 7 at (0.5, 64.0, 0.5)",

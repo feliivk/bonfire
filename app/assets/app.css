@@ -16,19 +16,18 @@ h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 button, input, select, textarea { font: inherit; color: inherit; margin: 0; }
 img { display: block; image-rendering: pixelated; -webkit-user-drag: none; }
-img[src*="/foto-"] { image-rendering: auto; object-fit: cover; }
+img[src*="/photo-"] { image-rendering: auto; object-fit: cover; }
 
-/* ── Letras ────────────────────────────────────────────────────
- * Tres familias, dos pesos y seis papeles. Cada cosa tiene el suyo aquí, y en
- * el resto del archivo no se vuelve a hablar de letras:
+/* ── Type ────────────────────────────────────────────────────────
+ * Three families, two weights and six roles. Each thing has its own here, and type
+ * is not discussed again in the rest of the file:
  *
- *   Título   Departure Mono, 22, 33 o 44 px   páginas, secciones y direcciones
- *   Rótulo   Departure Mono, 11 px            los nombres dentro del dibujo
- *   Nombre   Instrument Sans fuerte, 16 px    lo que se pulsa, se elige o se rellena
- *   Texto    Instrument Sans, 16 px           todo lo demás
- *   Detalle  Instrument Sans, 14 px           explicaciones, estados, datos y fechas
- *   Exacto   Cascadia Mono, 14 px             códigos, rutas, órdenes y registros
- */
+ *   Title     Departure Mono, 22, 33 or 44 px  pages, sections and addresses
+ *   Label     Departure Mono, 11 px            the names inside the drawing
+ *   Name      Instrument Sans bold, 16 px      what gets pressed, chosen or filled in
+ *   Text      Instrument Sans, 16 px           everything else
+ *   Detail    Instrument Sans, 14 px           explanations, states, data and dates
+ *   Exact     Cascadia Mono, 14 px             codes, paths, commands and logs */
 
 h1, h2, legend, .brand, .address, .camp-more {
   font: var(--weight-text) var(--text-lg) / 1.2 var(--font-display);
@@ -36,7 +35,7 @@ h1, h2, legend, .brand, .address, .camp-more {
   min-width: 0;
 }
 h1 { font-size: var(--text-xl); line-height: 1.15; }
-h1[data-long=mucho] { font-size: var(--text-lg); line-height: 1.2; }
+h1[data-long=very] { font-size: var(--text-lg); line-height: 1.2; }
 @container stage (max-width: 56rem) { h1[data-long] { font-size: var(--text-lg); line-height: 1.2; } }
 .welcome h1 { font-size: var(--text-2xl); line-height: 1.1; text-wrap: balance; }
 
@@ -71,7 +70,7 @@ summary::marker { color: var(--color-muted); }
 .icon { display: inline-grid; flex: none; width: 1.25rem; height: 1.25rem; }
 .icon svg { width: 100%; height: 100%; }
 
-/* ── Armazón ───────────────────────────────────────────────── */
+/* ── Frame ─────────────────────────────────────────────────────── */
 
 .app {
   display: grid;
@@ -87,7 +86,7 @@ summary::marker { color: var(--color-muted); }
   overflow: hidden auto;
 }
 
-/* Lo que se lee y se toca comparte el borde derecho, por ancha que sea la ventana. */
+/* What is read and what is touched share the right edge, however wide the window is. */
 .page > * { width: 100%; max-width: var(--measure); }
 
 .page {
@@ -115,7 +114,7 @@ summary::marker { color: var(--color-muted); }
 .row-apart { justify-content: space-between; }
 .spread { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-md); }
 
-/* ── Riel ──────────────────────────────────────────────────── */
+/* ── Rail ──────────────────────────────────────────────────────── */
 
 .rail {
   display: flex;
@@ -189,7 +188,7 @@ summary::marker { color: var(--color-muted); }
 }
 .rail-actions .btn { justify-content: flex-start; }
 
-/* ── Fuego pequeño ─────────────────────────────────────────── */
+/* ── Small fire ────────────────────────────────────────────────── */
 
 .spark { width: 24px; height: 30px; overflow: hidden; }
 .spark div {
@@ -204,10 +203,10 @@ summary::marker { color: var(--color-muted); }
 
 @keyframes burn { to { transform: translateX(-100%); } }
 
-/* Quien prefiera el fuego quieto. */
+/* For whoever prefers the fire still. */
 [data-still] :is(.fire div, .spark div, .ebb b i, .camp-air) { animation: none; }
 
-/* ── La escena ─────────────────────────────────────────────── */
+/* ── The scene ─────────────────────────────────────────────────── */
 
 .camp {
   --px: var(--px-s);
@@ -228,8 +227,8 @@ summary::marker { color: var(--color-muted); }
   height: calc(84 * var(--px));
   margin-left: calc(-480 * var(--px));
 }
-/* Con menos sitio se corre a la izquierda, para que los botones no tapen la luna,
- * pero sin meterse debajo del nombre. */
+/* With less room it moves to the left, so the buttons do not cover the moon,
+ * but without getting under the name. */
 .camp:has(.camp-head > *) .camp-land { left: round(min(50%, 100% - 140 * var(--px)), 1px); }
 @supports (left: anchor(--camp-row left)) {
   .camp:has(.row) .camp-land { left: round(min(50%, max(anchor(--camp-row left, 100%) - 68 * var(--px), anchor(--camp-name right, 0%) + 18 * var(--px))), 1px); }
@@ -265,8 +264,8 @@ summary::marker { color: var(--color-muted); }
 }
 :is(.camp, .den)[data-light="low"] .fire div { background-image: var(--pic-ember); }
 
-/* Nieve o pétalos, por delante de todo. Avanza a píxeles enteros, como el fuego,
- * y sobra una hoja por arriba y otra al lado para que no se acabe nunca. */
+/* Snow or petals, in front of everything. It moves by whole pixels, like the fire,
+ * and there is a spare sheet above and another to the side so it never runs out. */
 .camp-air {
   --drift: 0;
   position: absolute;
@@ -324,20 +323,20 @@ summary::marker { color: var(--color-muted); }
 .camp-title { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .camp-title img { flex: none; width: 48px; height: 48px; }
 .camp-head > .row { flex: none; flex-wrap: nowrap; anchor-name: --camp-row; }
-/* Sin un nombre al otro lado, el botón se queda a la derecha igual. */
+/* Without a name on the other side, the button stays on the right anyway. */
 .camp-head > .btn:only-child { margin-left: auto; }
 .camp-head .btn-icon { width: var(--control); }
 
 .camp-name > .status { max-width: 26rem; }
 
-/* El mismo claro visto desde lejos: del suelo a la punta de la llama. `--half` es
- * lo que ocupa a cada lado del fuego quien está sentado. */
+/* The same clearing seen from far away: from the ground to the tip of the flame. `--half` is
+ * what whoever is sitting takes up on each side of the fire. */
 .camp[data-small] { --px: var(--px-xs); --seats: 1; --half: calc((19 + 24 * var(--seats)) * var(--px)); height: calc(48 * var(--px)); min-height: 0; }
 .camp[data-small] .camp-land { bottom: calc(-10 * var(--px)); left: 50%; }
-/* Aquí el nombre va sobre el suelo, que puede ser nieve: lo de debajo se apaga. */
+/* Here the name goes over the ground, which may be snow: what is underneath is dimmed. */
 .camp-shade { display: none; position: absolute; inset: 0; background: linear-gradient(90deg, var(--color-night) 43%, transparent 47%); opacity: 0.6; }
 .camp[data-small] .camp-shade { display: block; }
-/* En el centro si cabe y, si no, en el hueco entre el nombre y los botones. */
+/* In the center if it fits and, if not, in the gap between the name and the buttons. */
 @supports (left: anchor(--camp-row left)) {
   .camp[data-small] .camp-land { left: round(min(max(50%, anchor(--camp-name right, 50%) + var(--half)), anchor(--camp-row left, 100%) - var(--half)), 1px); }
 }
@@ -347,7 +346,7 @@ summary::marker { color: var(--color-muted); }
 .camp[data-small] .status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .camp[data-small] .camp-title img { width: 32px; height: 32px; }
 .camp[data-small] h1 { overflow: hidden; font-size: var(--text-lg); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-/* Lo que está haciendo ya dice cómo está. */
+/* What it is doing already says how it is. */
 .camp[data-small] .camp-name:has(.progress) > .status { display: none; }
 .status { display: flex; align-items: baseline; gap: var(--space-xs); color: var(--color-ink-2); }
 .status i {
@@ -362,7 +361,7 @@ summary::marker { color: var(--color-muted); }
 .status[data-tone="busy"] i { background: var(--color-warn); }
 .status[data-tone="bad"] i { background: var(--color-error); }
 
-/* ── Tus servidores ────────────────────────────────────────── */
+/* ── Your servers ──────────────────────────────────────────────── */
 
 .group { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
 .group-head { display: flex; align-items: center; gap: var(--space-2xs); margin-left: calc(-1 * var(--space-2xs)); }
@@ -381,7 +380,7 @@ summary::marker { color: var(--color-muted); }
   text-align: left;
   cursor: pointer;
 }
-/* Un nombre largo se corta, para que siga cabiendo en una línea. */
+/* A long name is cut off, so it still fits on one line. */
 .group-name > [title] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-name .icon { color: var(--color-ink-2); transition: transform var(--dur-hover) var(--ease-out); }
 .group-name[aria-expanded="false"] .icon { transform: rotate(-90deg); }
@@ -417,7 +416,7 @@ summary::marker { color: var(--color-muted); }
 .tile-foot .btn[data-on] { color: var(--color-accent); }
 .tile > .track { position: absolute; inset: auto 0 0; }
 
-/* El mismo sitio, visto desde lejos. */
+/* The same place, seen from far away. */
 .den {
   --px: var(--px-xs);
   position: relative;
@@ -428,14 +427,14 @@ summary::marker { color: var(--color-muted); }
 .den .camper span { display: none; }
 .den-icon { position: absolute; left: var(--space-xs); top: var(--space-xs); width: 48px; height: 48px; padding: var(--space-2xs); border-radius: var(--radius-control); corner-shape: notch; background: var(--color-night); }
 
-/* ── Menú ──────────────────────────────────────────────────── */
+/* ── Menu ──────────────────────────────────────────────────────── */
 
 .menu-veil { position: fixed; inset: 0; z-index: 20; }
 .menu {
   --width: 16rem;
   position: fixed;
   left: clamp(var(--space-xs), var(--x), 100vw - var(--width) - var(--space-xs));
-  /* Lo de más es lo que ocupan las rayas y el borde. */
+  /* The extra is what the lines and the border take up. */
   top: clamp(var(--space-xs), var(--y), 100vh - var(--rows) * var(--control-s) - var(--space-xl));
   z-index: 21;
   display: flex;
@@ -469,7 +468,7 @@ summary::marker { color: var(--color-muted); }
 .menu button:disabled { opacity: 0.45; cursor: not-allowed; }
 .menu-line { height: var(--rule-hair); margin: var(--space-2xs) var(--space-xs); background: var(--color-rule-2); opacity: 0.5; }
 
-/* ── Pestañas ──────────────────────────────────────────────── */
+/* ── Tabs ──────────────────────────────────────────────────────── */
 
 .tabs {
   position: sticky;
@@ -509,7 +508,7 @@ summary::marker { color: var(--color-muted); }
 .tab[aria-current]::after { opacity: 1; }
 .tab:focus-visible { outline-offset: -4px; }
 
-/* ── Botones ───────────────────────────────────────────────── */
+/* ── Buttons ───────────────────────────────────────────────────── */
 
 .btn {
   display: inline-flex;
@@ -553,14 +552,14 @@ summary::marker { color: var(--color-muted); }
 button.link { padding: 0; border: 0; background: transparent; }
 .link-whole { white-space: nowrap; }
 
-/* Tres píxeles que se encienden por turnos. */
+/* Three pixels that light up in turns. */
 .wait { display: inline-flex; gap: var(--space-2xs); }
 .wait i { width: 5px; height: 5px; background: currentColor; animation: wait 900ms steps(1) infinite; }
 .wait i:nth-child(2) { animation-delay: 300ms; }
 .wait i:nth-child(3) { animation-delay: 600ms; }
 @keyframes wait { 0%, 100% { opacity: 1; } 34% { opacity: 0.25; } }
 
-/* El fuego de la lista, que se hunde de dos en dos píxeles del dibujo y suelta humo. */
+/* The list's fire, which sinks two drawing pixels at a time and gives off smoke. */
 .ebb { position: relative; flex: none; width: 24px; height: 30px; overflow: clip; }
 .ebb b { position: absolute; inset: 0; overflow: clip; animation: ebb 2400ms steps(1) infinite; }
 .ebb b i { display: block; width: 288px; height: 30px; background: var(--pic-spark) 0 0 / 100% 100%; image-rendering: pixelated; animation: burn var(--dur-fire) steps(12) infinite; }
@@ -569,7 +568,7 @@ button.link { padding: 0; border: 0; background: transparent; }
 @keyframes ebb { 0% { transform: none; } 16% { transform: translateY(8px); } 30% { transform: translateY(16px); } 44% { transform: translateY(24px); } 56%, 100% { transform: translateY(30px); } }
 @keyframes smoke { 0% { opacity: 0; } 34% { opacity: 0.8; transform: translateY(-4px); } 46% { opacity: 0.6; transform: translateY(-10px); } 58% { opacity: 0.4; transform: translateY(-16px); } 70% { opacity: 0.2; transform: translateY(-22px); } 82%, 100% { opacity: 0; } }
 
-/* ── Campos ────────────────────────────────────────────────── */
+/* ── Fields ────────────────────────────────────────────────────── */
 
 .field { display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; }
 .field .help { min-height: 1lh; color: var(--color-ink-2); }
@@ -630,7 +629,7 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
   background: var(--color-night);
   transition: transform var(--dur-hover) var(--ease-out);
 }
-/* El dedo o el ratón aciertan aunque caigan un poco fuera. */
+/* A finger or the mouse hits even if it lands a little outside. */
 .switch::after { content: ""; position: absolute; inset: -0.6rem -0.25rem; }
 .switch:checked { background: var(--color-accent); }
 .switch:checked::before { transform: translateX(1.375rem); }
@@ -667,7 +666,7 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .stepper { display: inline-flex; align-items: center; gap: var(--space-2xs); }
 .stepper .input { width: 4.25rem; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; }
 .stepper .input::-webkit-inner-spin-button { appearance: none; }
-/* Sin botones, ocupa lo mismo que con ellos. */
+/* Without buttons, it takes up the same as with them. */
 .stepper:not(:has(.btn)) .input { width: calc(4.25rem + 2 * (var(--control) + var(--space-2xs))); }
 .stepper .btn { width: var(--control); padding: 0; }
 .stepper .unit { min-width: 3.25rem; padding-left: var(--space-2xs); color: var(--color-ink-2); }
@@ -701,7 +700,7 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
   background: var(--color-night);
   cursor: pointer;
 }
-/* Una marca de ocho píxeles de lado. */
+/* A mark eight pixels on a side. */
 .check input::before {
   content: "";
   position: absolute;
@@ -714,7 +713,7 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .check input:checked::before { opacity: 1; }
 .check input[aria-invalid="true"]:not(:checked) { border-color: var(--color-error); }
 
-/* Opciones con explicación, una por línea. */
+/* Options with an explanation, one per line. */
 .options { display: flex; flex-direction: column; border-block: var(--rule-hair) solid var(--color-rule); }
 .option {
   position: relative;
@@ -751,7 +750,7 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .flames input:focus-visible { outline-offset: 0; }
 .flames label:has(:checked) { background: var(--color-paper-3); box-shadow: inset 0 -3px var(--color-accent); }
 
-/* Son seis: o en una fila o en dos iguales, nunca cinco y uno. */
+/* There are six: either in one row or in two equal ones, never five and one. */
 .lands { container-type: inline-size; }
 .lands > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2xs); }
 @container (min-width: 26rem) { .lands > div { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
@@ -759,11 +758,11 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .lands input { appearance: none; position: absolute; inset: 0; z-index: 1; border-radius: var(--radius-control); cursor: pointer; }
 .lands input:focus-visible { outline-offset: -2px; }
 .lands img { width: calc(240 * var(--px-2xs)); max-width: none; margin-top: calc(-8 * var(--px-2xs)); }
-/* La raya va encima de la imagen, no debajo. */
+/* The line goes over the image, not under it. */
 .lands input:checked { box-shadow: inset 0 -3px var(--color-accent); }
 .lands label:not(:has(:checked)) img { opacity: 0.72; }
 
-/* Un campo que busca mientras se escribe. */
+/* A field that searches while typing. */
 .search { position: relative; }
 .search .icon { position: absolute; left: var(--space-sm); top: calc((var(--control) - 1.25rem) / 2); color: var(--color-muted); pointer-events: none; z-index: 1; }
 .search .input { padding-left: calc(var(--space-sm) + 1.25rem + var(--space-xs)); }
@@ -798,9 +797,9 @@ input[type="time"].input { width: 9rem; font-variant-numeric: tabular-nums; }
 .looks img.smooth { image-rendering: auto; object-fit: cover; }
 .looks label:has(:checked) { background: var(--color-paper-3); box-shadow: inset 0 -3px var(--color-accent); }
 
-/* ── Buscar y elegir ───────────────────────────────────────── */
+/* ── Search and choose ─────────────────────────────────────────── */
 
-/* Un icono de fuera. Mientras llega, o si no llega, se ve el nuestro. */
+/* An icon from outside. While it arrives, or if it does not, ours is shown. */
 .pic { position: relative; display: grid; flex: none; place-items: center; width: 3rem; height: 3rem; overflow: hidden; border-radius: var(--radius-control); corner-shape: notch; background: var(--color-night); color: var(--color-muted); }
 .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: auto; }
 .pic[data-pixels] img { image-rendering: pixelated; }
@@ -827,7 +826,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .hit-facts { color: var(--color-muted); }
 .hit-side { display: grid; justify-items: end; color: var(--color-muted); white-space: nowrap; }
 .hit-side span:first-child { color: var(--color-ink-2); }
-/* Uno que está pero no sirve: dice por qué. */
+/* One that is there but does not work: it says why. */
 .hit[data-off] :is(.pic, strong) { opacity: 0.55; }
 .hit[data-off] .hit-about { white-space: normal; }
 
@@ -840,13 +839,13 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .prose h3:not(:first-child) { margin-top: var(--space-xs); }
 .prose ul, .news, .missing { display: flex; flex-direction: column; gap: var(--space-2xs); padding-left: var(--space-md); }
 .prose li, .news li, .missing li { list-style: square; }
-/* El botón de actualizar tiene que verse sin bajar, y el diálogo entero también si cabe. */
+/* The update button has to be visible without scrolling down, and the whole dialog too if it fits. */
 .news { max-height: clamp(7rem, min(80vh, 40rem) - 28rem, 14rem); padding-right: var(--space-sm); overflow: hidden auto; }
 .prose li::marker, .news li::marker, .missing li::marker { color: var(--color-muted); }
 .sheet-page { display: flex; flex-direction: column; gap: var(--space-md); max-height: 19rem; overflow: hidden auto; padding: var(--space-md); border-radius: var(--radius-control); corner-shape: notch; background: var(--color-paper); }
 .sheet-page:focus-visible { outline-offset: -2px; }
 
-/* ── Los mods de un servidor ───────────────────────────────── */
+/* ── A server's mods ───────────────────────────────────────────── */
 
 .mods { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .mods th { position: sticky; top: 3.25rem; z-index: 1; height: var(--control); padding: 0; background: var(--color-paper); color: var(--color-ink-2); text-align: left; white-space: nowrap; box-shadow: inset 0 calc(-1 * var(--rule-hair)) var(--color-rule); }
@@ -883,7 +882,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .mod-open > strong:has(+ span:empty) { grid-row: 1 / 3; align-self: center; }
 .mods [data-off] :is(.pic, strong) { opacity: 0.55; }
 
-/* ── Avisos dentro de la página ────────────────────────────── */
+/* ── Notices inside the page ───────────────────────────────────── */
 
 .notice {
   display: grid;
@@ -907,7 +906,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .track { height: 6px; overflow: hidden; background: var(--color-paper-3); }
 .track i { display: block; height: 100%; background: var(--color-accent); transform-origin: left; transform: scaleX(var(--done)); }
 
-/* ── Listas ────────────────────────────────────────────────── */
+/* ── Lists ─────────────────────────────────────────────────────── */
 
 .list { display: flex; flex-direction: column; border-top: var(--rule-hair) solid var(--color-rule); }
 .list > li { border-bottom: var(--rule-hair) solid var(--color-rule); }
@@ -951,7 +950,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .setting > .input { width: 20rem; }
 .setting > .stack-s, .setting > .order { width: 20rem; }
 .chosen { color: var(--color-ink-2); }
-/* En la columna estrecha, el control va debajo de lo que explica. */
+/* In the narrow column, the control goes under what it explains. */
 .aside .setting:not([data-switch]), .form .setting:not([data-switch]) { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-md); }
 .form .setting > .input { width: 100%; }
 .aside .setting > .select, .form .setting > .select { width: 12rem; }
@@ -982,12 +981,12 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .events time { color: var(--color-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .aside { display: flex; flex-direction: column; gap: var(--space-lg); min-width: 0; }
-/* A la altura del título de la otra columna, que lleva un botón al lado. */
+/* At the height of the other column's title, which has a button next to it. */
 .level { min-height: var(--control); align-content: center; }
 .aside section { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
 .aside section + section { padding-top: var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); }
 
-/* ── Ajustes ───────────────────────────────────────────────── */
+/* ── Settings ──────────────────────────────────────────────────── */
 
 .settings { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: var(--space-xl); align-items: start; }
 .sections { position: sticky; top: calc(3.25rem + var(--space-lg)); display: flex; flex-direction: column; gap: var(--space-3xs); margin-left: calc(-1 * var(--space-sm)); }
@@ -1026,7 +1025,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .days input:checked + span { background: var(--color-accent); color: var(--color-on-accent); }
 .days input:focus-visible + span { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
-/* ── Consola ───────────────────────────────────────────────── */
+/* ── Console ───────────────────────────────────────────────────── */
 
 .page:has(> .console) { padding-bottom: var(--space-lg); }
 .console { flex: 1; display: flex; flex-direction: column; gap: var(--space-sm); min-height: 22rem; }
@@ -1044,7 +1043,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   cursor: text;
 }
 .log [data-time] { position: relative; padding-left: 4.75rem; overflow-wrap: anywhere; white-space: pre-wrap; }
-/* La hora se ve, pero no es texto: ni se elige ni se copia con su renglón. */
+/* The time is visible, but it is not text: it is neither selected nor copied with its line. */
 .log [data-time]::before { content: attr(data-time); position: absolute; left: 0; color: var(--color-muted); }
 .log [data-level="warn"] span { color: var(--color-warn); }
 .log [data-level="error"] span { color: var(--color-error); }
@@ -1052,7 +1051,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .log-empty { margin: auto; color: var(--color-ink-2); font: var(--weight-text) var(--text-base) / 1.5 var(--font-body); text-align: center; }
 .order { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-xs); }
 
-/* ── Crear, entrar y portada ───────────────────────────────── */
+/* ── Create, join and home ─────────────────────────────────────── */
 
 .create { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(16rem, 1fr); gap: var(--space-2xl); align-items: start; }
 .create fieldset { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
@@ -1074,7 +1073,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .welcome .stack { gap: var(--space-lg); }
 
 .capped { max-height: min(18rem, 40vh); overflow: hidden auto; }
-/* Lo que se abre al elegir una opción, separado de la lista de opciones. */
+/* What opens on choosing an option, separated from the list of options. */
 .options + .stack { margin-top: var(--space-md); }
 
 .join { display: flex; flex-direction: column; gap: var(--space-md); align-self: center; padding-top: var(--space-lg); text-align: center; }
@@ -1082,7 +1081,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 
 .page.warnings { flex: none; padding-block: var(--space-md) 0; }
 
-/* ── Ventanas y avisos ─────────────────────────────────────── */
+/* ── Windows and notices ───────────────────────────────────────── */
 
 .dialog {
   position: fixed;
@@ -1108,7 +1107,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .dialog::backdrop { background: var(--color-backdrop); }
 @starting-style {
   .dialog[open] { opacity: 0; transform: translateY(8px); }
-  /* Mientras el diálogo se mueve, lo que va fijo se coloca dentro de él. */
+  /* While the dialog moves, what is fixed is placed inside it. */
   .dialog > .toasts { opacity: 0; }
 }
 .dialog > .toasts { transition: opacity 0s var(--dur-dialog); }
@@ -1140,14 +1139,14 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 .toast[data-good] > .icon { color: var(--color-ok); }
 .toast p { padding: var(--space-xs) 0; max-height: 12rem; overflow: hidden auto; overflow-wrap: anywhere; user-select: text; }
 
-/* ── Al pulsar ─────────────────────────────────────────────── */
+/* ── On press ──────────────────────────────────────────────────── */
 
 :is(.place, .brand, .tab, .person, .link, .option, .check, .sections button, .more summary, .flames label, .lands label, .days label, .segments label, .looks label,
   .tile-open, .group-name, .chip, button.hit, .mod-open, .mods th button):active:not(:has(:disabled)),
 :is(.switch, .select):active:not(:disabled) { opacity: 0.8; }
 .range:active::-webkit-slider-thumb { background: var(--color-ink-2); }
 
-/* ── Ratón ─────────────────────────────────────────────────── */
+/* ── Mouse ─────────────────────────────────────────────────────── */
 
 @media (hover: hover) {
   .btn:hover:not(:disabled, [aria-busy="true"]) { background: color-mix(in oklch, var(--color-paper-3), var(--color-ink) 9%); }
@@ -1174,7 +1173,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .link:hover { text-decoration-color: currentColor; }
 }
 
-/* ── Tamaños ───────────────────────────────────────────────── */
+/* ── Sizes ─────────────────────────────────────────────────────── */
 
 @container stage (min-width: 1400px) { .camp { --px: var(--px-m); } }
 @container stage (min-width: 1880px) { .camp { --px: var(--px-l); } }
@@ -1193,7 +1192,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 }
 
 @container stage (max-width: 860px) {
-  /* Sin sitio para las columnas, los datos van debajo del nombre. */
+  /* Without room for the columns, the data goes under the name. */
   .mods, .mods tbody { display: block; }
   .mods thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .mods tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-sm); padding: var(--space-2xs) 0 var(--space-xs); border-bottom: var(--rule-hair) solid var(--color-rule); }
@@ -1217,10 +1216,10 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
 @container stage (max-width: 560px) {
   .page { padding-inline: var(--space-md); }
   .tabs, .camp-head { padding-inline: var(--space-md); }
-  /* Todas las pestañas a la vista, sin tener que arrastrarlas. */
+  /* All the tabs in view, without having to drag them. */
   .tabs { justify-content: space-between; gap: var(--space-2xs); }
   .tab { font-size: var(--text-sm); }
-  /* Sin sitio para los dos, el nombre y el botón van debajo del dibujo. */
+  /* Without room for both, the name and the button go under the drawing. */
   .camp { height: auto; min-height: 0; }
   .camp:has(.camp-name) { padding-top: 11rem; }
   .camp:has(.camp-name) .camp-land { bottom: auto; left: 50%; top: calc(11rem - 84 * var(--px)); }
@@ -1235,7 +1234,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .camp[data-small] .camp-head { flex-direction: row; gap: var(--space-sm); height: auto; padding-block: var(--space-xs); }
   .camp[data-small] .camp-name { margin-right: 0; }
   .camp[data-small] .camp-head > .row { gap: var(--space-xs); }
-  /* El dibujo basta: con las palabras no cabría el nombre o el tercer botón. */
+  /* The drawing is enough: with the words, the name or the third button would not fit. */
   .camp[data-small] .btn:has(> :is(.icon, .wait, .ebb)), .camp-head > .row > .btn:nth-last-child(2):not(:first-child) { width: var(--control); padding: 0; justify-content: center; }
   :is(.camp[data-small] .btn:has(> :is(.icon, .wait, .ebb)), .camp-head > .row > .btn:nth-last-child(2):not(:first-child)) > span:not(.icon, .wait, .ebb) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .setting { grid-template-columns: minmax(0, 1fr); }
@@ -1252,8 +1251,8 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .camper span { max-width: calc(24 * var(--px)); }
 }
 
-/* Sin sitio al lado, el botón va debajo: con la ventana estrecha, y siempre en la
-   columna de la derecha y en la ficha de un amigo. */
+/* Without room beside it, the button goes below: with a narrow window, and always in the right
+ * column and on a friend's card. */
 .columns > :last-child, .person-more { container-type: inline-size; }
 @container (max-width: 560px) {
   .notice { grid-template-columns: auto minmax(0, 1fr); }
@@ -1276,11 +1275,13 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .rail-actions .btn span:not(.icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-/* Estas listas también salen en diálogos, que no están en la página. */
+/* These lists also appear in dialogs, which are not in the page. */
 @media (max-width: 560px) {
   .hit { grid-template-columns: auto minmax(0, 1fr); }
   .hit-side { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 var(--space-sm); }
   .hit-about { white-space: normal; }
+  /* German and Italian need the room. */
+  .segments span { padding: 0 var(--space-xs); }
 }
 
 @media (prefers-reduced-motion: reduce) {

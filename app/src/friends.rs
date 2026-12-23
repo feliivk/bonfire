@@ -1,4 +1,4 @@
-//! Los amigos: a quién se invitó, qué puede hacer y cómo le va la conexión.
+//! Friends: who was invited, what they can do and how their connection is doing.
 
 use crate::server::leads;
 use crate::ui::{Confirm, CopyButton, Icon, Link, Notice, Person, Retry, Switch, Wait, again, attempt, check, go, icon, reveal};
@@ -6,6 +6,7 @@ use crate::{engine, pics, words};
 use chrono::Local;
 use dioxus::prelude::*;
 use engine::{Access, FriendView, Phase, Record, ServerView, SideView};
+use i18n::t;
 
 const EVENTS: usize = 6;
 
@@ -14,10 +15,10 @@ pub fn Friends(view: ServerView, open: Signal<Option<String>>) -> Element {
     rsx! {
         div { class: "columns",
             div { class: "stack",
-                // Al invitar a alguien se abre su ficha, con el código a la vista.
+                // Inviting someone opens their card, with the code in view.
                 Invite { id: view.id.clone(), main: view.phase == Phase::On && view.friends.is_empty(), onadded: move |name| open.set(Some(name)) }
                 if view.friends.is_empty() {
-                    p { class: "lead", "Cuando invites a alguien aparecerá aquí. Podrás ver si está jugando, qué tal va su conexión y qué le dejas hacer." }
+                    p { class: "lead", {t!("When you invite someone they show up here. You can see if they are playing, how their connection is doing and what you let them do.")} }
                 } else {
                     ul { class: "list",
                         for friend in view.friends.clone() {
@@ -44,7 +45,7 @@ pub fn Friends(view: ServerView, open: Signal<Option<String>>) -> Element {
                 Health { view: view.clone() }
                 if !view.events.is_empty() {
                     section {
-                        h2 { "Lo último" }
+                        h2 { {t!("Latest")} }
                         ul { class: "events",
                             for (i, event) in view.events.iter().take(EVENTS).enumerate() {
                                 li { key: "{i}",
@@ -80,15 +81,15 @@ fn Invite(id: String, main: bool, onadded: EventHandler<String>) -> Element {
     };
     rsx! {
         form { class: "field", onsubmit: submit,
-            label { r#for: "invitar", "Invita a un amigo" }
+            label { r#for: "invite", {t!("Invite a friend")} }
             div { class: "order",
                 input {
-                    id: "invitar",
+                    id: "invite",
                     class: "input",
                     maxlength: "32",
                     autocomplete: "off",
-                    placeholder: "Su nombre o su apodo",
-                    aria_describedby: "invitar-ayuda",
+                    placeholder: t!("Their name or nickname"),
+                    aria_describedby: "invite-help",
                     aria_invalid: empty(),
                     value: "{name}",
                     oninput: move |e| {
@@ -97,11 +98,11 @@ fn Invite(id: String, main: bool, onadded: EventHandler<String>) -> Element {
                     },
                 }
                 button { class: if main { "btn btn-main" } else { "btn" }, r#type: "submit", aria_busy: busy(),
-                    if busy() { "Invitando" Wait {} } else { "Invitar" }
+                    if busy() { {t!("Inviting")} Wait {} } else { {t!("Invite")} }
                 }
             }
-            p { id: "invitar-ayuda", class: "help", "data-error": if empty() { "" },
-                if empty() { "Escribe un nombre para saber de quién es el código." } else { "Cada amigo recibe su propio código, que solo sirve para un PC." }
+            p { id: "invite-help", class: "help", "data-error": if empty() { "" },
+                if empty() { {t!("Type a name, to know whose code it is.")} } else { {t!("Each friend gets their own code, which only works on one PC.")} }
             }
         }
     }
@@ -109,11 +110,11 @@ fn Invite(id: String, main: bool, onadded: EventHandler<String>) -> Element {
 
 fn state(friend: &FriendView) -> String {
     match &friend.playing {
-        Some(player) if *player == friend.name => "Jugando".into(),
-        Some(player) => format!("Jugando como {player}"),
-        None if friend.online => "Conectado, fuera del juego".into(),
-        None if friend.joined_before => "Sin conexión".into(),
-        None => "Todavía no usó su código".into(),
+        Some(player) if *player == friend.name => t!("Playing").into(),
+        Some(player) => t!("Playing as {player}"),
+        None if friend.online => t!("Connected, not in the game").into(),
+        None if friend.joined_before => t!("Offline").into(),
+        None => t!("Hasn't used their code yet").into(),
     }
 }
 
@@ -136,7 +137,7 @@ fn Friend(server: ServerView, friend: FriendView, open: bool, ontoggle: EventHan
     }
 }
 
-/// Quien es operador entró con otra cuenta, y puede que sea otra persona.
+/// An operator came in with another account, and may be a different person.
 fn doubt(access: &Access) -> Option<(String, String)> {
     access.player.clone().zip(access.pending.clone()).filter(|_| access.operator)
 }
@@ -145,13 +146,12 @@ fn message(server: &ServerView, code: &str) -> String {
     let record = &server.record;
     let game = engine().game(&record.game).map_or("", |g| &g.name);
     let what = match &record.pack {
-        Some(pack) => format!("{}, para {game} {}", words::pack(&pack.title, &pack.version), record.version),
+        Some(pack) => {
+            t!("{pack}, for {game} {version}", pack = words::pack(&pack.title, &pack.version), version = record.version)
+        }
         None => format!("{game} {}", record.version),
     };
-    format!(
-        "Te invito a jugar en «{}» ({what}).\n\nAbre bonfire, elige «Entrar con un código» y pega esto:\n\n{code}",
-        record.name
-    )
+    t!("Come play on “{name}” ({what}).\n\nOpen bonfire, choose “Join with a code” and paste this:\n\n{code}", name = record.name)
 }
 
 #[component]
@@ -175,61 +175,61 @@ fn More(server: ServerView, friend: FriendView) -> Element {
     rsx! {
         div { class: "person-more",
             if friend.joined_before {
-                p { class: "small muted", "Su código ya quedó unido a su PC y no le sirve a nadie más. Si cambia de PC, quítale el acceso y vuelve a invitarle." }
+                p { class: "small muted", {t!("Their code is now tied to their PC and is no use to anyone else. If they change PC, remove their access and invite them again.")} }
             } else if let Some(Some(code)) = code() {
-                p { class: "small muted", "Mándale el mensaje por donde quieras. Si no tiene bonfire, pásale también el programa." }
+                p { class: "small muted", {t!("Send them the message any way you like. If they don't have bonfire, send them the program too.")} }
                 code { class: "code", "{code}" }
                 div { class: "row",
-                    CopyButton { class: if leads(&server.phase) { "" } else { "btn-main" }, label: "Copiar mensaje", text: { let text = message(&server, &code); move |()| text.clone() } }
-                    CopyButton { label: "Copiar solo el código", text: { let code = code.clone(); move |()| code.clone() } }
+                    CopyButton { class: if leads(&server.phase) { "" } else { "btn-main" }, label: t!("Copy message"), text: { let text = message(&server, &code); move |()| text.clone() } }
+                    CopyButton { label: t!("Copy only the code"), text: { let code = code.clone(); move |()| code.clone() } }
                     button {
                         r#type: "button",
                         class: "btn btn-quiet",
                         onclick: move |_| if let Some(exe) = check(std::env::current_exe().map_err(Into::into)) { reveal(&exe) },
                         Icon { svg: icon::FOLDER }
-                        "Mostrar el programa"
+                        {t!("Show the program")}
                     }
                 }
             } else if code().is_some() {
-                Retry { text: "No se pudo preparar su código.", onretry: move |()| again(code) }
+                Retry { text: t!("Couldn't get their code ready."), onretry: move |()| again(code) }
             } else {
-                p { class: "small muted", "Preparando su código " Wait {} }
+                p { class: "small muted", {t!("Getting their code ready")} " " Wait {} }
             }
             if let Some((old, new)) = doubt(&friend.access) {
-                Notice { text: "Ahora entra como «{new}», pero quien es operador sigue siendo «{old}».",
+                Notice { text: t!("They now join as “{new}”, but “{old}” is still the operator."),
                     button { r#type: "button", class: "btn btn-s", onclick: { let id = id.clone(); let name = name.clone(); move |_| _ = check(engine().accept_account(&id, Some(&name))) },
-                        "Pasar el permiso a «{new}»"
+                        {t!("Move the permission to “{new}”")}
                     }
                 }
             }
             div {
                 Switch {
-                    label: "Puede encender el servidor",
-                    help: "Desde su bonfire, siempre que el tuyo esté abierto.",
+                    label: t!("Can turn on the server"),
+                    help: t!("From their bonfire, as long as yours is open."),
                     on: friend.access.can_start,
                     onchange: move |on| start(|a, on| a.can_start = on, on),
                 }
                 Switch {
-                    label: "Es operador",
-                    help: "Puede usar órdenes dentro del juego, como cambiar de modo o echar a alguien.",
+                    label: t!("Is an operator"),
+                    help: t!("Can use commands inside the game, such as changing the game mode or kicking someone."),
                     on: friend.access.operator,
                     onchange: move |on| allow(|a, on| a.operator = on, on),
                 }
             }
             div { class: "row",
-                button { r#type: "button", class: "btn btn-danger", onclick: move |_| asking.set(true), "Quitar acceso" }
+                button { r#type: "button", class: "btn btn-danger", onclick: move |_| asking.set(true), {t!("Remove access")} }
             }
         }
         if asking() {
             Confirm {
-                title: "¿Quitar el acceso a {name}?",
+                title: t!("Remove {name}'s access?"),
                 text: if friend.playing.is_some() {
-                    "Está jugando y saldrá en el acto. Para volver necesitará otro código."
+                    t!("They are playing and will be disconnected at once. To come back they will need another code.")
                 } else {
-                    "Su código dejará de funcionar. Para volver necesitará otro."
+                    t!("Their code will stop working. To come back they will need another one.")
                 },
-                action: "Quitar acceso",
-                doing: "Quitando",
+                action: t!("Remove access"),
+                doing: t!("Removing"),
                 danger: true,
                 busy: busy(),
                 onaccept: move |_| {
@@ -242,15 +242,15 @@ fn More(server: ServerView, friend: FriendView) -> Element {
     }
 }
 
-/// Quien juega desde este PC usa una cuenta que ya entró con una invitación. Puede
-/// ser quien lleva el servidor, desde su otro PC, o un amigo de visita.
+/// Someone playing from this PC uses an account that already came in with an invitation. It may be
+/// the owner, from their other PC, or a visiting friend.
 fn guest(record: &Record) -> Option<(String, String)> {
     let new = record.owner.pending.clone().filter(|_| record.owner.player.is_none() && record.owner.operator)?;
     let friend = record.friends.iter().find(|(_, access)| access.player.as_ref() == Some(&new))?.0.clone();
     Some((new, friend))
 }
 
-/// Cómo entra el dueño, desde este mismo PC.
+/// How the owner gets in, from this same PC.
 #[component]
 fn Mine(view: ServerView) -> Element {
     let steps = engine().game(&view.record.game).map(|g| g.join_steps.clone()).unwrap_or_default();
@@ -258,10 +258,10 @@ fn Mine(view: ServerView) -> Element {
     let (id, same) = (view.id.clone(), view.id.clone());
     rsx! {
         section {
-            h2 { "Para entrar tú" }
+            h2 { {t!("To join yourself")} }
             p { class: "address", "{view.address}" }
             div { class: "row",
-                CopyButton { class: "btn-s", label: "Copiar dirección", text: move |()| address.clone() }
+                CopyButton { class: "btn-s", label: t!("Copy address"), text: move |()| address.clone() }
             }
             ol { class: "steps",
                 for step in steps {
@@ -269,17 +269,17 @@ fn Mine(view: ServerView) -> Element {
                 }
             }
             if let Some((old, new)) = doubt(&view.record.owner) {
-                Notice { text: "Desde este PC entró «{new}», y quien es operador es «{old}».",
-                    button { r#type: "button", class: "btn btn-s", onclick: move |_| _ = check(engine().accept_account(&same, None)), "«{new}» también soy yo" }
+                Notice { text: t!("“{new}” joined from this PC, and the operator is “{old}”."),
+                    button { r#type: "button", class: "btn btn-s", onclick: move |_| _ = check(engine().accept_account(&same, None)), {t!("“{new}” is me too")} }
                 }
             } else if let Some((new, friend)) = guest(&view.record) {
-                Notice { text: "Desde este PC entró «{new}», que también entra con la invitación de {friend}.",
-                    button { r#type: "button", class: "btn btn-s", onclick: move |_| _ = check(engine().accept_account(&same, None)), "«{new}» soy yo" }
+                Notice { text: t!("“{new}” joined from this PC, and also joins with {friend}'s invitation."),
+                    button { r#type: "button", class: "btn btn-s", onclick: move |_| _ = check(engine().accept_account(&same, None)), {t!("“{new}” is me")} }
                 }
             }
             Switch {
-                label: "Soy operador",
-                help: "Puedes usar órdenes dentro del juego.",
+                label: t!("I am an operator"),
+                help: t!("You can use commands inside the game."),
                 on: view.record.owner.operator,
                 onchange: move |on| _ = check(engine().allow(&id, None, |a| a.operator = on)),
             }
@@ -287,7 +287,7 @@ fn Mine(view: ServerView) -> Element {
     }
 }
 
-/// El chat de voz y el mapa, si los hay. Va dentro de una lista de datos.
+/// Voice chat and the map, if any. Goes inside a list of details.
 #[component]
 pub fn Sides(sides: Vec<SideView>, working: &'static str) -> Element {
     rsx! {
@@ -296,9 +296,9 @@ pub fn Sides(sides: Vec<SideView>, working: &'static str) -> Element {
                 dt { "{side.name}" }
                 dd {
                     if let Some(page) = side.page {
-                        Link { page, "Abrir" }
+                        Link { page, {t!("Open")} }
                     } else if side.blocked {
-                        "Ocupado en este PC"
+                        {t!("Taken on this PC")}
                     } else {
                         "{working}"
                     }
@@ -313,17 +313,17 @@ fn Health(view: ServerView) -> Element {
     let (Phase::On, Some(since)) = (&view.phase, view.since) else { return rsx! {} };
     rsx! {
         section {
-            h2 { "Cómo va" }
+            h2 { {t!("How it's going")} }
             dl { class: "facts",
-                dt { "Encendido" }
+                dt { {t!("On")} }
                 dd { {words::lasting(since, Local::now().naive_local())} }
                 if let Some(usage) = view.usage {
-                    dt { "Memoria" }
-                    dd { "{words::size(usage.memory)} de {words::memory(view.record.memory)}" }
-                    dt { "Procesador" }
+                    dt { {t!("Memory")} }
+                    dd { {t!("{size} of {memory}", size = words::size(usage.memory), memory = words::memory(view.record.memory))} }
+                    dt { {t!("Processor")} }
                     dd { "{usage.cpu:.0} %" }
                 }
-                Sides { sides: view.sides.clone(), working: "Les llega a tus amigos" }
+                Sides { sides: view.sides.clone(), working: t!("Reaches your friends") }
             }
         }
     }

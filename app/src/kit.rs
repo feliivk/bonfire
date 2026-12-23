@@ -1,9 +1,10 @@
-//! Los mods de un servidor, listos para el launcher de quien juega.
+//! A server's mods, ready for the player's launcher.
 
 use crate::ui::{Dialog, Icon, Wait, go, icon, reveal};
 use crate::{engine, words};
 use dioxus::prelude::*;
 use engine::{KitFile, Whose};
+use i18n::t;
 
 #[component]
 pub fn KitButton(whose: Whose) -> Element {
@@ -22,7 +23,7 @@ pub fn KitButton(whose: Whose) -> Element {
     };
     rsx! {
         button { r#type: "button", class: "btn btn-s", aria_busy: busy(), onclick: make,
-            if busy() { "Preparando" Wait {} } else { Icon { svg: icon::PACKAGE } "Preparar para mi launcher" }
+            if busy() { {t!("Getting ready")} Wait {} } else { Icon { svg: icon::PACKAGE } {t!("Prepare for my launcher")} }
         }
         if let Some(file) = ready() {
             Ready { file, own, onclose: move |()| ready.set(None) }
@@ -32,18 +33,19 @@ pub fn KitButton(whose: Whose) -> Element {
 
 #[component]
 fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
+    let name = words::file(&file.path);
     let what = match &file.mods[..] {
-        [one] => format!("un mod, {one},"),
-        all => format!("{} mods", all.len()),
+        [one] => t!("“{name}” has the mod {one} and the server already in Multiplayer."),
+        all => t!("“{name}” has {n} mods and the server already in Multiplayer.", n = all.len()),
     };
-    // Puede que alguno solo haga falta en el servidor: aquí no se sabe.
+    // Some may only be needed on the server: there is no telling here.
     let lacking = match (file.missing, own) {
-        (1, true) => "Uno no está en Modrinth. Si hace falta para jugar, cópialo de la carpeta de mods del servidor.".to_string(),
+        (1, true) => t!("One is not on Modrinth. If it's needed to play, copy it from the server's mods folder.").to_string(),
         (n, true) => {
-            format!("{n} no están en Modrinth. Los que hagan falta para jugar, cópialos de la carpeta de mods del servidor.")
+            t!("{n} are not on Modrinth. If any are needed to play, copy them from the server's mods folder.")
         }
-        (1, false) => "Uno no está en Modrinth. Pregunta a quien lleva el servidor si te hace falta.".to_string(),
-        (n, false) => format!("{n} no están en Modrinth. Pregunta a quien lleva el servidor cuáles te hacen falta."),
+        (1, false) => t!("One is not on Modrinth. Ask whoever runs the server if you need it.").to_string(),
+        (n, false) => t!("{n} are not on Modrinth. Ask whoever runs the server which ones you need."),
     };
     let list = |names: &[String], more: usize| {
         rsx! {
@@ -51,7 +53,7 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
                 for (i, name) in names.iter().enumerate() {
                     li { key: "{i}", "{name}" }
                 }
-                if more > 0 { li { "y {more} más" } }
+                if more > 0 { li { {t!("and {n} more", n = more)} } }
             }
         }
     };
@@ -60,22 +62,22 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
     let path = file.path.clone();
     let known = file.launchers.first().cloned();
     rsx! {
-        Dialog { title: "Listo para tu launcher", onclose,
-            p { class: "muted", "«{words::file(&file.path)}» lleva {what} y el servidor ya puesto en Multijugador." }
+        Dialog { title: t!("Ready for your launcher"), onclose,
+            p { class: "muted", "{what}" }
             if file.mods.len() > 1 {
                 details {
-                    summary { class: "link", "Ver los que lleva" }
+                    summary { class: "link", {t!("See what it has")} }
                     {list(&file.mods, 0)}
                 }
             }
             ol { class: "steps",
                 if let Some(known) = &known {
-                    li { "Ábrelo en {known} y acepta la instancia nueva." }
-                    li { "Cuando termine de descargarla, vuelve aquí y pulsa Jugar." }
+                    li { {t!("Open it in {known} and accept the new instance.")} }
+                    li { {t!("When it finishes downloading, come back here and press Play.")} }
                 } else {
-                    li { "Abre tu launcher: Prism, MultiMC, ATLauncher o la app de Modrinth." }
-                    li { "Importa el archivo. En algunos basta con arrastrarlo a la ventana." }
-                    li { "Juega con la instancia nueva." }
+                    li { {t!("Open your launcher: Prism, MultiMC, ATLauncher or the Modrinth app.")} }
+                    li { {t!("Import the file. In some of them you can just drag it to the window.")} }
+                    li { {t!("Play with the new instance.")} }
                 }
             }
             if file.missing > 0 {
@@ -84,19 +86,19 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
                     {names}
                 } else {
                     details {
-                        summary { class: "link", "Ver cuáles" }
+                        summary { class: "link", {t!("See which ones")} }
                         {names}
                     }
                 }
             }
             div { class: "row row-end",
-                button { r#type: "button", class: "btn btn-quiet", onclick: move |_| onclose.call(()), "Cerrar" }
+                button { r#type: "button", class: "btn btn-quiet", onclick: move |_| onclose.call(()), {t!("Close")} }
                 button {
                     r#type: "button",
                     class: if known.is_some() { "btn" } else { "btn btn-main" },
                     onclick: move |_| reveal(&path),
                     Icon { svg: icon::FOLDER }
-                    "Ver el archivo"
+                    {t!("See the file")}
                 }
                 for (i, name) in file.launchers.iter().cloned().enumerate() {
                     button {
@@ -111,7 +113,7 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
                                 go(busy, async move { engine().install_kit(&file, &name).await }, |()| ());
                             }
                         },
-                        "Abrir en {name}"
+                        {t!("Open in {name}")}
                     }
                 }
             }

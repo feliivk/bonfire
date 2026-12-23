@@ -1,5 +1,5 @@
-//! Quién es quién: por dónde llega cada jugador, qué cuenta usa y a cuál se le da
-//! el permiso de operador.
+//! Who is who: how each player gets in, which account they use and which one is given operator
+//! permission.
 
 use crate::engine::Engine;
 use crate::files;
@@ -13,28 +13,28 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
 
-/// Lo que puede tardar el juego en escribir en su archivo lo que se le pidió.
+/// How long the game may take to write to its file what it was asked.
 const LAG: Duration = Duration::from_secs(30);
-/// Las veces que se pide lo mismo, por si no encontró la cuenta.
+/// How many times the same thing is asked, in case it did not find the account.
 const TRIES: u32 = 3;
 
-/// Cuánto se vigila después de que alguien entre con el nombre de quien manda, y
-/// cada cuánto se mira.
+/// How long to watch after someone joins with the name of someone in charge, and how often to
+/// check.
 const WATCH: Duration = Duration::from_secs(5);
 const LOOK: Duration = Duration::from_millis(100);
 
-/// La dirección que enseña la consola: `127.0.0.1`, `[::1]`, `[fe80::1%5]`…
+/// The address the console shows: `127.0.0.1`, `[::1]`, `[fe80::1%5]`…
 fn address(text: &str) -> Option<IpAddr> {
     let text = text.trim_matches(['[', ']']);
     let ip: IpAddr = text.split('%').next()?.parse().ok()?;
     Some(ip.to_canonical())
 }
 
-/// Por dónde llegó alguien: el dueño, desde este PC; cada amigo, por el túnel y con
-/// su propia dirección.
+/// Where someone came from: the owner, from this PC; each friend, through the tunnel and with their
+/// own address.
 ///
-/// Con `port` se mira que de verdad haya alguien conectado desde ahí. La consola
-/// repite cosas que escriben los jugadores, y una podría parecer una entrada.
+/// `port` is used to check that someone really is connected from there. The console repeats things
+/// players type, and one could look like a join.
 pub(crate) fn who(server: &Server, ip: &str, port: Option<&str>) -> Who {
     let Some(ip) = address(ip) else { return Who::Unknown };
     let game = server.state().launched.as_ref().map(|l| l.port);
@@ -52,41 +52,40 @@ fn has(names: &[String], player: &str) -> bool {
     names.iter().any(|name| name.eq_ignore_ascii_case(player))
 }
 
-/// Si se le puede nombrar en una orden. Sin comprobar las cuentas alguien puede
-/// llamarse `@a`, y sería una orden para todos.
+/// Whether they can be named in a command. Without account checking someone can be called `@a`, and
+/// it would be a command for everyone.
 fn nameable(player: &str) -> bool {
     !player.is_empty() && !player.starts_with('@') && player.bytes().all(|b| b.is_ascii_graphic())
 }
 
-/// Si el juego comprueba de quién es cada cuenta. Si no, cualquiera puede ponerse el
-/// nombre que quiera.
+/// Whether the game checks whose each account is. If not, anyone can take whatever name they like.
 fn checks(game: &Profile, launched: Option<&Launched>) -> bool {
     let key = game.properties.as_ref().and_then(|p| p.accounts.as_ref());
     let told = key.zip(launched).and_then(|(key, launched)| launched.properties.get(key));
     told.is_none_or(|text| text.eq_ignore_ascii_case("true"))
 }
 
-/// El permiso va con el número de la cuenta, y una misma persona tiene uno si se
-/// comprueban y otro si no. Las de consola no son de ninguno de los dos tipos.
+/// The permission goes with the account's number, and one person has one if accounts are checked
+/// and another if not. Console ones are of neither type.
 pub(crate) fn suits(one: &Json, checked: bool) -> bool {
     let kind = one["uuid"].as_str().and_then(|id| id.split('-').nth(2)?.chars().next());
     kind != Some(if checked { '3' } else { '4' })
 }
 
-/// Los operadores que dice el archivo del juego y valen ahora.
+/// The operators the game's file lists and that count now.
 fn listed(raw: &[u8], checked: bool) -> Result<Vec<String>> {
     let list: Vec<Json> = serde_json::from_slice(raw)?;
     Ok(list.iter().filter(|one| suits(one, checked)).filter_map(|one| one["name"].as_str().map(String::from)).collect())
 }
 
-/// Lo que se sabe de los operadores desde que se encendió el servidor.
+/// What is known about the operators since the server was turned on.
 #[derive(Default)]
 pub(crate) struct Ranks {
-    /// Lo último que se pidió para cada uno.
+    /// The last thing requested for each one.
     asked: HashMap<String, Asked>,
-    /// Quiénes lo eran la última vez que se miró, y la anterior.
+    /// Who was one the last time it was checked, and the time before.
     seen: [Vec<String>; 2],
-    /// Hasta cuándo se vigila que nadie más lo sea.
+    /// Until when to watch that nobody else is one.
     watch: Option<Instant>,
 }
 
@@ -94,12 +93,12 @@ struct Asked {
     grant: bool,
     at: Instant,
     times: u32,
-    /// Lo contrario se había pedido hace poco, y también puede ir de camino.
+    /// The opposite had been requested recently, and may also be on its way.
     crossed: bool,
 }
 
 impl Ranks {
-    /// Lo que se pidió, mientras el archivo del juego pueda ir por detrás.
+    /// What was requested, while the game's file may be lagging behind.
     fn asked(&self, player: &str) -> Option<bool> {
         self.asked.get(player).filter(|a| a.at.elapsed() < LAG || a.times >= TRIES).map(|a| a.grant)
     }
@@ -111,7 +110,7 @@ impl Ranks {
         self.asked.insert(player.into(), Asked { grant, at: Instant::now(), times, crossed });
     }
 
-    /// Lo que dice el archivo del juego puede ser de antes de la última orden.
+    /// What the game's file says may be from before the last command.
     fn crossed(&self, player: &str) -> bool {
         self.asked.get(player).is_some_and(|a| a.crossed && a.at.elapsed() < LAG)
     }
@@ -146,24 +145,25 @@ impl Record {
         self.friends.values_mut().chain([&mut self.owner])
     }
 
-    /// Alguien manda y juega con ese nombre.
+    /// Someone is in charge and plays under that name.
     fn commands(&self, player: &str) -> bool {
         self.accesses().any(|a| a.operator && a.player.as_deref().is_some_and(|own| own.eq_ignore_ascii_case(player)))
     }
 
-    /// Entró por el sitio de alguien que manda, y con el nombre de alguien que manda.
+    /// Came in through the slot of someone in charge, and with the name of someone in charge.
     fn rules(&self, player: &Player) -> bool {
         self.access(&player.who).is_some_and(|a| a.operator) && self.commands(&player.name)
     }
 
-    /// Alguien con invitación usa el nombre de quien manda, sin tener ese permiso.
+    /// Someone with an invitation uses the name of someone in charge, without having that
+    /// permission.
     fn poses(&self, player: &Player) -> bool {
         matches!(player.who, Who::Friend(_)) && self.commands(&player.name) && !self.rules(player)
     }
 
-    /// Apunta con qué cuenta entró alguien. El permiso de operador es de una cuenta:
-    /// si después llega otra por el mismo sitio, espera a que se diga que es suya.
-    /// `operator`: el juego ya se lo había dado.
+    /// Records which account someone came in with. Operator permission belongs to an account: if
+    /// another arrives later through the same slot, it waits to be confirmed as theirs. `operator`:
+    /// the game had already given it.
     fn meet(&mut self, player: &Player, operator: bool) {
         let name = Some(player.name.clone());
         let taken = self.accesses().any(|a| a.player == name);
@@ -171,8 +171,8 @@ impl Record {
         let operator = operator && !has(&self.demote, &player.name);
         match self.access_mut(&player.who) {
             Some(access) if access.player == name => access.pending = None,
-            // Es la de otra persona, que vino a jugar aquí. O la del dueño, que entró
-            // antes desde otro PC con una invitación: no se sabe, y se pregunta.
+            // It is another person's, who came to play here. Or the owner's, who came in earlier
+            // from another PC with an invitation: there is no knowing, so it asks.
             Some(access) if taken => {
                 if owner && access.player.is_none() {
                     access.pending = name;
@@ -187,13 +187,13 @@ impl Record {
         }
     }
 
-    /// Lo que se cambió desde dentro del juego, con `/op` y `/deop`.
+    /// What was changed from inside the game, with `/op` and `/deop`.
     fn recall(&mut self, now: &[String]) {
         let mut known: Vec<String> = self.accesses().filter(|a| a.operator).filter_map(|a| a.player.clone()).collect();
         known.extend(self.demote.clone());
         for access in self.accesses_mut().filter(|a| a.operator == a.granted) {
             let Some(player) = &access.player else { continue };
-            // Lo tiene por otra invitación, o se cerró antes de que el juego se lo quitara.
+            // They have it through another invitation, or it closed before the game took it away.
             if !access.operator && has(&known, player) {
                 continue;
             }
@@ -202,12 +202,12 @@ impl Record {
         }
     }
 
-    /// Las órdenes que faltan para que mande quien tiene que mandar, con si es para
-    /// darle el permiso.
+    /// The commands still needed for whoever should be in charge to be, with whether each one
+    /// grants the permission.
     ///
-    /// Comprobando las cuentas, es de una cuenta y lo tiene siempre. Sin comprobarlas,
-    /// de quien entra por su sitio y solo mientras juega; ahí se quita únicamente el
-    /// que dio bonfire.
+    /// With account checking, it belongs to an account and it always has it. Without it, to whoever
+    /// comes in through its slot and only while playing; there only the one bonfire gave is
+    /// removed.
     fn orders(&mut self, ranks: &Ranks, players: &[Player], checked: bool, listed: Option<&[String]>) -> BTreeMap<String, bool> {
         let command: Vec<String> = match checked {
             true => self.accesses().filter(|a| a.operator).filter_map(|a| a.player.clone()).collect(),
@@ -232,13 +232,13 @@ impl Record {
             if still {
                 orders.insert(player.clone(), false);
             }
-            // Se da por hecho cuando lo dice el archivo, un rato después de pedirlo.
+            // Taken as done when the file says so, a while after asking.
             still || ranks.asked(player).is_some()
         });
         self.demote = demote;
 
         if checked {
-            // Lo que ya quedó hecho no se vuelve a mirar: en el juego se puede cambiar.
+            // What is already done is not checked again: it can be changed in the game.
             for access in self.accesses_mut().filter(|a| a.operator && !a.granted) {
                 let Some(player) = &access.player else { continue };
                 let has_it = now(player).unwrap_or(false);
@@ -255,14 +255,14 @@ impl Record {
 }
 
 impl Engine {
-    /// Si el juego comprueba las cuentas ahora o, apagado, cuando se encienda.
+    /// Whether the game checks accounts now or, when off, once it is turned on.
     pub(crate) fn checks_accounts(&self, server: &Server) -> bool {
         let state = server.state();
         let Ok(game) = self.game(&state.record.game) else { return true };
         state.launched.as_ref().map_or_else(|| checks(game, Some(&self.launch_facts(&state))), |on| checks(game, Some(on)))
     }
 
-    /// A quién le dio el juego ese permiso, si se puede saber.
+    /// Whom the game gave that permission, if it can be known.
     fn listed(&self, server: &Server, rules: &Operator, checked: bool) -> Option<Vec<String>> {
         match files::read(&server.files().join(&rules.file)).ok()? {
             Some(raw) => listed(&raw, checked).ok(),
@@ -270,21 +270,22 @@ impl Engine {
         }
     }
 
-    /// Entró alguien. Devuelve si se le echa por llamarse como quien manda: sin
-    /// comprobar las cuentas, eso basta para jugar como esa persona.
+    /// Someone joined. Returns whether they get kicked for being named like someone in charge:
+    /// without account checking, that is enough to play as that person.
     pub(crate) fn meet(&self, server: &Arc<Server>, game: &Profile, player: &Player) -> bool {
         let checked = checks(game, server.state().launched.as_ref());
         if !checked && server.record().poses(player) {
             if let Some(rules) = game.operator.as_ref().filter(|_| nameable(&player.name)) {
-                server.state().send(&rules.taken.replace("{player}", &player.name));
+                server.state().send(&rules.taken.order().replace("{player}", &player.name));
             }
-            // Si se lo dieron a mano también se le quita: ese nombre ya no es de fiar.
+            // If it was given by hand it is removed too: that name can no longer be trusted.
             server.mark(|r| r.demote.push(player.name.clone()));
             self.watch_operators(server);
             server.event(What::Posed { player: player.name.clone(), friend: player.friend() });
             return true;
         }
-        // Desde otro PC de casa no se sabe quién es, y ocupa el lugar de quien manda.
+        // From another PC at home there is no knowing who it is, and they take the place of someone
+        // in charge.
         if !checked && player.who == Who::Unknown && server.ranks.lock().unwrap().gave(&player.name) {
             self.watch_operators(server);
         }
@@ -292,8 +293,8 @@ impl Engine {
         let listed = has(&known, &player.name);
         let asked = {
             let mut ranks = server.ranks.lock().unwrap();
-            // El juego se guarda el número de cada nombre, y hasta que entró pudo ser
-            // el de cuando no se comprobaban las cuentas.
+            // The game stores each name's number, and until they joined it may have been the one
+            // from when accounts were not checked.
             if checked && ranks.gave(&player.name) && !listed {
                 ranks.asked.remove(&player.name);
             }
@@ -303,9 +304,9 @@ impl Engine {
         false
     }
 
-    /// Antes de encender. Sin comprobar las cuentas nadie empieza siendo operador: lo
-    /// sería cualquiera que entrara con ese nombre. Queda de antes si el servidor se
-    /// cerró con quien manda dentro. Y al comprobarlas otra vez, esos ya no valen.
+    /// Before turning on. Without account checking nobody starts as operator: anyone joining with
+    /// that name would be one. It is left over if the server closed with someone in charge inside.
+    /// And when checking them again, those no longer count.
     pub(crate) fn reset_operators(&self, server: &Server, game: &Profile, launched: &Launched) -> Result<()> {
         *server.ranks.lock().unwrap() = Ranks::default();
         let Some(rules) = &game.operator else { return Ok(()) };
@@ -328,8 +329,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Lo que se cambió desde dentro del juego. Se mira al abrir, cuando no queda
-    /// ninguna orden por el camino.
+    /// What was changed from inside the game. Checked on opening, when no command is on its way.
     pub(crate) fn recall_operators(&self, server: &Server, game: &Profile) {
         let Some(rules) = &game.operator else { return };
         let checked = checks(game, server.state().launched.as_ref());
@@ -340,12 +340,12 @@ impl Engine {
         server.ranks.lock().unwrap().seen = [now.clone(), now];
     }
 
-    /// Da y quita el permiso de operador a quien corresponda. Apagado no hace
-    /// nada: queda pendiente hasta que se encienda.
+    /// Grants and removes operator permission as appropriate. When off it does nothing: it stays
+    /// pending until turned on.
     pub(crate) fn sync_operators(&self, server: &Server) -> Result<()> {
         let game = self.game(&server.record().game)?;
         let Some(rules) = &game.operator else { return Ok(()) };
-        // De una en una: salen en el mismo orden en que se deciden.
+        // One at a time: they go out in the same order they are decided.
         let mut ranks = server.ranks.lock().unwrap();
         let (players, checked) = {
             let state = server.state();
@@ -366,7 +366,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Mira cada poco si el juego ya hizo lo que se le pidió.
+    /// Checks every so often whether the game has done what it was asked.
     pub(crate) fn follow_operators(&self, server: &Server) {
         let record = server.record();
         let Ok(game) = self.game(&record.game) else { return };
@@ -390,9 +390,9 @@ impl Engine {
         }
     }
 
-    /// Quien entra con el nombre de quien manda es operador un instante, hasta que se
-    /// le echa, y le basta para dar el permiso a otra cuenta suya. Durante un rato se
-    /// le quita a cualquiera que antes no lo tuviera.
+    /// Someone joining with the name of someone in charge is an operator for an instant, until
+    /// kicked, and that is enough to give the permission to another account of theirs. For a while
+    /// it is removed from anyone who did not have it before.
     fn watch_operators(&self, server: &Arc<Server>) {
         let already = server.ranks.lock().unwrap().watch.replace(Instant::now() + WATCH).is_some();
         if already {
@@ -406,7 +406,7 @@ impl Engine {
         });
     }
 
-    /// Da `false` cuando ya no hay que seguir mirando.
+    /// Returns `false` when there is no need to keep watching.
     fn undo_operators(&self, server: &Server) -> bool {
         let record = server.record();
         let rules = self.game(&record.game).ok().and_then(|game| game.operator.as_ref());
@@ -432,7 +432,7 @@ impl Engine {
         true
     }
 
-    /// La otra cuenta con la que entró también es suya, y se queda con el permiso.
+    /// The other account they came in with is theirs too, and keeps the permission.
     pub fn accept_account(&self, id: &str, friend: Option<&str>) -> Result<()> {
         let server = self.server(id)?;
         let who = friend.map_or(Who::Owner, |name| Who::Friend(name.into()));
@@ -454,7 +454,7 @@ mod tests {
     use std::collections::VecDeque;
 
     #[test]
-    fn entiende_las_direcciones_de_la_consola() {
+    fn understands_console_addresses() {
         let read = |text| address(text).map(|ip| ip.to_string());
         assert_eq!(read("127.77.0.3").as_deref(), Some("127.77.0.3"));
         for own in ["127.0.0.1", "[::ffff:127.0.0.1]"] {
@@ -463,7 +463,7 @@ mod tests {
         for own in ["[::1]", "[0:0:0:0:0:0:0:1%0]", "0:0:0:0:0:0:0:1"] {
             assert_eq!(read(own).as_deref(), Some("::1"));
         }
-        assert_eq!(read("raro"), None);
+        assert_eq!(read("odd"), None);
     }
 
     fn at(who: Who, name: &str) -> Player {
@@ -471,20 +471,20 @@ mod tests {
     }
 
     #[test]
-    fn el_permiso_es_de_una_cuenta_y_no_de_un_pc() {
-        let mut r = Record::new("Isla".into(), "minecraft", "paper", "26.3");
+    fn permission_belongs_to_an_account_not_to_a_pc() {
+        let mut r = Record::new("Island".into(), "minecraft", "paper", "26.3");
         let luis = || Who::Friend("Luis".into());
         r.friends.insert("Luis".into(), Access::default());
         r.meet(&at(Who::Owner, "Steve"), false);
-        assert_eq!(r.owner.player.as_deref(), Some("Steve"), "la primera que llega desde este PC");
+        assert_eq!(r.owner.player.as_deref(), Some("Steve"), "the first one to arrive from this PC");
 
-        // Su hermana juega en el mismo PC, o alguien abrió otra puerta hacia él.
+        // Their sister plays on the same PC, or someone opened another door to it.
         r.meet(&at(Who::Owner, "Eva"), false);
         assert_eq!((r.owner.player.as_deref(), r.owner.pending.as_deref()), (Some("Steve"), Some("Eva")));
         r.meet(&at(Who::Owner, "Steve"), false);
-        assert_eq!(r.owner.pending, None, "volvió la de siempre");
+        assert_eq!(r.owner.pending, None, "the usual one came back");
 
-        // Sin permiso que perder, la cuenta cambia sin preguntar.
+        // With no permission to lose, the account changes without asking.
         r.meet(&at(luis(), "Luis_1"), false);
         r.meet(&at(luis(), "Luis_2"), false);
         assert_eq!(r.friends["Luis"].player.as_deref(), Some("Luis_2"));
@@ -492,21 +492,21 @@ mod tests {
         r.meet(&at(luis(), "Luis_3"), false);
         assert_eq!(r.friends["Luis"].player.as_deref(), Some("Luis_2"));
 
-        // El dueño, de visita en casa de Luis, no pasa a ser Luis.
+        // The owner, visiting at Luis's place, does not become Luis.
         r.meet(&at(luis(), "Steve"), false);
         assert_eq!((r.friends["Luis"].player.as_deref(), r.owner.player.as_deref()), (Some("Luis_2"), Some("Steve")));
-        r.meet(&at(Who::Unknown, "Nadie"), true);
-        assert!(!r.accesses().any(|a| a.player.as_deref() == Some("Nadie")));
+        r.meet(&at(Who::Unknown, "Nobody"), true);
+        assert!(!r.accesses().any(|a| a.player.as_deref() == Some("Nobody")));
     }
 
     #[test]
-    fn si_el_dueno_ya_entro_con_una_invitacion_se_pregunta() {
-        let mut r = Record::new("Isla".into(), "minecraft", "paper", "26.3");
+    fn asks_if_the_owner_already_came_in_with_an_invitation() {
+        let mut r = Record::new("Island".into(), "minecraft", "paper", "26.3");
         r.friends.insert("Notebook".into(), Access::default());
         r.meet(&at(Who::Friend("Notebook".into()), "Steve"), false);
         r.meet(&at(Who::Owner, "Steve"), false);
         assert_eq!((r.owner.player.as_deref(), r.owner.pending.as_deref()), (None, Some("Steve")));
-        // Era un amigo de visita: después juega quien lleva el servidor.
+        // It was a visiting friend: the owner plays later.
         r.meet(&at(Who::Owner, "Marta"), false);
         assert_eq!((r.owner.player.as_deref(), r.owner.pending.as_deref()), (Some("Marta"), None));
     }
@@ -516,46 +516,46 @@ mod tests {
     }
 
     #[test]
-    fn el_numero_de_la_cuenta_dice_si_el_permiso_vale() {
+    fn account_number_says_whether_the_permission_counts() {
         let raw = br#"[{"uuid":"069a79f4-44e9-4726-a5be-fca90e38aaf5","name":"Steve"},
             {"uuid":"5627dd98-e6be-3c21-b8a8-e92344183641","name":"Eva"},
-            {"uuid":"00000000-0000-0000-0009-01f1e2d3c4b5","name":".Movil"},{"name":"Raro"}]"#;
-        assert_eq!(listed(raw, true).unwrap(), ["Steve", ".Movil", "Raro"]);
-        assert_eq!(listed(raw, false).unwrap(), ["Eva", ".Movil", "Raro"]);
+            {"uuid":"00000000-0000-0000-0009-01f1e2d3c4b5","name":".Phone"},{"name":"Raro"}]"#;
+        assert_eq!(listed(raw, true).unwrap(), ["Steve", ".Phone", "Raro"]);
+        assert_eq!(listed(raw, false).unwrap(), ["Eva", ".Phone", "Raro"]);
         assert!(listed(b"[{", true).is_err());
     }
 
     #[test]
-    fn recuerda_lo_que_se_cambio_dentro_del_juego() {
+    fn remembers_what_was_changed_inside_the_game() {
         let start = |operator, granted| {
-            let mut r = Record::new("Isla".into(), "minecraft", "paper", "26.3");
+            let mut r = Record::new("Island".into(), "minecraft", "paper", "26.3");
             r.owner = Access { player: Some("Steve".into()), operator: true, granted: true, ..Access::default() };
             r.friends.insert("Luis".into(), Access { player: Some("Luis_1".into()), operator, granted, ..Access::default() });
-            // Quien lleva el servidor también entra desde otro PC, sin permiso en esa invitación.
+            // The owner also comes in from another PC, without permission on that invitation.
             r.friends.insert("Notebook".into(), Access { player: Some("Steve".into()), ..Access::default() });
             r
         };
         let luis = |r: &Record| (r.friends["Luis"].operator, r.friends["Luis"].granted);
         let mut r = start(false, false);
         r.recall(&names(&["Steve", "Luis_1"]));
-        assert_eq!((luis(&r), r.friends["Notebook"].operator), ((true, true), false), "se lo dieron con /op");
+        assert_eq!((luis(&r), r.friends["Notebook"].operator), ((true, true), false), "it was given with /op");
         let mut r = start(true, true);
         r.recall(&names(&["Steve"]));
-        assert_eq!((luis(&r), r.owner.operator), ((false, false), true), "se lo quitaron con /deop");
-        // Se pidió, y el juego se cerró antes de hacerlo: hay que pedirlo otra vez.
+        assert_eq!((luis(&r), r.owner.operator), ((false, false), true), "it was taken away with /deop");
+        // It was requested, and the game closed before doing it: it has to be requested again.
         let mut r = start(true, false);
         r.recall(&[]);
         assert_eq!(luis(&r), (true, false));
     }
 
     #[test]
-    fn el_que_se_dio_a_mano_no_lo_quita_bonfire() {
-        // Sin comprobar las cuentas, y quien manda juega desde otro PC de casa.
-        let mut r = Record::new("Isla".into(), "minecraft", "paper", "26.3");
+    fn bonfire_does_not_remove_one_given_by_hand() {
+        // Without account checking, and the one in charge plays from another PC at home.
+        let mut r = Record::new("Island".into(), "minecraft", "paper", "26.3");
         r.owner.player = Some("Steve".into());
         let (mut ranks, home) = (Ranks::default(), at(Who::Unknown, "Steve"));
         assert!(r.orders(&ranks, std::slice::from_ref(&home), false, Some(&names(&["Steve"]))).is_empty());
-        // El que dio bonfire a quien juega en este PC, sí.
+        // The one bonfire gave to whoever plays on this PC, yes.
         let given = r.orders(&ranks, &[at(Who::Owner, "Steve")], false, Some(&[]));
         assert_eq!(given, BTreeMap::from([("Steve".to_string(), true)]));
         ranks.ask("Steve", true);
@@ -563,15 +563,15 @@ mod tests {
         assert_eq!(taken, BTreeMap::from([("Steve".to_string(), false)]));
     }
 
-    /// Pasa más tiempo del que tarda el juego en hacer algo.
+    /// More time passes than the game takes to do something.
     fn later(ranks: &mut Ranks) {
         ranks.asked.values_mut().for_each(|a| a.at = a.at.checked_sub(2 * LAG).unwrap_or(a.at));
     }
 
     #[test]
-    fn no_pide_lo_mismo_sin_parar() {
-        let mut r = Record::new("Isla".into(), "minecraft", "paper", "26.3");
-        r.owner.player = Some("Nadie".into());
+    fn does_not_ask_for_the_same_thing_endlessly() {
+        let mut r = Record::new("Island".into(), "minecraft", "paper", "26.3");
+        r.owner.player = Some("Nobody".into());
         let mut ranks = Ranks::default();
         let mut asked = 0;
         for _ in 0..20 {
@@ -579,17 +579,17 @@ mod tests {
                 ranks.ask(&player, grant);
                 asked += 1;
             }
-            // Pasó el tiempo y el juego no lo hizo.
+            // Time passed and the game did not do it.
             later(&mut ranks);
         }
         assert_eq!(asked, TRIES);
         assert!(!r.owner.granted);
     }
 
-    /// Todo lo que puede pasar, en cualquier orden y con el juego atendiendo las
-    /// órdenes cuando puede: al final manda quien tiene que mandar, y nadie más.
+    /// Everything that can happen, in any order and with the game handling commands when it can: in
+    /// the end whoever should be in charge is, and nobody else.
     #[test]
-    fn pase_lo_que_pase_manda_quien_tiene_que_mandar() {
+    fn whatever_happens_the_right_people_are_in_charge() {
         let mut seed = 7u64;
         let mut dice = move |sides: usize| {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
@@ -597,14 +597,14 @@ mod tests {
         };
         for round in 0..4000 {
             let checked = round % 2 == 0;
-            let mut r = Record::new("Isla".into(), "minecraft", "paper", "26.3");
+            let mut r = Record::new("Island".into(), "minecraft", "paper", "26.3");
             for friend in ["Luis", "Ana"] {
                 r.friends.insert(friend.into(), Access::default());
             }
             let (mut ranks, mut file) = (Ranks::default(), Vec::<String>::new());
             let mut queue = VecDeque::<(String, bool)>::new();
             let mut players: Vec<Player> = vec![];
-            // Lo que se eligió en la ventana: nada más lo puede cambiar.
+            // What was chosen in the window: nothing else can change it.
             let mut chosen = HashMap::from([("Luis".to_string(), false), ("Ana".to_string(), false)]);
             let mut owner = true;
             let mut story = vec![];
@@ -653,7 +653,7 @@ mod tests {
                             chosen.insert(friend.clone(), false);
                         }
                     }
-                    // Pasa el tiempo, y el juego ya hizo todo lo que se le pidió.
+                    // Time passes, and the game has done everything it was asked.
                     6 => {
                         for (player, grant) in queue.drain(..) {
                             file.retain(|name| *name != player);
@@ -661,7 +661,7 @@ mod tests {
                         }
                         later(&mut ranks);
                     }
-                    // Se cierra de golpe, con órdenes por el camino, y se enciende otra vez.
+                    // It closes abruptly, with commands on their way, and is turned on again.
                     _ => {
                         (ranks, queue, players) = (Ranks::default(), Default::default(), vec![]);
                         if checked {
@@ -675,11 +675,11 @@ mod tests {
                 }
                 let same = r.owner.operator == owner && r.friends.iter().all(|(name, a)| a.operator == chosen[name]);
                 assert!(same, "ronda {round}: {story:#?} {r:?}");
-                // Alguien puede entrar antes de que se repartan los permisos.
+                // Someone may join before the permissions are handed out.
                 if step < 36 && act != 7 && dice(4) == 0 {
                     continue;
                 }
-                // En los últimos pasos el juego ya va al día.
+                // In the last steps the game is already up to date.
                 let served = if step > 36 { queue.len() } else { dice(3) };
                 for (player, grant) in r.orders(&ranks, &players, checked, Some(&file)) {
                     ranks.ask(&player, grant);
@@ -702,7 +702,7 @@ mod tests {
             wanted.dedup();
             file.sort();
             assert_eq!(file, wanted, "ronda {round}: {story:#?}");
-            // Y ya no queda nada que pedir.
+            // And there is nothing left to request.
             later(&mut ranks);
             assert!(r.orders(&ranks, &players, checked, Some(&file)).is_empty(), "ronda {round}");
             assert!(!checked || r.accesses().all(|a| a.player.is_none() || a.operator == a.granted), "ronda {round}: {r:?}");
@@ -710,16 +710,16 @@ mod tests {
     }
 
     #[test]
-    fn si_ya_era_operador_se_ve() {
-        let mut r = Record::new("Isla".into(), "minecraft", "paper", "26.3");
+    fn shows_if_they_were_already_operator() {
+        let mut r = Record::new("Island".into(), "minecraft", "paper", "26.3");
         r.friends.insert("Luis".into(), Access::default());
         r.meet(&at(Who::Friend("Luis".into()), "Luis_1"), true);
         assert!(r.friends["Luis"].operator && r.friends["Luis"].granted);
     }
 
     #[test]
-    fn llamarse_como_quien_manda_no_da_permiso() {
-        let mut r = Record::new("Isla".into(), "minecraft", "paper", "26.3");
+    fn sharing_a_name_with_someone_in_charge_gives_no_permission() {
+        let mut r = Record::new("Island".into(), "minecraft", "paper", "26.3");
         r.owner.player = Some("Steve".into());
         for (friend, operator) in [("Luis", false), ("Ana", true)] {
             r.friends.insert(friend.into(), Access { operator, ..Access::default() });
@@ -727,9 +727,9 @@ mod tests {
         let from = |friend: &str, name: &str| at(Who::Friend(friend.into()), name);
         assert!(r.poses(&from("Luis", "Steve")) && r.poses(&from("Luis", "steve")));
         assert!(!r.poses(&from("Luis", "Luis_1")));
-        assert!(!r.poses(&from("Ana", "Steve")), "Ana ya puede hacer lo mismo");
+        assert!(!r.poses(&from("Ana", "Steve")), "Ana can already do the same");
         assert!(!r.poses(&at(Who::Owner, "Steve")));
         r.owner.operator = false;
-        assert!(!r.poses(&from("Luis", "Steve")), "no hay nada que ganar");
+        assert!(!r.poses(&from("Luis", "Steve")), "there is nothing to gain");
     }
 }

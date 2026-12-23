@@ -1,5 +1,5 @@
-//! El modpack de un servidor: cuál es, cómo pasarlo a otra versión sin perder el
-//! mundo y cómo volver a la de antes.
+//! A server's modpack: which one it is, how to move it to another version without losing the world
+//! and how to go back to the previous one.
 
 use crate::backups::{Anyway, or_why};
 use crate::import::{EVERY, warning};
@@ -11,22 +11,23 @@ use chrono::{Local, TimeDelta};
 use dioxus::prelude::*;
 use engine::providers::{Upload, best};
 use engine::{Arrivals, Arrived, Before, Found, PackChange, PackFrom, PackInfo, ServerView, UNDO_DAYS, pack_order};
+use i18n::t;
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use tokio::time::sleep;
 
-/// Una versión a la que se puede pasar.
+/// A version that can be moved to.
 #[derive(Clone, PartialEq)]
 pub struct Next {
     version: String,
-    /// Para qué Minecraft es, si se sabe.
+    /// Which Minecraft it is for, if known.
     game: String,
-    /// De dónde sale.
+    /// Where it comes from.
     place: String,
     picture: String,
     pixels: bool,
     from: PackFrom,
-    /// Lo que conviene saber de quien lo hizo.
+    /// What is worth knowing from whoever made it.
     warning: Option<&'static str>,
 }
 
@@ -47,7 +48,7 @@ impl Next {
         Next {
             version: upload.name.clone(),
             game: plays_on(&upload).cloned().unwrap_or_default(),
-            place: upload.date.map(|d| format!("Publicada {}", words::on_day(d))).unwrap_or_default(),
+            place: upload.date.map(|d| t!("Published {day}", day = words::on_day(d))).unwrap_or_default(),
             picture: pack.icon.clone().unwrap_or_default(),
             pixels: false,
             from: PackFrom::Upload(upload),
@@ -56,12 +57,7 @@ impl Next {
     }
 }
 
-/// «la v3.4», o algo que se entienda si no se sabe cuál es.
-fn that(version: &str, unknown: &str) -> String {
-    if version.is_empty() { unknown.into() } else { format!("la {version}") }
-}
-
-/// Las instancias de este PC que juegan con ese modpack.
+/// The instances on this PC that play with that modpack.
 fn use_mine(game: String, pack: Option<PackInfo>) -> Resource<Vec<Found>> {
     use_resource(use_reactive!(|(game, pack)| async move {
         let Some(pack) = pack else { return vec![] };
@@ -71,26 +67,29 @@ fn use_mine(game: String, pack: Option<PackInfo>) -> Resource<Vec<Found>> {
     }))
 }
 
-/// De qué modpack son los mods, y si hace falta cambiarlo.
+/// Which modpack the mods are from, and whether it needs changing.
 #[component]
 pub fn Follow(view: ServerView, pack: PackInfo) -> Element {
-    // Abierta y sin elegir, o con una ya elegida.
+    // Open with nothing chosen, or with one already chosen.
     let mut open = use_signal(|| None::<Option<Next>>);
     let mine = use_mine(view.record.game.clone(), Some(pack.clone()));
     let locked = view.phase.alive();
     let order = |found: &Found| pack_order(&found.pack_version(), &pack.version);
     let differs = |found: &Found| !found.pack_version().is_empty() && order(found) != Some(Ordering::Equal);
     let other = mine.read().as_ref().filter(|all| all.iter().all(differs)).and_then(|all| all.first().cloned());
-    // Volver atrás el servidor para que coincida casi nunca es lo que se quiere.
+    // Rolling the server back to match is almost never what is wanted.
     let behind = other.as_ref().and_then(order) == Some(Ordering::Less);
     let other = other.map(|found| Next::file(&found, words::shorten(&found.name, 32)));
-    let now = if pack.version.is_empty() {
-        "y de este servidor no se sabe cuál".to_string()
-    } else {
-        format!("y este servidor, la {}", pack.version)
+    let both = |yours: &Next| {
+        let (name, version, own) = (&yours.place, &yours.version, &pack.version);
+        if own.is_empty() {
+            t!("Your instance “{name}” has {version}, and it's not known which one this server has.")
+        } else {
+            t!("Your instance “{name}” has {version}, and this server has {own}.")
+        }
     };
-    let enter = if behind { "Para entrar, actualiza tu instancia." } else { "Para entrar tienen que ser la misma." };
-    // Lo de CurseForge no trae dibujo, pero la instancia de este PC sí.
+    let enter = if behind { t!("To join, update your instance.") } else { t!("To join they have to be the same.") };
+    // CurseForge items come without a picture, but this PC's instance has one.
     let own = mine.read().as_ref().and_then(|all| all.first()?.icon.clone());
     let picture = pack.icon.clone().or(own.as_ref().map(|raw| pics::link("image/png", raw))).unwrap_or_default();
     rsx! {
@@ -98,20 +97,20 @@ pub fn Follow(view: ServerView, pack: PackInfo) -> Element {
             src: picture,
             pixels: pack.icon.is_none() && own.as_deref().is_some_and(pics::tiny),
             title: words::pack(&pack.title, &pack.version),
-            about: "Modpack de {pack.provider.name()}. Los mods los elige su autor.",
-            button { r#type: "button", class: "btn", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| open.set(Some(None)),
+            about: t!("Modpack by {name}. Its author chooses the mods.", name = pack.provider.name()),
+            button { r#type: "button", class: "btn", disabled: locked, title: if locked { t!("Turn off the server first") }, onclick: move |_| open.set(Some(None)),
                 Icon { svg: icon::RELOAD }
-                "Cambiar de versión"
+                {t!("Change version")}
             }
         }
         if let Some(next) = other {
             Notice {
-                title: if pack.version.is_empty() { "Puede que juegues con otra versión" } else { "Juegas con otra versión" },
-                text: "Tu instancia «{next.place}» tiene la {next.version} {now}. {enter}",
+                title: if pack.version.is_empty() { t!("You may be playing with another version") } else { t!("You play with another version") },
+                text: words::phrases(&[&both(&next), enter]),
                 if !behind {
-                    button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { "Apaga antes el servidor" },
+                    button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { t!("Turn off the server first") },
                         onclick: { let next = next.clone(); move |_| open.set(Some(Some(next.clone()))) },
-                        "Pasar a la {next.version}"
+                        {t!("Change to {version}", version = next.version)}
                     }
                 }
             }
@@ -125,51 +124,60 @@ pub fn Follow(view: ServerView, pack: PackInfo) -> Element {
 #[derive(Clone, PartialEq)]
 enum Step {
     Ask,
-    /// No se pudo guardar lo de ahora, y por qué.
+    /// The current state could not be saved, and why.
     Anyway(String),
 }
 
-/// Volver a la versión de antes, mientras se guarde. También sirve si no se sabe
-/// de qué modpack son los mods.
+/// Going back to the previous version, while it is kept. Also works if it is not known which
+/// modpack the mods are from.
 #[component]
 pub fn Undo(view: ServerView, before: Before) -> Element {
     let mut asking = use_signal(|| None::<Step>);
     let undoing = use_signal(|| false);
     let id = use_hook(|| Signal::new(view.id.clone()));
     let locked = view.phase.alive();
-    // Con la hora a la vista se reconoce el cambio aunque haya habido varios.
+    // With the time in view, the change is recognized even if there were several.
     let when = words::when(before.at, Local::now().naive_local());
-    let until = words::on_day(before.at + TimeDelta::days(UNDO_DAYS));
-    let text = format!(
-        "Vuelven los mods y el mundo como estaban antes del cambio ({when}). El mundo de ahora se guarda antes en una copia."
+    let until = words::until(before.at + TimeDelta::days(UNDO_DAYS));
+    let (had, title) = match before.version.as_str() {
+        "" => (
+            t!("It had another version before. You can go back {until}, with the world as it was then."),
+            t!("Go back to the previous one?").to_string(),
+        ),
+        version => {
+            (t!("It had {version} before. You can go back {until}, with the world as it was then."), t!("Go back to {version}?"))
+        }
+    };
+    let text = t!(
+        "The mods and the world go back to how they were before the change ({when}). The world as it is now is saved in a backup first."
     );
     let undo = use_callback(move |anyway: bool| {
         let id = id();
         let work = async move {
             let done = or_why(engine().undo_pack(&id, anyway).await)?;
-            // Al terminar ya no hay nada que deshacer y esto se quita de la vista.
+            // Once finished there is nothing left to undo and this is taken out of view.
             if let Ok(Some(folder)) = &done {
-                say(format!("Lo que había no se borró: está en «{}», en la carpeta del servidor.", words::file(folder)));
+                say(t!("What was there was not deleted: it's in “{file}”, in the server's folder.", file = words::file(folder)));
             }
             Ok(done)
         };
         go(undoing, work, move |done| asking.set(done.err().map(Step::Anyway)));
     });
     rsx! {
-        Notice { text: "Antes tenía {that(&before.version, \"otra versión\")}. Hasta {until} puedes volver, con el mundo de entonces.",
-            button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { "Apaga antes el servidor" }, onclick: move |_| asking.set(Some(Step::Ask)),
+        Notice { text: had,
+            button { r#type: "button", class: "btn btn-s", disabled: locked, title: if locked { t!("Turn off the server first") }, onclick: move |_| asking.set(Some(Step::Ask)),
                 Icon { svg: icon::UNDO }
-                "Volver"
+                {t!("Go back")}
             }
         }
         match asking() {
             None => rsx! {},
             Some(Step::Ask) => rsx! {
                 Confirm {
-                    title: "¿Volver a {that(&before.version, \"la de antes\")}?",
+                    title: title,
                     text,
-                    action: "Volver",
-                    doing: "Volviendo",
+                    action: t!("Go back"),
+                    doing: t!("Going back"),
                     busy: undoing(),
                     onaccept: move |()| undo(false),
                     onclose: move |()| asking.set(None),
@@ -182,7 +190,7 @@ pub fn Undo(view: ServerView, before: Before) -> Element {
     }
 }
 
-/// Elegir otra versión, confirmarla y ver qué cambió.
+/// Choosing another version, confirming it and seeing what changed.
 #[component]
 pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose: EventHandler<()>) -> Element {
     let mut chosen = use_signal(|| first);
@@ -190,8 +198,9 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
     let busy = use_signal(|| false);
     let id = use_hook(|| view.id.clone());
     let name = view.record.pack.as_ref().map(|p| p.title.clone());
-    // Una función propia, y la misma en los tres: para Dioxus son un solo diálogo, y al pasar de
-    // uno a otro cambia a quién llama `onclose`. Con el que llega de fuera acabaría llamándose a sí mismo.
+    // A function of its own, and the same one in all three: to Dioxus they are a single dialog, and
+    // moving from one to another changes whom `onclose` calls. With the one passed in from outside
+    // it would end up calling itself.
     let close = move |()| {
         if !busy() {
             onclose.call(());
@@ -199,18 +208,18 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
     };
     if let Some(change) = done() {
         let title = match change.version.as_str() {
-            "" => "Ya tiene la otra versión".into(),
-            version => format!("Ya tiene la {version}"),
+            "" => t!("It now has the other version").into(),
+            version => t!("It now has {version}"),
         };
         return rsx! { Dialog { title, onclose: close, Changed { change, onclose: close } } };
     }
     let Some(next) = chosen() else {
-        let title = format!("Otra versión de {}", name.as_deref().unwrap_or("los mods"));
+        let title = name.as_ref().map_or(t!("Another version of the mods").into(), |name| t!("Another version of {name}"));
         return rsx! {
             Dialog { title, onclose: close,
                 Choices { view, onpick: move |next| chosen.set(Some(next)) }
                 div { class: "row row-end",
-                    button { r#type: "button", class: "btn btn-quiet", onclick: move |_| close(()), "Cancelar" }
+                    button { r#type: "button", class: "btn btn-quiet", onclick: move |_| close(()), {t!("Cancel")} }
                 }
             }
         };
@@ -222,24 +231,33 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
             go(busy, async move { engine().change_pack(&id, from).await }, move |change| done.set(Some(change)));
         }
     };
-    let version = that(&next.version, "esa versión");
+    let (title, friends, action) = match next.version.as_str() {
+        "" => (
+            t!("Change to that version?").to_string(),
+            t!("Your friends also have to change to that version to join.").to_string(),
+            t!("Change to that version").to_string(),
+        ),
+        version => {
+            (t!("Change to {version}?"), t!("Your friends also have to change to {version} to join."), t!("Change to {version}"))
+        }
+    };
     let moves = !next.game.is_empty() && next.game != view.record.version;
     rsx! {
-        Dialog { title: "¿Pasar a {version}?", onclose: close,
-            Picked { src: next.picture.clone(), pixels: next.pixels, title: words::pack(name.as_deref().unwrap_or("Modpack"), &next.version), about: next.place.clone(),
-                button { r#type: "button", class: "btn btn-s", disabled: busy(), onclick: move |_| chosen.set(None), "Elegir otra" }
+        Dialog { title, onclose: close,
+            Picked { src: next.picture.clone(), pixels: next.pixels, title: words::pack(name.as_deref().unwrap_or(t!("Modpack")), &next.version), about: next.place.clone(),
+                button { r#type: "button", class: "btn btn-s", disabled: busy(), onclick: move |_| chosen.set(None), {t!("Choose another one")} }
             }
             ul { class: "news",
-                li { "Cambian los mods y su configuración." }
+                li { {t!("The mods and their configuration change.")} }
                 if moves {
-                    li { "Pasa de Minecraft {view.record.version} a {next.game}. Los mods que añadiste tú quedan apagados, porque son para la de antes." }
-                    li { "Se quedan el mundo, los ajustes y tus amigos." }
+                    li { {t!("It goes from Minecraft {version} to {game}. The mods you added are left turned off, because they are for the previous one.", version = view.record.version, game = next.game)} }
+                    li { {t!("The world, the settings and your friends stay.")} }
                 } else {
-                    li { "Se quedan el mundo, los ajustes, tus amigos y los mods que añadiste tú." }
+                    li { {t!("The world, the settings, your friends and the mods you added stay.")} }
                 }
-                li { "Antes se guarda una copia, y durante {UNDO_DAYS} días puedes volver." }
+                li { {t!("A backup is made first, and you can go back for {days} days.", days = UNDO_DAYS)} }
             }
-            p { class: "muted", "Tus amigos también tienen que pasar a {version} para entrar." }
+            p { class: "muted", "{friends}" }
             if let Some(warning) = next.warning {
                 p { class: "muted", "{warning}" }
             }
@@ -247,16 +265,16 @@ pub fn Versions(view: ServerView, #[props(default)] first: Option<Next>, onclose
                 Progress { job }
             }
             div { class: "row row-end",
-                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| close(()), "Cancelar" }
+                button { r#type: "button", class: "btn btn-quiet", disabled: busy(), onclick: move |_| close(()), {t!("Cancel")} }
                 button { r#type: "button", class: "btn btn-main", aria_busy: busy(), onclick: change,
-                    if busy() { "Cambiando" Wait {} } else { "Pasar a {version}" }
+                    if busy() { {t!("Changing")} Wait {} } else { "{action}" }
                 }
             }
         }
     }
 }
 
-/// Las versiones que ya están en este PC y las que publica su página.
+/// The versions already on this PC and those its page publishes.
 #[component]
 fn Choices(view: ServerView, onpick: EventHandler<Next>) -> Element {
     let game = use_hook(|| view.record.game.clone());
@@ -289,12 +307,11 @@ fn Choices(view: ServerView, onpick: EventHandler<Next>) -> Element {
         })
         .collect();
     let mine: Vec<Next> =
-        mine.read().iter().flatten().map(|found| Next::file(found, "Tu instancia «{}»".replace("{}", &found.name))).collect();
+        mine.read().iter().flatten().map(|found| Next::file(found, t!("Your instance “{name}”", name = found.name))).collect();
     let look = move |_| {
         let game = game.clone();
         async move {
-            let Some(path) = pick::file("Elige el archivo", "Modpacks y paquetes para servidores", &["zip", "mrpack"]).await
-            else {
+            let Some(path) = pick::file(t!("Choose the file"), t!("Modpacks and server packs"), &["zip", "mrpack"]).await else {
                 return;
             };
             let name = words::file(&path);
@@ -317,16 +334,16 @@ fn Choices(view: ServerView, onpick: EventHandler<Next>) -> Element {
         }
         if outside {
             p { class: "muted",
-                "En la página del modpack entra en Files, baja hasta Additional Files y descarga su «Server Pack»: aparecerá aquí."
-                if seen().busy { " Tu navegador está descargando algo " Wait {} }
+                {t!("On the modpack's page go to Files, scroll down to Additional Files and download its “Server Pack”: it will show up here.")}
+                if seen().busy { " " {t!("Your browser is downloading something")} " " Wait {} }
             }
         }
         div { class: "row",
             if let Some(page) = page.filter(|_| outside) {
-                button { r#type: "button", class: "btn", onclick: move |_| browse(&page), Icon { svg: icon::LINK } "Abrir su página" }
+                button { r#type: "button", class: "btn", onclick: move |_| browse(&page), Icon { svg: icon::LINK } {t!("Open its page")} }
             }
             button { r#type: "button", class: "btn", aria_busy: looking(), onclick: look,
-                if looking() { "Mirando" Wait {} } else { Icon { svg: icon::FOLDER } "Elegir un archivo" }
+                if looking() { {t!("Looking")} Wait {} } else { Icon { svg: icon::FOLDER } {t!("Choose a file")} }
             }
         }
     }
@@ -338,7 +355,7 @@ async fn look_at(game: String, path: PathBuf) -> anyhow::Result<Found> {
 
 #[component]
 fn Row(next: Next, current: bool, onpick: EventHandler<Next>) -> Element {
-    let title = if next.version.is_empty() { "Versión sin indicar".to_string() } else { next.version.clone() };
+    let title = if next.version.is_empty() { t!("Version not given").to_string() } else { next.version.clone() };
     rsx! {
         button { r#type: "button", class: "hit", onclick: { let next = next.clone(); move |_| onpick.call(next.clone()) },
             Pic { src: next.picture.clone(), pixels: next.pixels, svg: icon::ARCHIVE }
@@ -347,13 +364,13 @@ fn Row(next: Next, current: bool, onpick: EventHandler<Next>) -> Element {
                 span { class: "hit-facts", title: "{next.place}", "{next.place}" }
             }
             if current {
-                span { class: "hit-side", span { "La de ahora" } }
+                span { class: "hit-side", span { {t!("The current one")} } }
             }
         }
     }
 }
 
-/// Las que se pueden descargar desde aquí.
+/// Those that can be downloaded from here.
 #[component]
 fn Published(pack: PackInfo, onpick: EventHandler<Next>) -> Element {
     let mut picked = use_signal(|| None::<String>);
@@ -373,67 +390,68 @@ fn Published(pack: PackInfo, onpick: EventHandler<Next>) -> Element {
     let same = id.as_ref() == Some(&now);
     rsx! {
         div { class: "field",
-            label { r#for: "version-modpack", "Publicadas en {site}" }
+            label { r#for: "modpack-version", {t!("Published on {site}")} }
             div { class: "toolbar",
                 select {
-                    id: "version-modpack",
+                    id: "modpack-version",
                     class: "select",
                     disabled: list.is_empty(),
                     onchange: move |e| picked.set(Some(e.value())),
                     if list.is_empty() {
                         option {
                             if failed {
-                                "No se pudieron consultar"
+                                {t!("Couldn't look them up")}
                             } else if uploads().is_none() {
-                                "Buscando versiones"
+                                {t!("Looking for versions")}
                             } else {
-                                "No hay ninguna"
+                                {t!("There are none")}
                             }
                         }
                     }
                     for one in &list {
                         option { key: "{one.id}", value: "{one.id}", selected: Some(&one.id) == id.as_ref(),
                             {upload_label(one)}
-                            if one.id == now { ", la de ahora" }
+                            if one.id == now { ", " {t!("the current one")} }
                         }
                     }
                 }
                 button { r#type: "button", class: "btn btn-main", disabled: chosen.is_none() || same,
                     onclick: move |_| if let Some(upload) = chosen.clone() { onpick.call(Next::upload(upload, &pack)) },
-                    "Elegir"
+                    {t!("Choose")}
                 }
             }
             if same {
-                p { class: "help", "Es la que ya tiene." }
+                p { class: "help", {t!("It's the one it already has.")} }
             }
             if failed {
-                Retry { text: "Revisa tu conexión a internet.", onretry: move |()| again(uploads) }
+                Retry { text: t!("Check your internet connection."), onretry: move |()| again(uploads) }
             }
         }
     }
 }
 
-/// «12 actualizados, 3 nuevos y 1 menos».
+/// "12 updated, 3 new and 1 fewer".
 fn counted(change: &PackChange) -> String {
-    let one = |n: usize, single: &str, many: &str| (n > 0).then(|| format!("{n} {}", if n == 1 { single } else { many }));
-    let all: Vec<String> = [
-        one(change.updated.len(), "actualizado", "actualizados"),
-        one(change.added.len(), "nuevo", "nuevos"),
-        one(change.removed.len(), "menos", "menos"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
+    let updated = match change.updated.len() {
+        1 => t!("1 updated").into(),
+        n => t!("{n} updated"),
+    };
+    let added = match change.added.len() {
+        1 => t!("1 new").into(),
+        n => t!("{n} new"),
+    };
+    let all = [(&change.updated, updated), (&change.added, added), (&change.removed, t!("{n} fewer", n = change.removed.len()))];
+    let all: Vec<String> = all.into_iter().filter(|(mods, _)| !mods.is_empty()).map(|(_, text)| text).collect();
     if all.is_empty() {
-        "Los mods son los mismos. Solo se puso al día su configuración.".into()
+        t!("The mods are the same. Only their configuration was updated.").into()
     } else {
-        format!("Mods: {}.", words::names(&all, 3))
+        t!("Mods: {names}.", names = words::names(&all, 3))
     }
 }
 
 #[component]
 fn Changed(change: PackChange, onclose: EventHandler<()>) -> Element {
-    let lists = [("Actualizados", &change.updated), ("Nuevos", &change.added), ("Ya no están", &change.removed)];
+    let lists = [(t!("Updated"), &change.updated), (t!("New"), &change.added), (t!("No longer there"), &change.removed)];
     rsx! {
         p { {counted(&change)} }
         for (name, mods) in lists {
@@ -450,12 +468,12 @@ fn Changed(change: PackChange, onclose: EventHandler<()>) -> Element {
         }
         if !change.kept.is_empty() {
             p { class: "muted",
-                "Los que añadiste tú siguen ahí: {words::names(&change.kept, 4)}."
-                if change.waiting { " Están apagados, porque son para el Minecraft de antes." }
+                {t!("The ones you added are still there: {names}.", names = words::names(&change.kept, 4))}
+                if change.waiting { " " {t!("They are off, because they are for the previous Minecraft.")} }
             }
         }
         div { class: "row row-end",
-            button { r#type: "button", class: "btn btn-main", onclick: move |_| onclose.call(()), "Entendido" }
+            button { r#type: "button", class: "btn btn-main", onclick: move |_| onclose.call(()), {t!("Got it")} }
         }
     }
 }
@@ -465,7 +483,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cuenta_los_cambios() {
+    fn counts_the_changes() {
         let list = |n: usize| (0..n).map(|i| i.to_string()).collect::<Vec<_>>();
         let change = |updated, added, removed| PackChange {
             updated: list(updated),
@@ -473,8 +491,8 @@ mod tests {
             removed: list(removed),
             ..PackChange::default()
         };
-        assert_eq!(counted(&change(12, 3, 1)), "Mods: 12 actualizados, 3 nuevos y 1 menos.");
-        assert_eq!(counted(&change(1, 0, 0)), "Mods: 1 actualizado.");
-        assert!(counted(&change(0, 0, 0)).contains("los mismos"));
+        assert_eq!(counted(&change(12, 3, 1)), "Mods: 12 updated, 3 new and 1 fewer.");
+        assert_eq!(counted(&change(1, 0, 0)), "Mods: 1 updated.");
+        assert!(counted(&change(0, 0, 0)).contains("the same"));
     }
 }

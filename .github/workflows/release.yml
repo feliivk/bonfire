@@ -1,10 +1,9 @@
-# Publishes a version when its tag arrives: builds it for Linux, makes the installers and
-# creates the release with its list of changes.
+# Publishes a version when its tag arrives: builds it for Linux, makes the installers and creates
+# the release with its list of changes.
 #
-# The Windows program is not built here. It arrives already built and signed from the
-# owner's PC, in the branch `entrega-X.Y.Z` (tools/deliver.mjs). The signing key
-# never leaves that PC, so whoever got into this account still could not make an update
-# that bonfire accepts.
+# The Windows program is not built here. It arrives already built and signed from the owner's PC, in
+# the branch `delivery-X.Y.Z` (tools/deliver.mjs). The signing key never leaves that PC, so whoever
+# got into this account still could not make an update that bonfire accepts.
 name: release
 
 on:
@@ -31,10 +30,10 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           test "$GITHUB_REF_NAME" = "v$version"
-          git fetch --depth 1 origin "entrega-$version"
+          git fetch --depth 1 origin "delivery-$version"
           mkdir out
           for file in novedades.json "bonfire-$version.exe"; do git show "FETCH_HEAD:$file" > "out/$file"; done
-          node tools/sign.mjs comprobar out
+          node tools/sign.mjs check out
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Make the installer
         shell: bash
@@ -67,7 +66,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libssl-dev xvfb xdotool imagemagick
-      - run: cargo test --locked -p tunnel -p engine -p bonfire
+      - run: cargo test --locked --workspace
       - run: cargo build --release --locked -p bonfire
         env:
           # Its number changes from one distribution to another, so it travels inside.
@@ -96,8 +95,8 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Each job's files by their number, in a folder of their own and one by one. The Linux
-      # job runs code from hundreds of libraries: none of them may slip in a Windows file.
+      # Each job's files by their number, in a folder of their own and one by one. The Linux job
+      # runs code from hundreds of libraries: none of them may slip in a Windows file.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.windows.outputs.files }}
@@ -111,14 +110,14 @@ jobs:
       - name: Gather the files and write the notes
         run: |
           version="${GITHUB_REF_NAME#v}"
-          node tools/sign.mjs comprobar windows
+          node tools/sign.mjs check windows
           node tools/notes.mjs "$version" > notes.md
           mkdir out
           cp windows/novedades.json "windows/bonfire-$version.exe" "windows/bonfire-$version.msi" \
             "linux/bonfire_${version}_amd64.deb" "linux/bonfire-$version-linux-x64.tar.gz" out
           (cd out && sha256sum -- * > SHA256SUMS)
-      # Anyone can then check that these files were built here. The .exe was not, and its
-      # signature says who did. GitHub only offers this for public repositories.
+      # Anyone can then check that these files were built here. The .exe was not, and its signature
+      # says who did. GitHub only offers this for public repositories.
       - if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -131,4 +130,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" out/* --verify-tag --title "bonfire ${GITHUB_REF_NAME#v}" --notes-file notes.md
-          git push origin --delete "entrega-${GITHUB_REF_NAME#v}"
+          git push origin --delete "delivery-${GITHUB_REF_NAME#v}"

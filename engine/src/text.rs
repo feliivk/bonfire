@@ -1,9 +1,9 @@
-//! Las páginas de los mods vienen en Markdown o en HTML, a veces mezclados. De
-//! ellas solo se saca el texto: nada de fuera se dibuja tal como llega.
+//! Mod pages come in Markdown or HTML, sometimes mixed. Only the text is taken from them: nothing
+//! from outside is rendered as it arrives.
 
 use std::collections::HashSet;
 
-/// Un trozo de página ya limpio.
+/// A piece of a page, already cleaned.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Title(String),
@@ -18,7 +18,7 @@ impl Block {
     }
 }
 
-/// Más que esto ya no es un resumen: para el resto está la página.
+/// More than this is no longer a summary: the page is there for the rest.
 const LETTERS: usize = 2600;
 
 pub fn blocks(raw: &str) -> Vec<Block> {
@@ -38,7 +38,7 @@ pub fn blocks(raw: &str) -> Vec<Block> {
         }
         let heading = line.trim_start_matches('#');
         let level = line.len() - heading.len();
-        // Un título también se puede escribir subrayando la línea de arriba.
+        // A title can also be written by underlining the line above.
         let underline = line.len() >= 3 && line.chars().all(|c| c == '=' || c == '-');
         if underline && !paragraph.is_empty() {
             push(&mut out, Block::Title, &std::mem::take(&mut paragraph));
@@ -55,7 +55,7 @@ pub fn blocks(raw: &str) -> Vec<Block> {
             paragraph.push_str(line.trim_start_matches(['>', ' ']));
         }
     }
-    // Un título sin nada debajo sobra.
+    // A title with nothing under it is not needed.
     let empty = |i: usize| matches!(out[i], Block::Title(_)) && matches!(out.get(i + 1), None | Some(Block::Title(_)));
     let keep: Vec<bool> = (0..out.len()).map(|i| !empty(i)).collect();
     let mut letters = 0;
@@ -78,19 +78,19 @@ fn item(line: &str) -> Option<&str> {
 
 fn push(out: &mut Vec<Block>, make: fn(String) -> Block, text: &str) {
     let text = inline(text);
-    // Una línea sin letras es un adorno o lo que queda de una imagen.
+    // A line without letters is decoration or what is left of an image.
     if text.chars().any(char::is_alphanumeric) {
         out.push(make(text));
     }
 }
 
-/// Hasta dónde se miran unos enlaces dentro de otros. Una página que abra miles
-/// de corchetes agotaría la pila, y con ella se cerraría el programa.
+/// How deep to look into links inside other links. A page opening thousands of brackets would
+/// exhaust the stack, and the program would close with it.
 const NESTED: usize = 8;
-/// Un corchete que no se cierra antes no es un enlace.
+/// A bracket not closed by then is not a link.
 const LABEL: usize = 2000;
 
-/// Quita las marcas dentro de una línea: negritas, enlaces, imágenes…
+/// Removes the marks inside a line: bold, links, images…
 fn inline(line: &str) -> String {
     unmark(line, NESTED)
 }
@@ -117,7 +117,7 @@ fn unmark(line: &str, deep: usize) -> String {
             out.push_str(&after[..one]);
             rest = &after[one..];
         } else if rest.starts_with('_') && out.ends_with(char::is_alphanumeric) && rest[1..].starts_with(char::is_alphanumeric) {
-            // En `nombre_con_guiones` no es cursiva.
+            // In `nombre_con_guiones` it is not italics.
             out.push('_');
             rest = &rest[1..];
         } else if rest.starts_with(['`', '*', '_']) || rest.starts_with("~~") {
@@ -132,7 +132,7 @@ fn unmark(line: &str, deep: usize) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// De `texto](dirección) resto` saca el texto y el resto.
+/// From `texto](dirección) resto` it takes the text and the rest.
 fn link(after: &str) -> Option<(&str, &str)> {
     let mut depth = 0;
     let end = after.char_indices().take(LABEL).find_map(|(i, c)| match c {
@@ -152,7 +152,7 @@ fn link(after: &str) -> Option<(&str, &str)> {
     Some((label, close('(', ')').or_else(|| close('[', ']')).unwrap_or(rest)))
 }
 
-/// Cambia las etiquetas de HTML por su equivalente en Markdown o por nada.
+/// Replaces HTML tags with their Markdown equivalent or with nothing.
 fn flatten(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
@@ -231,14 +231,14 @@ fn entities(text: &str) -> String {
     out
 }
 
-/// Deja el primero de los que se llaman igual, con mayúsculas o sin ellas. La
-/// ventana sigue a cada fila de una lista por su nombre, y con dos iguales se pierde.
+/// Keeps the first of those with the same name, ignoring case. The window tracks each row of a list
+/// by its name, and with two alike it gets lost.
 pub(crate) fn once<T>(list: &mut Vec<T>, name: impl Fn(&T) -> &str) {
     let mut seen = HashSet::new();
     list.retain(|one| seen.insert(name(one).to_lowercase()));
 }
 
-/// Solo páginas de internet normales, que se abren en el navegador.
+/// Only ordinary web pages, which open in the browser.
 pub fn safe_links(links: impl IntoIterator<Item = (&'static str, Option<String>)>) -> Vec<(&'static str, String)> {
     let safe = |url: &String| url.starts_with("https://") && url.len() < 500 && !url.contains(char::is_whitespace);
     let mut links: Vec<_> = links.into_iter().filter_map(|(name, url)| Some((name, url.filter(safe)?))).collect();
@@ -252,43 +252,43 @@ mod tests {
     use Block::*;
 
     #[test]
-    fn saca_el_texto_de_markdown() {
+    fn takes_the_text_from_markdown() {
         let page = "\
-# Sodium\n\n![logo](https://x.org/a.png) Un **motor** de _dibujo_ que\nsubstituye al de [Minecraft](https://minecraft.net).\n\n\
-[![insignia](https://x.org/b.svg)](https://x.org)\n\n## Instalar\n* Usa `Fabric`\n2. Copia mi_archivo_raro.jar\n\n\
-Notas\n-----\n| a | b |\n|---|---|\n```\ncódigo\n```\nMira https://x.org/ayuda y 2 * 3\n\n## Vacío\n\n## Otro vacío\n";
+# Sodium\n\n![logo](https://x.org/a.png) A drawing **engine** that _replaces_\nthe one in [Minecraft](https://minecraft.net).\n\n\
+[![badge](https://x.org/b.svg)](https://x.org)\n\n## Install\n* Use `Fabric`\n2. Copy my_odd_file.jar\n\n\
+Notes\n-----\n| a | b |\n|---|---|\n```\ncode\n```\nLook https://x.org/help and 2 * 3\n\n## Empty\n\n## Other empty\n";
         assert_eq!(
             blocks(page),
             [
                 Title("Sodium".into()),
-                Text("Un motor de dibujo que substituye al de Minecraft.".into()),
-                Title("Instalar".into()),
-                Item("Usa Fabric".into()),
-                Item("Copia mi_archivo_raro.jar".into()),
-                Title("Notas".into()),
-                Text("Mira y 2 3".into()),
+                Text("A drawing engine that replaces the one in Minecraft.".into()),
+                Title("Install".into()),
+                Item("Use Fabric".into()),
+                Item("Copy my_odd_file.jar".into()),
+                Title("Notes".into()),
+                Text("Look and 2 3".into()),
             ]
         );
     }
 
     #[test]
-    fn saca_el_texto_de_html_y_nada_mas() {
-        let page = "<p>Hola&nbsp;a <strong>todos</strong> &amp; m&#225;s</p><script>alert(1)</script><h2>Qu&#xE9; hace</h2>\
-<ul><li>Uno</li><li><a href=\"javascript:alert(1)\">Dos</a></li></ul><img src=x onerror=alert(1)><!-- nada --> 3 < 4<br>fin <b";
+    fn takes_the_text_from_html_and_nothing_else() {
+        let page = "<p>Hello&nbsp;to <strong>all</strong> &amp; m&#111;re</p><script>alert(1)</script><h2>Wh&#x61;t it does</h2>\
+<ul><li>One</li><li><a href=\"javascript:alert(1)\">Two</a></li></ul><img src=x onerror=alert(1)><!-- nothing --> 3 < 4<br>end <b";
         assert_eq!(
             blocks(page),
             [
-                Text("Hola a todos & más".into()),
-                Title("Qué hace".into()),
-                Item("Uno".into()),
-                Item("Dos".into()),
-                Text("3 < 4 fin <b".into()),
+                Text("Hello to all & more".into()),
+                Title("What it does".into()),
+                Item("One".into()),
+                Item("Two".into()),
+                Text("3 < 4 end <b".into()),
             ]
         );
     }
 
     #[test]
-    fn aguanta_paginas_rotas_y_largas() {
+    fn withstands_broken_and_long_pages() {
         for odd in ["", "[", "![", "[a](", "\\", "&#xD800;", "&", "<", "<script>", "```", "# ", "[[[[]", "**ñ", "é_é"] {
             let _ = blocks(odd);
         }
@@ -296,7 +296,7 @@ Notas\n-----\n| a | b |\n|---|---|\n```\ncódigo\n```\nMira https://x.org/ayuda 
         for odd in [nested, "[".repeat(60_000), "![".repeat(30_000), "[a](b".repeat(12_000)] {
             let _ = blocks(&odd);
         }
-        let long = "palabra ".repeat(200) + "\n\n";
+        let long = "word ".repeat(200) + "\n\n";
         assert!(blocks(&long.repeat(50)).len() <= 3);
         let links = [("a", Some("https://x.org".into())), ("b", Some("javascript:alert(1)".into())), ("c", None)];
         assert_eq!(safe_links(links), [("a", "https://x.org".to_string())]);

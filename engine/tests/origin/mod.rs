@@ -1,8 +1,8 @@
-//! Los sitios de descarga, de mentira: Paper, Mojang, Fabric, Forge, NeoForge,
-//! Adoptium, Modrinth y Hangar. Contestan con la misma forma que los de verdad,
-//! en pequeño y sin salir de este PC.
+//! The download sites, faked: Paper, Mojang, Fabric, Forge, NeoForge, Adoptium, Modrinth and
+//! Hangar. They answer in the same shape as the real ones, in miniature and without leaving this
+//! PC.
 
-// Lo usan las pruebas y el ensayo de la ventana, y cada uno solo una parte.
+// Used by the tests and the window rehearsal, and each only a part.
 #![allow(dead_code)]
 
 pub mod pc;
@@ -28,30 +28,30 @@ pub use store::{addon, side_mods};
 
 pub struct Origin {
     pub url: String,
-    /// Mientras sea cierto, los archivos llegan cambiados.
+    /// While true, files arrive altered.
     pub corrupt: Arc<AtomicBool>,
-    /// BlueMap ya salió para la versión nueva.
+    /// BlueMap has come out for the new version.
     pub late: Arc<AtomicBool>,
-    /// Ya se publicó otra versión de bonfire.
+    /// Another version of bonfire has been published.
     pub released: Arc<AtomicBool>,
-    /// Mientras sea cierto, a lo que se pregunta se contesta con un error.
+    /// While true, what is asked gets an error as the answer.
     pub down: Arc<AtomicBool>,
 }
 
 struct Site {
     url: String,
-    /// El programa que hace de Java, de instalador y de servidor.
+    /// The program that acts as Java, installer and server.
     program: Vec<u8>,
     shelf: Shelf,
     corrupt: Arc<AtomicBool>,
     late: Arc<AtomicBool>,
     released: Arc<AtomicBool>,
     down: Arc<AtomicBool>,
-    /// Pausa entre trozos, para ver el avance de las descargas.
+    /// Pause between chunks, to see download progress.
     slow: Duration,
 }
 
-/// Lo que se pide, ya separado.
+/// What is asked, already split up.
 struct Request {
     path: String,
     query: String,
@@ -62,19 +62,19 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// La clave de las pruebas, para firmar una versión nueva de mentira.
+/// The test key, to sign a fake new version.
 fn signing() -> SigningKey {
     SigningKey::from_bytes(&[7; 32])
 }
 
-/// El programa compilado de `examples/falso.rs`.
+/// The compiled program of `examples/falso.rs`.
 pub fn fake_server() -> PathBuf {
     let here = std::env::current_exe().unwrap();
     let debug = here.ancestors().find(|d| d.join("examples").is_dir()).unwrap();
     debug.join("examples").join(format!("fake{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// Archivos dentro de un zip, siempre iguales byte a byte.
+/// Files inside a zip, always identical byte for byte.
 pub fn packed(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(vec![]));
     let date = zip::DateTime::from_date_and_time(2026, 11, 20, 18, 30, 0).unwrap();
@@ -89,7 +89,7 @@ pub fn packed(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-/// Un paquete de Java cuyo «java» es el servidor de mentira.
+/// A Java package whose "java" is the fake server.
 fn java_zip(major: &str, program: &[u8]) -> Vec<u8> {
     let home = format!("jdk-{major}.0.1+8-jre");
     let name = if cfg!(windows) { "java.exe" } else { "java" };
@@ -97,7 +97,7 @@ fn java_zip(major: &str, program: &[u8]) -> Vec<u8> {
     packed(&[(&format!("{home}/release"), release.as_bytes()), (&format!("{home}/bin/{name}"), program)])
 }
 
-/// Un Java de mentira ya descomprimido. Devuelve el programa.
+/// A fake Java already unzipped. Returns the program.
 pub fn java_home(dir: &Path, major: &str) -> PathBuf {
     let program = dir.join("bin").join(format!("java{}", std::env::consts::EXE_SUFFIX));
     std::fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -106,9 +106,9 @@ pub fn java_home(dir: &Path, major: &str) -> PathBuf {
     program
 }
 
-/// Un servidor cualquiera: no hace falta que sea un jar de verdad.
+/// Any server: it does not need to be a real jar.
 fn jar(name: &str) -> Vec<u8> {
-    format!("jar de {name}").repeat(20_000).into_bytes()
+    format!("jar of {name}").repeat(20_000).into_bytes()
 }
 
 impl Origin {
@@ -119,7 +119,7 @@ impl Origin {
         let (corrupt, late, released, down) = (off(), off(), off(), off());
         let site = Arc::new(Site {
             url: url.clone(),
-            program: std::fs::read(fake_server()).expect("compila antes el ejemplo «fake»"),
+            program: std::fs::read(fake_server()).expect("compile the “fake” example first"),
             shelf: Shelf::new(&url),
             corrupt: corrupt.clone(),
             late: late.clone(),
@@ -156,7 +156,7 @@ impl Origin {
 const PAPER: [(&str, &str); 6] =
     [("26.4.1", "ALPHA"), ("26.4", "ALPHA"), ("26.3", "STABLE"), ("26.2.1", "STABLE"), ("26.1", "STABLE"), ("1.21.11", "STABLE")];
 
-/// Los Minecraft que ofrece Mojang y el Java que pide cada uno.
+/// The Minecraft versions Mojang offers and the Java each one asks for.
 const MOJANG: [(&str, u32); 5] = [("26.4.1", 25), ("26.4", 25), ("26.3", 25), ("1.21.1", 21), ("1.20.1", 17)];
 
 const INSTALLERS: [&str; 4] = [
@@ -221,7 +221,7 @@ impl Site {
         };
         let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
         let _ = stream.write_all(head.as_bytes()).await;
-        // En Linux el servidor falso ocupa veinte veces más, y no por eso hay que esperar más.
+        // On Linux the fake server is twenty times larger, and that is no reason to wait longer.
         for chunk in body.chunks((body.len() / 40).max(1 << 16)) {
             if stream.write_all(chunk).await.is_err() {
                 return;
@@ -257,27 +257,27 @@ impl Site {
         if INSTALLERS.contains(&path) {
             return Some(jar(path));
         }
-        // La huella que publican junto a cada instalador.
+        // The hash they publish next to each installer.
         if let Some(installer) = path.strip_suffix(".sha1").filter(|p| INSTALLERS.contains(p)) {
             return Some(hex(&Sha1::digest(jar(installer))).into_bytes());
         }
         if path == "/bonfire-9.9.9.exe" && self.released.load(Ordering::Relaxed) {
-            return Some(jar("bonfire nuevo"));
+            return Some(jar("new bonfire"));
         }
-        if let Some(name) = path.strip_prefix("/archivos/") {
+        if let Some(name) = path.strip_prefix("/files/") {
             let major = name.strip_prefix("java-").and_then(|n| n.strip_suffix(".zip"));
             return Some(major.map_or_else(|| jar(name), |major| java_zip(major, &self.program)));
         }
         self.shelf.file(path)
     }
 
-    /// Los programas de servidor y Java.
+    /// The server programs and Java.
     fn program_lists(&self, parts: &[&str]) -> Option<Value> {
-        let link = |name: &str| format!("{}/archivos/{name}", self.url);
+        let link = |name: &str| format!("{}/files/{name}", self.url);
         Some(match parts[..] {
             ["novedades.json"] if self.released.load(Ordering::Relaxed) => {
-                let body = jar("bonfire nuevo");
-                let (note, file, sha256) = ("Un cambio de mentira.", "bonfire-9.9.9.exe", hex(&Sha256::digest(&body)));
+                let body = jar("new bonfire");
+                let (note, file, sha256) = ("A made-up change.", "bonfire-9.9.9.exe", hex(&Sha256::digest(&body)));
                 let signed = format!("bonfire\n9.9.9\n{file}\n{}\n{sha256}\n{note}", body.len());
                 json!({
                     "version": "9.9.9", "notes": [note], "file": file, "size": body.len(), "sha256": sha256,
@@ -361,7 +361,7 @@ pub fn put(root: &Path, file: &str, body: impl AsRef<[u8]>) {
     std::fs::write(path, body).unwrap();
 }
 
-/// Un servidor de Forge como los que se montan a mano, con su propio Java.
+/// A Forge server like the ones set up by hand, with its own Java.
 pub fn handmade(root: &Path) -> PathBuf {
     let (files, java) = (root.join("cursed-walking"), java_home(&root.join("java17"), "17"));
     let bat = format!(
@@ -369,28 +369,24 @@ pub fn handmade(root: &Path) -> PathBuf {
         java.display(),
         engine::loaders::ARGS_FILE
     );
-    put(&files, "iniciar-servidor.bat", &bat);
-    put(&files, "iniciar.sh", bat.replace("\r\n", "\n").replace("%*", "\"$@\"").replace("%~dp0", "."));
+    put(&files, "start-server.bat", &bat);
+    put(&files, "start.sh", bat.replace("\r\n", "\n").replace("%*", "\"$@\"").replace("%~dp0", "."));
     put(&files, "user_jvm_args.txt", "# Memoria\n-Xms3G\n-Xmx3G\n-XX:+UseG1GC\n");
-    put(&files, &format!("{FORGE}/{}", engine::loaders::ARGS_FILE), "-cp todo.jar\n");
-    put(&files, "server.jar", "no es un servidor");
-    put(&files, "eula.txt", "#comentario\neula=true\n");
-    let properties = "server-port=25565\nmax-players=6\nwhite-list=true\nview-distance=9\nmotd=Zombis\nlevel-name=mundo\n\
-                      enable-rcon=true\nrcon.password=secreta\nresource-pack-prompt=Hola\n";
+    put(&files, &format!("{FORGE}/{}", engine::loaders::ARGS_FILE), "-cp all.jar\n");
+    put(&files, "server.jar", "it is not a server");
+    put(&files, "eula.txt", "#comment\neula=true\n");
+    let properties = "server-port=25565\nmax-players=6\nwhite-list=true\nview-distance=9\nmotd=Zombies\nlevel-name=realm\n\
+                      enable-rcon=true\nrcon.password=secret\nresource-pack-prompt=Hello\n";
     put(&files, "server.properties", properties);
     put(&files, "whitelist.json", r#"[{ "uuid": "0-1", "name": "Steve" }]"#);
-    put(&files, "mundo/level.dat", "mundo de siempre");
-    put(&files, "mundo/region/r.0.0.mca", [9; 5000]);
-    put(&files, "mundo/session.lock", "x");
-    put(&files, "logs/latest.log", "privado");
-    put(&files, "config/zombis.toml", "cuantos = 9");
+    put(&files, "realm/level.dat", "usual world");
+    put(&files, "realm/region/r.0.0.mca", [9; 5000]);
+    put(&files, "realm/session.lock", "x");
+    put(&files, "logs/latest.log", "private");
+    put(&files, "config/zombies.toml", "many = 9");
     put(&files, "mods/create-1.0.jar", addon("create", "1.0"));
     put(&files, "mods/jei-1.0.jar", addon("jei", "1.0"));
     put(&files, "mods/sodium-1.0.jar.disabled", addon("sodium", "1.0"));
-    put(
-        &files,
-        "mods/propio.jar",
-        packed(&[("META-INF/mods.toml", b"[[mods]]\nmodId=\"propio\"\ndisplayName=\"Hecho en casa\"\n")]),
-    );
+    put(&files, "mods/own.jar", packed(&[("META-INF/mods.toml", b"[[mods]]\nmodId=\"own\"\ndisplayName=\"Homemade\"\n")]));
     files
 }

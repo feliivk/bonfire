@@ -1,11 +1,11 @@
-//! Trae un servidor de verdad a una carpeta aparte, lo enciende, le pregunta
-//! como haría Minecraft y lo apaga. Sirve para ver si bonfire sabe llevarlo sin
-//! arriesgar el original, que solo se lee:
+//! Brings a real server into a separate folder, turns it on, queries it as Minecraft would and
+//! turns it off. It serves to see whether bonfire knows how to run it without risking the original,
+//! which is only read:
 //!
-//! `cargo run --release -p engine --example bring -- C:\su\carpeta C:\una\nueva [MB]`
+//! `cargo run --release -p engine --example bring -- C:\its\folder C:\a\new-one [MB]`
 //!
-//! Solo escucha en este PC, así que Windows no pregunta nada. No enseña el
-//! registro, porque lleva nombres y direcciones de gente.
+//! It only listens on this PC, so Windows asks nothing. It does not show the log, because it
+//! carries people's names and addresses.
 
 use anyhow::{Context, Result, ensure};
 use engine::art::Flame;
@@ -21,7 +21,7 @@ use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout};
 use tunnel::Network;
 
-/// Tamaño y fecha de cada archivo, para saber si alguno cambió.
+/// Size and date of each file, to know whether any changed.
 fn photo(root: &Path) -> Result<BTreeMap<PathBuf, (u64, SystemTime)>> {
     let (mut out, mut left) = (BTreeMap::new(), vec![root.to_path_buf()]);
     while let Some(dir) = left.pop() {
@@ -56,10 +56,10 @@ async fn read_varint(stream: &mut TcpStream) -> Result<u32> {
             return Ok(n);
         }
     }
-    anyhow::bail!("número demasiado largo")
+    anyhow::bail!("number too long")
 }
 
-/// Lo mismo que hace Minecraft para enseñar el servidor en Multijugador.
+/// The same thing Minecraft does to show the server in Multiplayer.
 async fn knock(port: u16) -> Result<serde_json::Value> {
     let packet = |body: Vec<u8>| [varint(body.len() as u32), body].concat();
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
@@ -67,7 +67,7 @@ async fn knock(port: u16) -> Result<serde_json::Value> {
     let hello = [vec![0], varint(763), varint(host.len() as u32), host.to_vec(), port.to_be_bytes().to_vec(), vec![1]].concat();
     stream.write_all(&[packet(hello), packet(vec![0])].concat()).await?;
     let _size = read_varint(&mut stream).await?;
-    ensure!(read_varint(&mut stream).await? == 0, "no contestó a la pregunta");
+    ensure!(read_varint(&mut stream).await? == 0, "did not answer the question");
     let mut text = vec![0; read_varint(&mut stream).await? as usize];
     stream.read_exact(&mut text).await?;
     Ok(serde_json::from_slice(&text)?)
@@ -79,8 +79,8 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let mut args = std::env::args().skip(1);
-    let from = PathBuf::from(args.next().context("Falta la carpeta del servidor")?);
-    let to = PathBuf::from(args.next().context("Falta una carpeta nueva")?);
+    let from = PathBuf::from(args.next().context("The folder of the server is missing")?);
+    let to = PathBuf::from(args.next().context("A new folder is missing")?);
     let memory = args.next().and_then(|m| m.parse().ok());
     let before = photo(&from)?;
 
@@ -96,7 +96,7 @@ async fn main() -> Result<()> {
     let clock = Instant::now();
     let found = engine.look("minecraft", &from).await?;
     println!(
-        "{}: {} {} con {} mods, {} MB, en {:?}",
+        "{}: {} {} with {} mods, {} MB, in {:?}",
         found.name,
         found.kind,
         found.version,
@@ -104,47 +104,47 @@ async fn main() -> Result<()> {
         found.size >> 20,
         clock.elapsed()
     );
-    println!("  ajustes reconocidos: {}, otras propiedades: {}", found.settings.len(), found.advanced.properties.len());
+    println!("  settings recognized: {}, other properties: {}", found.settings.len(), found.advanced.properties.len());
 
     let clock = Instant::now();
     let id = engine.create(NewServer {
         name: found.name.clone(),
-        flame: Flame::Alma,
-        land: Land::Bosque,
+        flame: Flame::Soul,
+        land: Land::Forest,
         group: String::new(),
         game: "minecraft".into(),
         memory: memory.or(found.memory).unwrap_or(4096),
         terms: false,
         way: NewWay::Import(Box::new(found)),
     })?;
-    let view = || engine.snapshot().servers.into_iter().find(|s| s.id == id).context("ya no está");
+    let view = || engine.snapshot().servers.into_iter().find(|s| s.id == id).context("it is gone");
     while view()?.phase == Phase::Installing || view()?.job.is_some() {
         sleep(Duration::from_millis(100)).await;
     }
     let now = view()?;
-    ensure!(now.phase == Phase::Off, "no se pudo traer: {:?}", now.phase);
-    println!("traído en {:?}", clock.elapsed());
+    ensure!(now.phase == Phase::Off, "could not be brought: {:?}", now.phase);
+    println!("brought in {:?}", clock.elapsed());
     let mut sites = BTreeMap::<String, usize>::new();
     for addon in now.addons.iter() {
-        *sites.entry(addon.record.as_ref().map_or("sin reconocer".into(), |r| format!("{:?}", r.provider))).or_default() += 1;
+        *sites.entry(addon.record.as_ref().map_or("not recognized".into(), |r| format!("{:?}", r.provider))).or_default() += 1;
     }
     let bare: Vec<_> = now.addons.iter().filter(|a| a.title() == a.file.trim_end_matches(".jar")).map(|a| &a.file).collect();
     let count = |check: &dyn Fn(&addons::Addon) -> bool| now.addons.iter().filter(|a| check(a)).count();
     let web = count(&|a| a.record.as_ref().is_some_and(|r| r.icon.is_some()));
     let own = count(&|a| engine.addon_picture(&id, &a.file).is_ok());
     let none = count(&|a| a.record.as_ref().is_none_or(|r| r.icon.is_none()) && engine.addon_picture(&id, &a.file).is_err());
-    println!("  mods: {sites:?}. Con dibujo de su página: {web}, con el suyo dentro: {own}, sin ninguno: {none}");
+    println!("  mods: {sites:?}. With the picture of their page: {web}, with their own inside: {own}, without any: {none}");
     println!(
-        "  con versión: {}, con fecha: {}, con descripción: {}",
+        "  with version: {}, with date: {}, with description: {}",
         count(&|a| a.version().is_some()),
         count(&|a| a.date().is_some()),
         count(&|a| !a.summary().is_empty())
     );
-    println!("  sin nombre propio: {bare:?}");
+    println!("  without a name of their own: {bare:?}");
 
     engine.edit(&id, |r| r.lan = false)?;
-    println!("  orden: {}", engine.command_line(&id)?);
-    println!("  dirección: {}", now.address);
+    println!("  command: {}", engine.command_line(&id)?);
+    println!("  address: {}", now.address);
 
     let clock = Instant::now();
     engine.start(&id).await?;
@@ -158,24 +158,24 @@ async fn main() -> Result<()> {
             }
             Phase::On => break true,
             Phase::Crashed(why) => {
-                println!("se cerró a los {} s: {} · {}", clock.elapsed().as_secs(), why.title, why.help);
+                println!("it closed after {} s: {} · {}", clock.elapsed().as_secs(), why.title, why.help);
                 break false;
             }
             _ => {}
         }
         if clock.elapsed() > Duration::from_secs(480) {
-            println!("en 8 minutos no terminó de encender");
+            println!("in 8 minutes it did not finish turning on");
             break false;
         }
         sleep(Duration::from_millis(200)).await;
     };
     let lines = engine.lines(&id, 0);
     let count = |level| lines.iter().filter(|l| l.level == level).count();
-    println!("  registro: {} líneas, {} avisos, {} errores", lines.len(), count(Level::Warn), count(Level::Error));
+    println!("  log: {} lines, {} warnings, {} errors", lines.len(), count(Level::Warn), count(Level::Error));
     if up {
-        println!("ENCENDIDO en {} s", clock.elapsed().as_secs());
+        println!("ON in {} s", clock.elapsed().as_secs());
         let port = view()?.record.port;
-        // Nada más decir que abrió, todavía corta a quien pregunta.
+        // Right after saying it has opened, it still cuts off whoever asks.
         let said = timeout(Duration::from_secs(20), async {
             loop {
                 match knock(port).await {
@@ -185,14 +185,14 @@ async fn main() -> Result<()> {
             }
         });
         let said = said.await.unwrap_or_default();
-        println!("  contesta en {port}: versión {}, sitio para {}", said["version"]["name"], said["players"]["max"]);
+        println!("  answers on {port}: version {}, room for {}", said["version"]["name"], said["players"]["max"]);
         let seen = engine.lines(&id, 0).last().map_or(0, |l| l.number);
         engine.command(&id, "list")?;
         sleep(Duration::from_secs(3)).await;
         let heard = engine.lines(&id, seen).iter().any(|l| l.text.contains("players online"));
-        println!("  obedece órdenes: {heard}");
+        println!("  follows commands: {heard}");
         if let Some(usage) = view()?.usage {
-            println!("  gasta {} MB y {:.0} % de CPU", usage.memory >> 20, usage.cpu);
+            println!("  uses {} MB and {:.0} % of CPU", usage.memory >> 20, usage.cpu);
         }
     }
     let clock = Instant::now();
@@ -201,9 +201,9 @@ async fn main() -> Result<()> {
         while view()?.phase.alive() {
             sleep(Duration::from_millis(100)).await;
         }
-        println!("apagado en {:?}: {:?}", clock.elapsed(), view()?.phase);
+        println!("off in {:?}: {:?}", clock.elapsed(), view()?.phase);
     }
     engine.shutdown().await;
-    println!("original intacto: {}", photo(&from)? == before);
+    println!("original intact: {}", photo(&from)? == before);
     Ok(())
 }

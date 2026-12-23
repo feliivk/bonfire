@@ -1,4 +1,4 @@
-//! «Jugar»: el servidor sale solo en el juego, y el launcher se abre ya dentro.
+//! "Play": the server shows up by itself in the game, and the launcher opens straight into it.
 
 mod common;
 
@@ -14,7 +14,7 @@ use tokio::time::timeout;
 
 static LAUNCHER: OnceLock<PathBuf> = OnceLock::new();
 
-/// Un PC que solo tiene Prism Launcher.
+/// A PC that only has Prism Launcher.
 fn programs() -> Vec<Program> {
     LAUNCHER
         .get()
@@ -23,7 +23,7 @@ fn programs() -> Vec<Program> {
         .collect()
 }
 
-/// Espera a oír ese anuncio entre los que haya.
+/// Waits to hear that announcement among whatever there is.
 async fn hear(ear: &UdpSocket, wanted: &str) {
     let mut said = [0; 500];
     let listen = async {
@@ -35,12 +35,12 @@ async fn hear(ear: &UdpSocket, wanted: &str) {
             }
         }
     };
-    timeout(LIMIT, listen).await.unwrap_or_else(|_| panic!("no se oyó: {wanted}"));
+    timeout(LIMIT, listen).await.unwrap_or_else(|_| panic!("never heard: {wanted}"));
 }
 
-/// Lo que se le pidió al launcher.
+/// What the launcher was asked for.
 async fn opened(folder: &Path) -> String {
-    let note = folder.join("abierto.txt");
+    let note = folder.join("opened.txt");
     for _ in 0..200 {
         let told = text(note.clone());
         if told.ends_with('.') {
@@ -49,17 +49,17 @@ async fn opened(folder: &Path) -> String {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("no se abrió el launcher");
+    panic!("the launcher did not open");
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn el_servidor_sale_solo_y_el_juego_se_abre_dentro() {
+async fn the_server_shows_up_and_the_game_opens_inside_it() {
     let origin = Origin::start(0, Duration::ZERO).await;
-    let (home, away, pc) = (Folder::new("jugar"), Folder::new("jugar-amigo"), Folder::new("jugar-pc"));
+    let (home, away, pc) = (Folder::new("play"), Folder::new("play-friend"), Folder::new("play-pc"));
     let prism = pc.0.join("PrismLauncher");
     put(&prism, "prismlauncher.cfg", "[General]\n");
-    put(&prism, "instances/La de siempre/mmc-pack.json", r#"{"components":[{"uid":"net.minecraft","version":"26.3"}]}"#);
-    put(&prism, "instances/La de siempre/instance.cfg", "[General]\nname=Con amigos\n");
+    put(&prism, "instances/The usual one/mmc-pack.json", r#"{"components":[{"uid":"net.minecraft","version":"26.3"}]}"#);
+    put(&prism, "instances/The usual one/instance.cfg", "[General]\nname=With friends\n");
     std::fs::copy(fake_server(), prism.join("prismlauncher.exe")).unwrap();
     LAUNCHER.set(prism.join("prismlauncher.exe")).unwrap();
 
@@ -67,43 +67,43 @@ async fn el_servidor_sale_solo_y_el_juego_se_abre_dentro() {
     let nearby = Nearby::At(ear.local_addr().unwrap().port());
     let places = Places { nearby, launchers: vec![prism.join("instances")], programs: Some(programs), ..Places::default() };
     let engine = open_at(&home.0, &origin, places.clone()).await.unwrap();
-    let id = installed(&engine, basic("Noche [de] Ñandú")).await;
+    let id = installed(&engine, basic("Night [of] Ñandú")).await;
     let mine = Whose::Own(id.clone());
     let off = engine.play(&mine).await.unwrap_err().to_string();
-    assert!(off.contains("Enciende el servidor"), "{off}");
+    assert!(off.contains("Turn on the server"), "{off}");
 
     engine.start(&id).await.unwrap();
     let address = phase(&engine, Phase::On).await.address;
     let port = |address: &str| address.rsplit(':').next().unwrap().to_string();
-    hear(&ear, &format!("[MOTD]Noche de Ñandú[/MOTD][AD]{}[/AD]", port(&address))).await;
-    let way = engine.play(&mine).await.unwrap().expect("solo hay una, y sirve");
-    assert_eq!((way.name.as_str(), way.launcher.as_str(), way.direct), ("Con amigos", "Prism Launcher", true));
-    assert_eq!(opened(&prism).await, format!("--launch|La de siempre|--server|{address}."));
+    hear(&ear, &format!("[MOTD]Night of Ñandú[/MOTD][AD]{}[/AD]", port(&address))).await;
+    let way = engine.play(&mine).await.unwrap().expect("there is only one, and it works");
+    assert_eq!((way.name.as_str(), way.launcher.as_str(), way.direct), ("With friends", "Prism Launcher", true));
+    assert_eq!(opened(&prism).await, format!("--launch|The usual one|--server|{address}."));
 
-    // En el PC del amigo sale con la dirección que tiene allí.
+    // On the friend's PC it shows up with the address it has there.
     let code = engine.invite(&id, "Luis").await.unwrap();
     let friend = open_at(&away.0, &origin, places).await.unwrap();
     let guest = friend.join_at(&code, engine.host_addr(&id)).unwrap();
     let on = |s: &Snapshot| s.guests[0].news.as_ref().is_some_and(|n| n.state == HostState::On);
-    let there = until(&friend, "la conexión", on).await.guests.remove(0).address.unwrap();
+    let there = until(&friend, "the connection", on).await.guests.remove(0).address.unwrap();
     assert_ne!(there, address);
-    hear(&ear, &format!("[MOTD]Noche de Ñandú[/MOTD][AD]{}[/AD]", port(&there))).await;
+    hear(&ear, &format!("[MOTD]Night of Ñandú[/MOTD][AD]{}[/AD]", port(&there))).await;
     let theirs = Whose::Friend(guest);
     let ways = friend.ways(&theirs).await.unwrap();
-    // El launcher también sale solo, para jugar con otra cosa.
+    // The launcher also opens alone, to play something else.
     assert_eq!(ways.iter().map(|w| w.direct).collect::<Vec<_>>(), [true, false]);
     friend.play_with(&theirs, &ways[0].id).await.unwrap();
-    assert_eq!(opened(&prism).await, format!("--launch|La de siempre|--server|{there}."));
-    // Con otra igual de buena no se pregunta: se recuerda la que se eligió.
-    put(&prism, "instances/Nueva/mmc-pack.json", r#"{"components":[{"uid":"net.minecraft","version":"26.3"}]}"#);
-    put(&prism, "instances/Nueva/instance.cfg", "[General]\nlastLaunchTime=9\n");
-    assert_eq!(friend.ways(&theirs).await.unwrap()[0].name, "Nueva");
-    assert_eq!(friend.play(&theirs).await.unwrap().unwrap().name, "Con amigos");
-    assert_eq!(opened(&prism).await, format!("--launch|La de siempre|--server|{there}."));
+    assert_eq!(opened(&prism).await, format!("--launch|The usual one|--server|{there}."));
+    // With another just as good there is no asking: the chosen one is remembered.
+    put(&prism, "instances/New/mmc-pack.json", r#"{"components":[{"uid":"net.minecraft","version":"26.3"}]}"#);
+    put(&prism, "instances/New/instance.cfg", "[General]\nlastLaunchTime=9\n");
+    assert_eq!(friend.ways(&theirs).await.unwrap()[0].name, "New");
+    assert_eq!(friend.play(&theirs).await.unwrap().unwrap().name, "With friends");
+    assert_eq!(opened(&prism).await, format!("--launch|The usual one|--server|{there}."));
 
-    // Exportado, no cuenta con qué se juega en este PC.
+    // Exported, what it is played with on this PC is not included.
     engine.stop(&id).await.unwrap();
-    let zip = home.0.join("fuera.zip");
+    let zip = home.0.join("outside.zip");
     engine.export(&id, &zip, false).await.unwrap();
     let raw = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).and_then(|mut zip| {
         let mut out = String::new();

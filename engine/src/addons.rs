@@ -1,4 +1,4 @@
-//! Plugins y mods: los archivos de la carpeta y lo que se sabe de cada uno.
+//! Plugins and mods: the files in the folder and what is known about each one.
 
 use crate::files::slug;
 use crate::http::{Download, Progress};
@@ -7,13 +7,14 @@ use crate::profile::Addons;
 use crate::providers::{Project, Provider, Shop, Upload, best};
 use anyhow::{Context, Result, ensure};
 use chrono::NaiveDateTime;
+use i18n::t;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-/// Lo que bonfire recuerda de un archivo cuya página conoce.
+/// What bonfire remembers about a file whose page it knows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Installed {
@@ -25,18 +26,18 @@ pub struct Installed {
     pub author: String,
     pub icon: Option<String>,
     pub page: String,
-    /// La versión publicada que es este archivo.
+    /// The published version that this file is.
     pub upload: String,
     pub version: String,
     pub date: Option<NaiveDateTime>,
     pub file: String,
-    /// Lo instaló otro que lo necesita.
+    /// Installed by another one that needs it.
     pub dependency: bool,
-    /// Los amigos también lo tienen que instalar.
+    /// Friends have to install it too.
     pub friends: bool,
-    /// Lo apagó bonfire porque no lo encontró para este Minecraft.
+    /// bonfire turned it off because it did not find it for this Minecraft.
     pub waiting: bool,
-    /// Solo sirve en el PC de quien juega.
+    /// Only works on the player's PC.
     pub for_players: bool,
 }
 
@@ -62,7 +63,7 @@ impl Installed {
         }
     }
 
-    /// Lo justo para volver a buscarlo en su sitio.
+    /// Just enough to look it up again on its site.
     pub fn project(&self) -> Project {
         Project {
             provider: self.provider,
@@ -80,7 +81,7 @@ impl Installed {
         }
     }
 
-    /// El mismo proyecto, aunque venga de otro sitio.
+    /// The same project, even if it comes from another site.
     pub fn is(&self, project: &Project) -> bool {
         let same = |a: &str, b: &str| !a.is_empty() && a.eq_ignore_ascii_case(b);
         self.provider == project.provider && self.project == project.id
@@ -89,14 +90,14 @@ impl Installed {
     }
 }
 
-/// Lo que hace falta descargar para añadir algo.
+/// What needs to be downloaded to add something.
 #[derive(Debug, Clone)]
 pub struct Pick {
     pub record: Installed,
     download: Download,
 }
 
-/// Elige versiones para un servidor concreto.
+/// Picks versions for a specific server.
 pub struct Store<'a> {
     pub shop: Shop<'a>,
     pub rules: &'a Addons,
@@ -104,8 +105,8 @@ pub struct Store<'a> {
 }
 
 impl Store<'_> {
-    /// `upload` es la versión que pidió el usuario; sin ella, la mejor.
-    /// `None` si no hay nada para este Minecraft.
+    /// `upload` is the version the user asked for; without it, the best one. `None` if there is
+    /// nothing for this Minecraft.
     async fn pick(&self, project: &Project, upload: Option<&Upload>, dependency: bool) -> Result<Option<(Pick, Vec<String>)>> {
         let upload = match upload {
             Some(upload) => upload.clone(),
@@ -117,31 +118,29 @@ impl Store<'_> {
         };
         let title = &project.title;
         let download = upload.file.clone().with_context(|| {
-            format!(
-                "El autor de {title} solo deja descargarlo desde su página. Descárgalo allí y añádelo con «Desde un archivo»."
-            )
+            t!("The author of {title} only lets people download it from its page. Download it there and add it with “From a file”.")
         })?;
-        ensure!(safe_name(&download.name), "{title} trae un nombre de archivo que no es seguro.");
+        ensure!(safe_name(&download.name), t!("{title} comes with a file name that is not safe."));
         let record = Installed { dependency, ..Installed::new(project, &upload, &download.name) };
         Ok(Some((Pick { record, download }, upload.needs)))
     }
 
     fn missing(&self, title: &str) -> String {
-        format!("{title} todavía no tiene versión para Minecraft {}.", self.version)
+        t!("{title} has no version for Minecraft {version} yet.", version = self.version)
     }
 
-    /// Lo pedido y todo lo que necesita y todavía no está en `have`.
+    /// What was asked for and everything it needs that is not yet in `have`.
     pub async fn resolve(&self, project: &Project, upload: Option<&Upload>, have: &[Installed]) -> Result<Vec<Pick>> {
         let found = self.pick(project, upload, false).await?;
         let (first, needs) = found.with_context(|| self.missing(&project.title))?;
         self.complete(first, needs, have).await
     }
 
-    /// Qué descargar para ponerlo al día, con lo nuevo que necesite: nada si ya
-    /// lo está. `None` si no existe para este Minecraft.
+    /// What to download to bring it up to date, with any new things it needs: nothing if it already
+    /// is. `None` if it does not exist for this Minecraft.
     pub async fn update(&self, old: &Installed, have: &[Installed]) -> Result<Option<Vec<Pick>>> {
         let Some((first, needs)) = self.pick(&old.project(), None, old.dependency).await? else { return Ok(None) };
-        // Los de la 0.1 no recordaban cuál era, solo cómo se llamaba.
+        // Those from 0.1 did not remember which one it was, only what it was called.
         let same = if old.upload.is_empty() { first.record.version == old.version } else { first.record.upload == old.upload };
         if same {
             return Ok(Some(vec![]));
@@ -149,7 +148,7 @@ impl Store<'_> {
         self.complete(first, needs, have).await.map(Some)
     }
 
-    /// Qué descargar para cambiarlo por la versión que pide el usuario.
+    /// What to download to swap it for the version the user asks for.
     pub async fn switch(&self, old: &Installed, upload: &Upload, have: &[Installed]) -> Result<Vec<Pick>> {
         let found = self.pick(&old.project(), Some(upload), old.dependency).await?;
         let (first, needs) = found.with_context(|| self.missing(&old.title))?;
@@ -163,9 +162,9 @@ impl Store<'_> {
             if picks.iter().any(|p| p.record.project == id) || have.iter().any(|i| i.provider == site && i.project == id) {
                 continue;
             }
-            ensure!(picks.len() < 30, "{} necesita demasiadas cosas.", picks[0].record.title);
+            ensure!(picks.len() < 30, t!("{title} needs too many things.", title = picks[0].record.title));
             let project = self.shop.project(site, &id).await?;
-            // Quizá ya está, descargado de otro sitio.
+            // It may already be there, downloaded from elsewhere.
             if have.iter().any(|i| i.is(&project)) {
                 continue;
             }
@@ -176,8 +175,8 @@ impl Store<'_> {
         Ok(picks)
     }
 
-    /// Pone cada archivo en su sitio cuando ya llegaron todos: o entra completo
-    /// o no entra nada.
+    /// Puts each file in place once all of them have arrived: either it all goes in or nothing
+    /// does.
     pub async fn download(&self, picks: &[Pick], dir: &Path, progress: Progress<'_>) -> Result<()> {
         let part = |pick: &Pick| dir.join(format!("{}.{}", pick.record.file, slug(&pick.record.upload)));
         let items = picks.iter().map(|p| (p.download.clone(), part(p))).collect();
@@ -197,33 +196,33 @@ pub fn safe_name(name: &str) -> bool {
 }
 
 const OFF: &str = ".apagado";
-/// Cómo los apagan otros programas.
+/// How other programs turn them off.
 const OFF_TOO: &str = ".disabled";
 
-/// Un archivo de la carpeta, lo pusiera bonfire o el usuario.
+/// A file in the folder, whether bonfire or the user put it there.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Addon {
-    /// Sin el `.apagado` del final.
+    /// Without the `.apagado` at the end.
     pub file: String,
     pub enabled: bool,
     pub size: u64,
     pub changed: Option<SystemTime>,
-    /// Lo que dice su página, si se encontró.
+    /// What its page says, if it was found.
     pub record: Option<Installed>,
-    /// Lo que dice él mismo por dentro.
+    /// What it says about itself inside.
     pub info: Arc<JarInfo>,
 }
 
 impl Addon {
-    /// Está en uso y quien entre también lo tiene que instalar. Sin su página se
-    /// supone que sí, si no dice lo contrario: pedir uno de más molesta menos que
-    /// callar uno sin el que no se entra.
+    /// It is in use and whoever joins has to install it too. Without its page this is assumed,
+    /// unless it says otherwise: asking for one too many is less annoying than leaving out one
+    /// without which nobody can join.
     pub fn for_friends(&self) -> bool {
         self.enabled && self.record.as_ref().map_or_else(|| self.info.for_players(), |r| r.friends)
     }
 
-    /// Cómo lo llaman los demás mods. Al actualizarlo cambia el archivo, pero esto
-    /// no. Del que no lo dice, el archivo.
+    /// What other mods call it. Updating it changes the file, but not this. For one that does not
+    /// say, the file.
     pub(crate) fn keys(&self) -> impl Iterator<Item = &String> {
         let own = self.info.ids.is_empty().then_some(&self.file);
         self.info.ids.iter().chain(own)
@@ -239,7 +238,7 @@ impl Addon {
         self.info.version.as_deref().or(told)
     }
 
-    /// Cuándo salió, según su página o según él mismo.
+    /// When it came out, according to its page or to itself.
     pub fn date(&self) -> Option<NaiveDateTime> {
         self.record.as_ref().and_then(|r| r.date).or(self.info.built)
     }
@@ -255,18 +254,18 @@ impl Addon {
     }
 }
 
-/// Los que están en uso, por su nombre para los demás.
+/// Those in use, by the name others know them by.
 pub(crate) fn keys(all: &[Addon]) -> BTreeSet<String> {
     all.iter().filter(|a| a.enabled).flat_map(Addon::keys).cloned().collect()
 }
 
-/// El nombre de un archivo sin la marca de apagado.
+/// A file's name without the off mark.
 pub fn bare(name: &str) -> &str {
     name.strip_suffix(OFF).or(name.strip_suffix(OFF_TOO)).unwrap_or(name)
 }
 
-/// Lo que hay en la carpeta. `before` es la lista anterior: lo que no cambió no
-/// se vuelve a abrir, que con doscientos mods se nota.
+/// What is in the folder. `before` is the previous list: what did not change is not opened again,
+/// which shows with two hundred mods.
 pub fn list(dir: &Path, records: &[Installed], before: &[Addon]) -> Vec<Addon> {
     let mut all: Vec<Addon> = std::fs::read_dir(dir)
         .into_iter()
@@ -292,7 +291,7 @@ pub fn list(dir: &Path, records: &[Installed], before: &[Addon]) -> Vec<Addon> {
         })
         .collect();
     all.sort_by_cached_key(|a| (a.title().to_lowercase(), a.file.clone()));
-    // El mismo archivo encendido y apagado a la vez cuenta una sola.
+    // The same file both on and off counts only once.
     all.dedup_by(|a, b| {
         a.file == b.file && {
             b.enabled |= a.enabled;
@@ -302,15 +301,14 @@ pub fn list(dir: &Path, records: &[Installed], before: &[Addon]) -> Vec<Addon> {
     all
 }
 
-/// Los encendidos que solo sirven en el PC de quien juega, y con los que un
-/// servidor puede no abrir: los que lo dicen por dentro, los de `told` y los
-/// que no funcionan sin alguno de esos.
+/// The ones that are on that only work on the player's PC, and with which a server may not open:
+/// those that say so inside, those in `told` and those that do not work without one of those.
 pub fn only_for_players(all: &[Addon], loaders: &[String], told: &dyn Fn(&str) -> bool) -> Vec<String> {
     let on: Vec<&Addon> = all.iter().filter(|a| a.enabled).collect();
     let mut out: Vec<bool> = on.iter().map(|a| a.info.client_only || told(&a.file)).collect();
     loop {
         let has = |id: &str, off: bool| on.iter().zip(&out).any(|(a, o)| *o == off && a.info.has(id));
-        // Lo que no trae nadie no dice nada: quizá es opcional de verdad.
+        // What nobody brings says nothing: it may really be optional.
         let left = |a: &Addon| a.info.needs_on(loaders).any(|id| !has(id, false) && has(id, true));
         let more: Vec<usize> = (0..on.len()).filter(|i| !out[*i] && left(on[*i])).collect();
         if more.is_empty() {
@@ -321,8 +319,8 @@ pub fn only_for_players(all: &[Addon], loaders: &[String], told: &dyn Fn(&str) -
     on.iter().zip(out).filter(|(_, out)| *out).map(|(a, _)| a.file.clone()).collect()
 }
 
-/// Lo que piden los encendidos y no trae ninguno: el nombre interno de lo que
-/// falta y quién lo pide.
+/// What the ones that are on ask for and none brings: the internal name of what is missing and who
+/// asks for it.
 pub fn lacking<'a>(all: &'a [Addon], loaders: &[String]) -> Vec<(String, Vec<&'a str>)> {
     let on: Vec<&Addon> = all.iter().filter(|a| a.enabled).collect();
     let mut out: Vec<(String, Vec<&str>)> = vec![];
@@ -338,21 +336,21 @@ pub fn lacking<'a>(all: &'a [Addon], loaders: &[String]) -> Vec<(String, Vec<&'a
 }
 
 pub fn find(dir: &Path, file: &str) -> Result<PathBuf> {
-    ensure!(safe_name(file), "Ese archivo no existe.");
+    ensure!(safe_name(file), t!("That file doesn't exist."));
     let ways = ["", OFF, OFF_TOO].map(|end| dir.join(format!("{file}{end}")));
-    ways.into_iter().find(|p| p.exists()).with_context(|| format!("Ya no está {file}."))
+    ways.into_iter().find(|p| p.exists()).with_context(|| t!("{file} is no longer there."))
 }
 
 pub fn is_on(dir: &Path, file: &str) -> bool {
     dir.join(file).exists()
 }
 
-/// Quita el archivo viejo cuando ya está el nuevo, que puede llamarse igual.
+/// Removes the old file once the new one is there, which may have the same name.
 pub fn replace(dir: &Path, old: &str, new: &str) -> Result<()> {
     for end in [OFF, OFF_TOO] {
         let off = dir.join(format!("{old}{end}"));
         if off.exists() {
-            return std::fs::remove_file(off).with_context(|| format!("No se pudo quitar {old}"));
+            return std::fs::remove_file(off).with_context(|| t!("Couldn't remove {old}"));
         }
     }
     if old != new { remove(dir, old) } else { Ok(()) }
@@ -361,11 +359,11 @@ pub fn replace(dir: &Path, old: &str, new: &str) -> Result<()> {
 pub fn enable(dir: &Path, file: &str, enabled: bool) -> Result<()> {
     let from = find(dir, file)?;
     let to = dir.join(if enabled { file.to_string() } else { format!("{file}{OFF}") });
-    std::fs::rename(from, to).with_context(|| format!("No se pudo cambiar {file}"))
+    std::fs::rename(from, to).with_context(|| t!("Couldn't change {file}"))
 }
 
 pub fn remove(dir: &Path, file: &str) -> Result<()> {
-    std::fs::remove_file(find(dir, file)?).with_context(|| format!("No se pudo quitar {file}"))
+    std::fs::remove_file(find(dir, file)?).with_context(|| t!("Couldn't remove {file}"))
 }
 
 #[cfg(test)]
@@ -374,30 +372,30 @@ mod tests {
     use crate::tree::tests::{put, temp, zip};
 
     #[test]
-    fn se_apagan_sin_borrarlos() {
+    fn turned_off_without_being_deleted() {
         let dir = temp("mods");
         put(&dir, "chunky.jar", "x");
         put(&dir, "config.yml", "x");
-        put(&dir, "viejo.jar.disabled", "x");
+        put(&dir, "old.jar.disabled", "x");
         let state = |dir: &Path| list(dir, &[], &[]).iter().map(|a| (a.file.clone(), a.enabled)).collect::<Vec<_>>();
         enable(&dir, "chunky.jar", false).unwrap();
-        assert_eq!(state(&dir), [("chunky.jar".into(), false), ("viejo.jar".into(), false)]);
+        assert_eq!(state(&dir), [("chunky.jar".into(), false), ("old.jar".into(), false)]);
         enable(&dir, "chunky.jar", true).unwrap();
-        enable(&dir, "viejo.jar", true).unwrap();
-        assert_eq!(state(&dir), [("chunky.jar".into(), true), ("viejo.jar".into(), true)]);
+        enable(&dir, "old.jar", true).unwrap();
+        assert_eq!(state(&dir), [("chunky.jar".into(), true), ("old.jar".into(), true)]);
         assert!(remove(&dir, "../chunky.jar").is_err());
         remove(&dir, "chunky.jar").unwrap();
-        remove(&dir, "viejo.jar").unwrap();
+        remove(&dir, "old.jar").unwrap();
         assert_eq!(state(&dir), []);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn el_nombre_de_verdad_sale_de_la_pagina_o_del_archivo() {
-        let dir = temp("nombres");
+    fn the_real_name_comes_from_the_page_or_the_file() {
+        let dir = temp("names");
         let toml = "[[mods]]\nmodId=\"tacz\"\ndisplayName=\"Timeless and Classics Zero\"\nversion=\"1.1.4\"\n";
         put(&dir, "tacz-1.20.1-1.1.4.jar", zip(&[("META-INF/mods.toml", toml.as_bytes())]));
-        put(&dir, "raro.jar", "no es un zip");
+        put(&dir, "odd.jar", "it is not a zip");
         put(&dir, "jei-1.20.1.jar", "x");
         let record = Installed {
             title: "Just Enough Items (JEI)".into(),
@@ -409,43 +407,43 @@ mod tests {
         let seen: Vec<(&str, Option<&str>)> = all.iter().map(|a| (a.title(), a.version())).collect();
         assert_eq!(
             seen,
-            [("Just Enough Items (JEI)", Some("15.2")), ("raro", None), ("Timeless and Classics Zero", Some("1.1.4"))]
+            [("Just Enough Items (JEI)", Some("15.2")), ("odd", None), ("Timeless and Classics Zero", Some("1.1.4"))]
         );
-        // La segunda vez no se abre lo que no cambió.
+        // The second time, what did not change is not opened.
         let again = list(&dir, &[], &all);
         assert!(again.iter().all(|a| all.iter().any(|b| Arc::ptr_eq(&a.info, &b.info))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn aparta_los_que_son_solo_para_jugar() {
-        let dir = temp("jugar");
+    fn sets_aside_the_ones_that_are_only_for_playing() {
+        let dir = temp("play");
         let card = |id: &str, needs: &str, top: &str| {
             let toml = format!("{top}\n[[mods]]\nmodId=\"{id}\"\n");
             let needs = needs.split_whitespace().map(|n| format!("[[dependencies.{id}]]\nmodId=\"{n}\"\nmandatory=true\n"));
             zip(&[("META-INF/mods.toml", (toml + &needs.collect::<String>()).as_bytes())])
         };
-        put(&dir, "sombras.jar", card("sombras", "", "clientSideOnly=true"));
-        put(&dir, "retoque.jar", card("retoque", "sombras", ""));
-        put(&dir, "del-retoque.jar", card("delretoque", "retoque biblioteca", ""));
-        put(&dir, "biblioteca.jar", card("biblioteca", "", ""));
-        put(&dir, "zombis.jar", card("zombis", "biblioteca nadie", ""));
+        put(&dir, "shadows.jar", card("shadows", "", "clientSideOnly=true"));
+        put(&dir, "tweak.jar", card("tweak", "shadows", ""));
+        put(&dir, "of-the-tweak.jar", card("ofthetweak", "tweak library", ""));
+        put(&dir, "library.jar", card("library", "", ""));
+        put(&dir, "zombies.jar", card("zombies", "library nobody", ""));
         put(&dir, "menu.jar", card("menu", "", ""));
         let (all, forge) = (list(&dir, &[], &[]), ["forge".to_string()]);
         let off = only_for_players(&all, &forge, &|file| file == "menu.jar");
-        assert_eq!(off, ["del-retoque.jar", "menu.jar", "retoque.jar", "sombras.jar"]);
+        assert_eq!(off, ["menu.jar", "of-the-tweak.jar", "shadows.jar", "tweak.jar"]);
         off.iter().for_each(|file| enable(&dir, file, false).unwrap());
         let all = list(&dir, &[], &[]);
         assert!(only_for_players(&all, &forge, &|_| false).is_empty());
-        assert_eq!(lacking(&all, &forge), [("nadie".to_string(), vec!["zombis"])]);
+        assert_eq!(lacking(&all, &forge), [("nobody".to_string(), vec!["zombies"])]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn los_nombres_raros_no_salen_de_la_carpeta() {
+    fn odd_names_do_not_escape_the_folder() {
         assert!(safe_name("fabric-api-0.140.0+1.21.11.jar"));
-        for malo in ["../x.jar", "a/b.jar", "a\\b.jar", "C:x.jar", "x.exe", ".jar", ""] {
-            assert!(!safe_name(malo), "{malo}");
+        for bad in ["../x.jar", "a/b.jar", "a\\b.jar", "C:x.jar", "x.exe", ".jar", ""] {
+            assert!(!safe_name(bad), "{bad}");
         }
     }
 }

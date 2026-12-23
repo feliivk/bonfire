@@ -1,62 +1,63 @@
-//! Encuentra el Java que pide cada versión del juego o lo instala aparte, sin
-//! tocar el del sistema.
+//! Finds the Java each version of the game asks for or installs it separately, without touching the
+//! system's.
 
 use crate::files::Dirs;
 use crate::http::{Download, Http, Progress};
 use crate::version::Version;
 use anyhow::{Context, Result, bail};
+use i18n::t;
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
 const PROGRAM: &str = if cfg!(windows) { "java.exe" } else { "java" };
 
-/// Las versiones con soporte largo, que son las que se pueden descargar.
+/// The long-term support versions, which are the ones that can be downloaded.
 const LONG_TERM: [u32; 5] = [8, 11, 17, 21, 25];
 
-/// El Java que se usará para una versión que pide como mínimo `minimum`.
+/// The Java that will be used for a version that asks for at least `minimum`.
 pub fn choose(minimum: u32) -> u32 {
     LONG_TERM.into_iter().find(|v| *v >= minimum).unwrap_or(minimum)
 }
 
-/// Lo que pide cada Minecraft, para cuando no se le puede preguntar a Mojang.
+/// What each Minecraft asks for, for when Mojang cannot be asked.
 pub fn needed(version: &str) -> u32 {
     let Some(version) = Version::parse(version) else { return 21 };
     let steps = [("1.17", 8), ("1.18", 16), ("1.20.5", 17), ("26.1", 21)];
     steps.into_iter().find(|(until, _)| Some(&version) < Version::parse(until).as_ref()).map_or(25, |(_, java)| java)
 }
 
-/// La versión de un programa de Java, si su carpeta lo dice.
+/// The version of a Java program, if its folder says.
 pub fn version_of(program: &Path) -> Option<u32> {
     major(program.parent()?.parent()?)
 }
 
-/// Si con ese programa se abre algo que pide `minimum`. De uno que no dice su
-/// versión hay que fiarse.
+/// Whether that program can open something that asks for `minimum`. One that does not say its
+/// version has to be trusted.
 pub fn serves(program: &Path, minimum: u32) -> bool {
     program.is_file() && version_of(program).is_none_or(|v| v >= minimum)
 }
 
-/// Un Java de 32 bits no puede usar la memoria que necesita un servidor.
+/// A 32-bit Java cannot use the memory a server needs.
 pub fn narrow(program: &Path) -> bool {
     let home = program.parent().and_then(Path::parent);
     home.and_then(|home| told(home, "OS_ARCH")).is_some_and(|arch| ["x86", "i386", "i586", "i686"].contains(&arch.as_str()))
 }
 
-/// Que no haga caso a las opciones que otro programa dejara puestas en Windows:
-/// cambiarían la memoria, o no lo dejarían abrir.
+/// Makes it ignore the options another program may have left set in Windows: they would change the
+/// memory, or keep it from opening.
 pub(crate) fn alone(command: &mut Command) {
     for name in ["_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"] {
         command.env_remove(name);
     }
 }
 
-/// Java hace una conexión consigo mismo con un archivo de paso. En algunas
-/// carpetas Windows deja crearlo pero no conectarse a él, y entonces ningún
-/// servidor arranca. Aquí se hace lo mismo antes, para saberlo.
+/// Java makes a connection with itself using a temporary file. In some folders Windows lets it be
+/// created but not connected to, and then no server starts. The same is done here beforehand, to
+/// know it.
 #[cfg(windows)]
 pub(crate) fn can_meet_in(dir: &Path) -> bool {
     use socket2::{Domain, SockAddr, Socket, Type};
-    // Tan largo como los que pone Java, que también tienen que caber.
+    // As long as the ones Java uses, which also have to fit.
     let file = dir.join(format!("socket_{:010}", std::process::id()));
     let meet = || {
         let at = SockAddr::unix(&file)?;
@@ -70,13 +71,13 @@ pub(crate) fn can_meet_in(dir: &Path) -> bool {
     met
 }
 
-/// Fuera de Windows no usa archivos para esto.
+/// Outside Windows it does not use files for this.
 #[cfg(not(windows))]
 pub(crate) fn can_meet_in(_: &Path) -> bool {
     true
 }
 
-/// Lo que declara una instalación en su archivo `release`.
+/// What an installation declares in its `release` file.
 fn told(home: &Path, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(home.join("release")).ok()?;
     text.lines().find_map(|l| Some(l.strip_prefix(key)?.strip_prefix('=')?.trim().trim_matches('"').to_string()))
@@ -111,7 +112,7 @@ fn homes(dirs: &Dirs, wanted: u32, system: bool) -> Vec<PathBuf> {
     homes
 }
 
-/// Con `system` también vale uno ya instalado en el PC.
+/// With `system`, one already installed on the PC will also do.
 pub fn find(dirs: &Dirs, wanted: u32, system: bool) -> Option<PathBuf> {
     homes(dirs, wanted, system).into_iter().filter(|home| major(home) == Some(wanted)).find_map(|home| {
         let program = home.join("bin").join(PROGRAM);
@@ -145,12 +146,12 @@ pub async fn install(http: &Http, dirs: &Dirs, wanted: u32, package: &Download, 
         Ok(())
     })
     .await?
-    .context("No se pudo instalar Java")?;
+    .context(t!("Couldn't install Java"))?;
     let _ = tokio::fs::remove_file(&archive).await;
 
     match find(dirs, wanted, false) {
         Some(program) => Ok(program),
-        None => bail!("Java {wanted} se descargó, pero no aparece dentro del paquete."),
+        None => bail!(t!("Java {wanted} was downloaded, but it is not inside the package.")),
     }
 }
 
@@ -159,7 +160,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn elige_y_reconoce_la_version() {
+    fn picks_and_recognizes_the_version() {
         assert_eq!([8, 16, 17, 21, 25, 30].map(choose), [8, 17, 17, 21, 25, 30]);
         let dir = std::env::temp_dir().join(format!("bonfire-java-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -168,7 +169,7 @@ mod tests {
             assert_eq!(major(&dir), Some(expected), "{line}");
         }
         let program = dir.join("bin").join(PROGRAM);
-        assert!(!narrow(&program), "no lo dice");
+        assert!(!narrow(&program), "does not say");
         for (arch, small) in [("x86", true), ("i586", true), ("x86_64", false), ("amd64", false), ("aarch64", false)] {
             std::fs::write(dir.join("release"), format!("JAVA_VERSION=\"21\"\nOS_ARCH=\"{arch}\"\n")).unwrap();
             assert_eq!(narrow(&program), small, "{arch}");

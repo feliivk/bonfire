@@ -1,39 +1,37 @@
-//! La ventana de verdad contra sitios de descarga y un Minecraft de mentira,
-//! para probarla sin internet y sin tocar los servidores del usuario. La
-//! manejan los guiones de `rehearsals/`; el primer argumento es su carpeta.
+//! The real window against download sites and a fake Minecraft, to test it without internet and
+//! without touching the user's servers. The scripts in `rehearsals/` drive it; the first argument
+//! is its folder.
 //!
 //! Variables:
-//! - `ENSAYO_NAVEGADOR`: argumentos de más para el navegador, como el puerto
-//!   por el que se maneja.
-//! - `ENSAYO_AMIGO=puerto`: abre también el bonfire de un amigo que nos invitó.
-//! - `ENSAYO_RED=internet`: usa la red de verdad en vez de quedarse en este PC.
-//! - `ENSAYO_LENTO=ms`: lo que tarda cada trozo de una descarga.
-//! - `ENSAYO_PUERTOS=n`: los servidores usan los puertos que siguen a ese, para
-//!   que dos ensayos a la vez no se peleen por el mismo.
-//! - `ENSAYO_PC=1`: deja en `pc` un servidor como los que se montan a mano y la
-//!   instancia de otro launcher.
+//! - `REHEARSAL_BROWSER`: extra arguments for the browser, such as the port it is driven through.
+//! - `REHEARSAL_FRIEND=port`: also opens the bonfire of a friend who invited us.
+//! - `REHEARSAL_NETWORK=internet`: uses the real network instead of staying on this PC.
+//! - `REHEARSAL_SLOW=ms`: how long each chunk of a download takes.
+//! - `REHEARSAL_PORTS=n`: servers use the ports following that one, so that two rehearsals at once
+//!   do not fight over the same one.
+//! - `REHEARSAL_LANGUAGE=de`: the language of the window. English if nothing is said.
+//! - `REHEARSAL_PC=1`: leaves in `pc` a server like the ones set up by hand and another launcher's
+//!   instance.
 //!
-//! Archivos de la carpeta, que se pueden cambiar sobre la marcha:
-//! - `amigo.txt`: una orden para el amigo.
-//! - `codigo.txt`: el código del amigo, cuando se usa la red de verdad.
-//! - `elegir.txt`: la ruta que se «elige» la próxima vez que se pida una.
-//! - `rotos`: mientras exista, las descargas llegan dañadas.
-//! - `caidos`: mientras exista, los sitios contestan con un error.
-//! - `bluemap`: ese plugin ya salió para la 26.4, y el modpack sacó otra versión.
-//! - `navegador.txt`: la última página o carpeta que se abriría.
-//! - `menu.txt`: lo que ofrecería el último menú del botón derecho.
-//! - `pc`: donde se buscan servidores e instancias que ya se tuvieran. También
-//!   está ahí el launcher de mentira, que apunta en `abierto.txt` qué le piden.
-//! - `bajar.txt`: lo que el navegador «baja» a `Descargas`: un modpack, un mapa
-//!   o un mod.
-//! - `Descargas`: la carpeta que se mira.
-//! - `Inicio`: lo que Windows abriría al encender el PC.
-//! - `Escritorio`: donde quedan los accesos directos.
-//! - `ventana.txt`: lo que le hace Windows a la ventana: `cerrar`, `minimizar`,
-//!   `restaurar`, `donde`, que contesta dónde está, igual que al minimizarla,
-//!   `apagar-pc`, `alt`, que es soltar esa tecla, o `menu N`, esa opción del icono
-//!   junto al reloj. Un clic en él no se puede imitar: no hace caso si está detrás
-//!   de la flecha.
+//! Files in the folder, which can be changed on the fly:
+//! - `friend.txt`: an order for the friend.
+//! - `code.txt`: the friend's code, when the real network is used.
+//! - `pick.txt`: the path that gets "picked" the next time one is asked for.
+//! - `broken`: while it exists, downloads arrive damaged.
+//! - `down`: while it exists, the sites answer with an error.
+//! - `bluemap`: that plugin is now out for 26.4, and the modpack released another version.
+//! - `browser.txt`: the last page or folder that would be opened.
+//! - `menu.txt`: what the last right-click menu would offer.
+//! - `pc`: where servers and instances the user already had are looked for. The fake launcher is
+//!   there too, noting in `opened.txt` what it is asked.
+//! - `arrive.txt`: what the browser "downloads" to `Downloads`: a modpack, a map or a mod.
+//! - `Downloads`: the folder being watched.
+//! - `Startup`: what Windows would open when the PC starts.
+//! - `Desktop`: where the shortcuts end up.
+//! - `window.txt`: what Windows does to the window: `close`, `minimize`, `restore`, `where`,
+//!   which answers where it is, the same as on minimizing it, `shut-down`, `alt`, which is
+//!   releasing that key, or `menu N`, that option of the icon next to the clock. A click on it
+//!   cannot be imitated: it is ignored if it is behind the arrow.
 
 #[path = "../../engine/tests/origin/mod.rs"]
 mod origin;
@@ -58,14 +56,14 @@ fn number(name: &str) -> Option<u64> {
 }
 
 fn dir() -> PathBuf {
-    PathBuf::from(std::env::args().nth(1).expect("falta la carpeta"))
+    PathBuf::from(std::env::args().nth(1).expect("the folder is missing"))
 }
 
 fn config(dir: &Path) -> Config {
     Config {
         dir: dir.to_path_buf(),
         endpoints: ENDPOINTS.get().unwrap().clone(),
-        network: match std::env::var("ENSAYO_RED").as_deref() {
+        network: match std::env::var("REHEARSAL_NETWORK").as_deref() {
             Ok("internet") => tunnel::Network::Internet,
             _ => tunnel::Network::Local,
         },
@@ -81,46 +79,46 @@ fn places() -> Places {
         servers: vec![here.clone()],
         launchers: vec![here.join("instances")],
         saves: Some(here.join("saves")),
-        downloads: Some(dir().join("Descargas")),
-        desktop: Some(dir().join("Escritorio")),
-        startup: Some(dir().join("Inicio")),
+        downloads: Some(dir().join("Downloads")),
+        desktop: Some(dir().join("Desktop")),
+        startup: Some(dir().join("Startup")),
         programs: Some(programs),
-        // Un ensayo no sale en el Minecraft de quien esté jugando.
+        // A rehearsal does not show up in the Minecraft of whoever is playing.
         nearby: Nearby::Nobody,
         bin: false,
     }
 }
 
 fn programs() -> Vec<Program> {
-    if number("ENSAYO_PC").is_none() {
+    if number("REHEARSAL_PC").is_none() {
         return vec![];
     }
     let one = |name: &str, file: &str| Program { name: name.into(), path: Some(dir().join("pc").join(file)), app: None };
     vec![one("Modrinth App", "modrinth.exe"), one("Prism Launcher", "prismlauncher.exe")]
 }
 
-/// Lo que el navegador del usuario bajaría de una página.
+/// What the user's browser would download from a page.
 fn arrive(name: &str) {
     let body = match name {
         "server-pack.zip" => origin::pc::server_pack("1.0"),
         "Cursed Walking v3.4 Server Pack.zip" => origin::pc::server_pack("2.0"),
         "modpack.zip" => origin::pc::client_pack(),
-        "La torre v2.zip" => origin::pc::map("La torre"),
+        "The tower v2.zip" => origin::pc::map("The tower"),
         mod_ => {
             let (slug, version) = mod_.trim_end_matches(".jar").rsplit_once('-').unwrap();
             origin::addon(slug, version)
         }
     };
-    // Como los de verdad: primero a medias y con otro nombre.
-    let (half, whole) = (dir().join("Descargas").join(format!("{name}.crdownload")), dir().join("Descargas").join(name));
+    // Like the real ones: first half done and with another name.
+    let (half, whole) = (dir().join("Downloads").join(format!("{name}.crdownload")), dir().join("Downloads").join(name));
     std::fs::create_dir_all(half.parent().unwrap()).unwrap();
     std::fs::write(&half, body).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
     std::fs::rename(half, whole).unwrap();
 }
 
-/// Le manda a este mismo programa los mensajes que le mandaría Windows. En
-/// `ventana-dijo.txt` queda la respuesta.
+/// Sends this same program the messages Windows would send it. The reply is left in
+/// `window-said.txt`.
 #[cfg(windows)]
 fn windows_does(what: &str) {
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -128,10 +126,10 @@ fn windows_does(what: &str) {
     let own = |class: &str| {
         let (class, mut hwnd) = (wide(class), std::ptr::null_mut());
         loop {
-            // SAFETY: el nombre termina en cero y sigue vivo durante la llamada.
+            // SAFETY: the name ends in zero and stays alive during the call.
             hwnd = unsafe { FindWindowExW(std::ptr::null_mut(), hwnd, class.as_ptr(), std::ptr::null()) };
             let mut pid = 0;
-            // SAFETY: solo escribe el número en `pid`.
+            // SAFETY: only writes the number to `pid`.
             unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
             if hwnd.is_null() || pid == std::process::id() {
                 return hwnd;
@@ -139,47 +137,47 @@ fn windows_does(what: &str) {
         }
     };
     let (window, icon) = (own("BonfireVentana"), own("tray_icon_app"));
-    // SAFETY: son mensajes sin punteros para ventanas de este programa.
+    // SAFETY: they are messages without pointers for this program's windows.
     let said = unsafe {
         match what.split_once(' ') {
             Some(("menu", n)) => SendMessageW(icon, WM_COMMAND, n.parse().unwrap(), 0),
-            _ if what == "cerrar" => PostMessageW(window, WM_CLOSE, 0, 0) as isize,
-            _ if what == "minimizar" || what == "donde" => {
-                if what == "minimizar" {
+            _ if what == "close" => PostMessageW(window, WM_CLOSE, 0, 0) as isize,
+            _ if what == "minimize" || what == "where" => {
+                if what == "minimize" {
                     SendMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
-                    // Junto al reloj la lleva la página, que tarda un poco más.
+                    // Next to the clock the page is what takes it there, which takes a bit longer.
                     std::thread::sleep(Duration::from_millis(600));
                 }
                 let place = if IsIconic(window) != 0 {
-                    "barra"
+                    "taskbar"
                 } else if IsWindowVisible(window) == 0 {
-                    "reloj"
+                    "clock"
                 } else {
-                    "sigue"
+                    "shown"
                 };
-                std::fs::write(dir().join("ventana-dijo.txt"), place).unwrap();
+                std::fs::write(dir().join("window-said.txt"), place).unwrap();
                 return;
             }
-            _ if what == "restaurar" => ShowWindow(window, SW_SHOWNOACTIVATE) as isize,
-            _ if what == "apagar-pc" => SendMessageW(window, WM_QUERYENDSESSION, 0, 0),
-            // Lo que manda el navegador, que se queda esperando la respuesta.
+            _ if what == "restore" => ShowWindow(window, SW_SHOWNOACTIVATE) as isize,
+            _ if what == "shut-down" => SendMessageW(window, WM_QUERYENDSESSION, 0, 0),
+            // What the browser sends, which keeps waiting for the reply.
             _ if what == "alt" => {
                 let answered = SendMessageTimeoutW(window, WM_SYSCOMMAND, SC_KEYMENU as usize, 0, SMTO_NORMAL, 2000, &mut 0);
                 isize::from(answered != 0)
             }
-            _ => panic!("orden desconocida: {what}"),
+            _ => panic!("unknown order: {what}"),
         }
     };
-    std::fs::write(dir().join("ventana-dijo.txt"), said.to_string()).unwrap();
+    std::fs::write(dir().join("window-said.txt"), said.to_string()).unwrap();
 }
 
-/// Los ensayos solo corren en Windows, pero esto tiene que compilar en todas partes.
+/// Rehearsals only run on Windows, but this has to compile everywhere.
 #[cfg(not(windows))]
 fn windows_does(_: &str) {}
 
-/// Lo que eligió el guion en lugar de la ventana de Windows.
+/// What the script picked in place of the Windows window.
 fn picked() -> Option<PathBuf> {
-    let file = dir().join("elegir.txt");
+    let file = dir().join("pick.txt");
     let path = std::fs::read_to_string(&file).ok()?;
     let _ = std::fs::remove_file(file);
     Some(path.trim().into())
@@ -190,26 +188,26 @@ fn main() {
     if engine::interrupt_if_asked() {
         return;
     }
-    // Los sitios viven en su propio hilo: `run` prepara el suyo y no vuelve.
+    // The sites live on their own thread: `run` sets up its own and does not return.
     let (tell, told) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
-            let slow = Duration::from_millis(number("ENSAYO_LENTO").unwrap_or(0));
+            let slow = Duration::from_millis(number("REHEARSAL_SLOW").unwrap_or(0));
             let origin = Origin::start(0, slow).await;
-            // Como la de verdad, que solo mira si hay novedades en su carpeta.
-            // La clave es la de las pruebas, que conoce cualquiera: ver `actualizar-app.mjs`.
+            // Like the real one, which only looks for updates in its folder. The key is the test
+            // one, which anyone knows: see `update-app.mjs`.
             let keys = vec!["ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c".into()];
             tell.send(Endpoints { news: None, keys, ..origin.endpoints() }).unwrap();
             loop {
-                origin.corrupt.store(dir().join("rotos").exists(), Ordering::Relaxed);
+                origin.corrupt.store(dir().join("broken").exists(), Ordering::Relaxed);
                 origin.late.store(dir().join("bluemap").exists(), Ordering::Relaxed);
-                origin.down.store(dir().join("caidos").exists(), Ordering::Relaxed);
-                if let Ok(name) = std::fs::read_to_string(dir().join("bajar.txt")) {
-                    let _ = std::fs::remove_file(dir().join("bajar.txt"));
+                origin.down.store(dir().join("down").exists(), Ordering::Relaxed);
+                if let Ok(name) = std::fs::read_to_string(dir().join("arrive.txt")) {
+                    let _ = std::fs::remove_file(dir().join("arrive.txt"));
                     std::thread::spawn(move || arrive(name.trim()));
                 }
-                if let Ok(what) = std::fs::read_to_string(dir().join("ventana.txt")) {
-                    let _ = std::fs::remove_file(dir().join("ventana.txt"));
+                if let Ok(what) = std::fs::read_to_string(dir().join("window.txt")) {
+                    let _ = std::fs::remove_file(dir().join("window.txt"));
                     windows_does(what.trim());
                 }
                 sleep(Duration::from_millis(50)).await;
@@ -217,12 +215,19 @@ fn main() {
         })
     });
     let _ = ENDPOINTS.set(told.recv().unwrap());
-    for folder in ["Inicio", "Escritorio"] {
+    for folder in ["Startup", "Desktop"] {
         std::fs::create_dir_all(dir().join(folder)).unwrap();
     }
-    if number("ENSAYO_PC").is_some() {
-        let files = origin::handmade(&dir().join("pc/Servidores"));
-        // Que solo escuche en este PC: si no, Windows pide permiso.
+    // Whatever this computer speaks, the scripts look for the texts of one language.
+    let prefs = dir().join("bonfire/ajustes.json");
+    if !prefs.exists() {
+        let language = std::env::var("REHEARSAL_LANGUAGE").unwrap_or("en-US".into());
+        std::fs::create_dir_all(prefs.parent().unwrap()).unwrap();
+        std::fs::write(prefs, format!("{{\"language\":\"{language}\"}}")).unwrap();
+    }
+    if number("REHEARSAL_PC").is_some() {
+        let files = origin::handmade(&dir().join("pc/Servers"));
+        // Listen on this PC only: otherwise, Windows asks for permission.
         let properties = std::fs::read_to_string(files.join("server.properties")).unwrap();
         std::fs::write(files.join("server.properties"), properties + "server-ip=127.0.0.1\n").unwrap();
         origin::pc::prism(&dir().join("pc"));
@@ -233,24 +238,24 @@ fn main() {
     bonfire::run(
         config(&dir().join("bonfire")),
         Some(bonfire::Rehearsal {
-            browser_args: std::env::var("ENSAYO_NAVEGADOR").unwrap_or_default(),
+            browser_args: std::env::var("REHEARSAL_BROWSER").unwrap_or_default(),
             started: |me| {
-                if let Some(first) = number("ENSAYO_PUERTOS") {
+                if let Some(first) = number("REHEARSAL_PORTS") {
                     tokio::spawn(own_ports(me.clone(), first as u16));
                 }
-                if number("ENSAYO_AMIGO").is_some() {
+                if number("REHEARSAL_FRIEND").is_some() {
                     tokio::spawn(friend(me));
                 }
             },
             picks: picked,
-            opens: |what| std::fs::write(dir().join("navegador.txt"), what).unwrap(),
+            opens: |what| std::fs::write(dir().join("browser.txt"), what).unwrap(),
             menus: |what| std::fs::write(dir().join("menu.txt"), what).unwrap(),
             again: vec![std::env::args().nth(1).unwrap()],
         }),
     )
 }
 
-/// Cambia el puerto de cada servidor nada más crearse.
+/// Changes each server's port as soon as it is created.
 async fn own_ports(me: Engine, first: u16) {
     loop {
         for (at, server) in me.snapshot().servers.iter().enumerate() {
@@ -263,11 +268,11 @@ async fn own_ports(me: Engine, first: u16) {
 }
 
 async fn friend(me: Engine) {
-    let host = Engine::open(config(&dir().join("amigo"))).await.unwrap();
+    let host = Engine::open(config(&dir().join("friend"))).await.unwrap();
     let new = NewServer {
-        name: "La isla de Marta".into(),
-        flame: Flame::Lavanda,
-        land: Land::Cerezos,
+        name: "Isle of Marta".into(),
+        flame: Flame::Lavender,
+        land: Land::Blossom,
         group: String::new(),
         game: "minecraft".into(),
         memory: 1024,
@@ -275,16 +280,16 @@ async fn friend(me: Engine) {
         way: NewWay::Scratch { kind: "paper".into(), version: "26.3".into(), settings: Default::default(), world: None },
     };
     let id = host.create(new).unwrap();
-    // Que no se pelee por el puerto con los demás ensayos.
-    host.edit(&id, |r| r.port = number("ENSAYO_AMIGO").unwrap() as u16).unwrap();
+    // So it does not fight over the port with the other rehearsals.
+    host.edit(&id, |r| r.port = number("REHEARSAL_FRIEND").unwrap() as u16).unwrap();
     while host.snapshot().servers[0].phase != Phase::Off {
         sleep(Duration::from_millis(50)).await;
     }
     let code = host.invite(&id, "Yo").await.unwrap();
-    // En un solo PC, nuestro túnel ocuparía el puerto de su servidor apagado.
-    let taken = std::net::TcpListener::bind(("127.0.0.1", number("ENSAYO_AMIGO").unwrap() as u16)).unwrap();
-    if std::env::var("ENSAYO_RED").is_ok() {
-        std::fs::write(dir().join("codigo.txt"), &code).unwrap();
+    // On a single PC, our tunnel would take the port of their server that is off.
+    let taken = std::net::TcpListener::bind(("127.0.0.1", number("REHEARSAL_FRIEND").unwrap() as u16)).unwrap();
+    if std::env::var("REHEARSAL_NETWORK").is_ok() {
+        std::fs::write(dir().join("code.txt"), &code).unwrap();
     } else {
         me.join_at(&code, host.host_addr(&id)).unwrap();
     }
@@ -292,25 +297,25 @@ async fn friend(me: Engine) {
         sleep(Duration::from_millis(50)).await;
     }
     drop(taken);
-    let orders = dir().join("amigo.txt");
+    let orders = dir().join("friend.txt");
     loop {
         sleep(Duration::from_millis(100)).await;
         let Ok(order) = std::fs::read_to_string(&orders) else { continue };
         let _ = std::fs::remove_file(&orders);
         match order.trim() {
-            "encender" => host.start(&id).await.unwrap(),
-            "apagar" => host.stop(&id).await.unwrap(),
-            "permitir" => host.allow(&id, Some("Yo"), |a| a.can_start = true).unwrap(),
-            "quitar" => host.revoke(&id, "Yo").await.unwrap(),
+            "turn on" => host.start(&id).await.unwrap(),
+            "turn off" => host.stop(&id).await.unwrap(),
+            "allow" => host.allow(&id, Some("Yo"), |a| a.can_start = true).unwrap(),
+            "remove" => host.revoke(&id, "Yo").await.unwrap(),
             "mods" => many(&host, &id).await.unwrap(),
-            "voz" => side_mods(&host.server_folder(&id).unwrap(), number("ENSAYO_AMIGO").unwrap()),
-            "cerrar" => host.shutdown().await,
-            other => eprintln!("orden desconocida: {other}"),
+            "voice" => side_mods(&host.server_folder(&id).unwrap(), number("REHEARSAL_FRIEND").unwrap()),
+            "close" => host.shutdown().await,
+            other => eprintln!("unknown order: {other}"),
         }
     }
 }
 
-/// Lo que dejan escrito el mod de voz y el del mapa sobre sus puertos.
+/// What the voice mod and the map mod leave written about their ports.
 fn side_mods(files: &Path, port: u64) {
     origin::side_mods(files);
     for (file, body) in [
@@ -322,12 +327,12 @@ fn side_mods(files: &Path, port: u64) {
     }
 }
 
-/// Tantos mods como trae un modpack. Solo uno está en Modrinth.
+/// As many mods as a modpack brings. Only one is on Modrinth.
 async fn many(host: &Engine, id: &str) -> anyhow::Result<()> {
     let files = host.server_folder(id)?.join("mods");
     std::fs::create_dir_all(&files)?;
     let one = |i| Installed {
-        title: format!("Mod de prueba con un nombre normal {i}"),
+        title: format!("Test mod with a normal name {i}"),
         file: format!("{i}.jar"),
         upload: if i == 1 { "create-1.0".into() } else { String::new() },
         friends: true,
@@ -340,8 +345,8 @@ async fn many(host: &Engine, id: &str) -> anyhow::Result<()> {
         r.build.iter_mut().for_each(|b| b.label = "0.20.1".into());
         r.addons = all;
     })?;
-    // Al añadir uno más se vuelve a mirar la carpeta, y se entera el amigo.
-    let extra = dir().join("propio.jar");
-    std::fs::write(&extra, origin::packed(&[("fabric.mod.json", br#"{"id":"propio","version":"1","name":"Hecho en casa"}"#)]))?;
+    // On adding one more, the folder is looked at again, and the friend finds out.
+    let extra = dir().join("own.jar");
+    std::fs::write(&extra, origin::packed(&[("fabric.mod.json", br#"{"id":"own","version":"1","name":"Homemade"}"#)]))?;
     host.add_addon_file(id, &extra).await
 }

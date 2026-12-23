@@ -1,4 +1,4 @@
-//! La escena: el sitio donde acampa un servidor, con el fuego y quienes están jugando.
+//! The scene: the place where a server camps, with the fire and whoever is playing.
 
 use crate::pics;
 use dioxus::prelude::*;
@@ -9,7 +9,7 @@ use engine::{Phase, ServerView};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Light {
     Out,
-    /// Arrancando: brasas y media luz.
+    /// Starting up: embers and half light.
     Low,
     High,
 }
@@ -32,10 +32,10 @@ impl Light {
     }
 }
 
-/// Los que caben sin taparse, la mitad a cada lado.
+/// As many as fit without covering each other, half on each side.
 const SEATS: usize = 6;
 
-/// Dónde se sienta cada uno, en píxeles del dibujo: x, y, y si mira a la izquierda.
+/// Where each one sits, in pixels of the drawing: x, y, and whether they face left.
 fn seat(i: usize) -> (i32, i32, bool) {
     let (left, place) = (i.is_multiple_of(2), i as i32 / 2);
     let away = 26 + place * 24;
@@ -46,7 +46,7 @@ fn seat(i: usize) -> (i32, i32, bool) {
 #[component]
 fn Clearing(land: Land, flame: Flame, light: Light, campers: Vec<String>, children: Element) -> Element {
     let lit = (light == Light::High).then_some(flame);
-    // Dos pueden llamarse igual, cada uno en un servidor o con dos cuentas.
+    // Two can have the same name, each on a different server or with two accounts.
     let twin = |i: usize| campers[..i].iter().filter(|name| **name == campers[i]).count();
     rsx! {
         div { class: "camp-land", aria_hidden: "true",
@@ -72,7 +72,7 @@ fn Clearing(land: Land, flame: Flame, light: Light, campers: Vec<String>, childr
     }
 }
 
-/// `small` lo deja en una tira baja, para cuando lo que importa está debajo.
+/// `small` leaves it as a low strip, for when what matters is below.
 #[component]
 pub fn Camp(
     #[props(default)] land: Land,
@@ -99,7 +99,7 @@ pub fn Camp(
     }
 }
 
-/// El mismo sitio en pequeño, para la portada.
+/// The same place in small, for the home page.
 #[component]
 pub fn Den(
     land: Land,
@@ -123,7 +123,7 @@ pub fn Den(
     }
 }
 
-/// El fuego pequeño que acompaña a cada servidor.
+/// The small fire that goes with each server.
 #[component]
 pub fn Spark(flame: Flame, #[props(default)] out: bool) -> Element {
     rsx! {

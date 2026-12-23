@@ -1,13 +1,14 @@
-//! La carpeta de bonfire y cómo se guardan los archivos en ella.
+//! The bonfire folder and how files are saved in it.
 
 use anyhow::{Context, Result, bail, ensure};
+use i18n::t;
 use serde::{Serialize, de::DeserializeOwned};
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-/// Lo que se añade al nombre de un archivo mientras se escribe.
+/// What is added to a file name while it is being written.
 pub(crate) const WRITING: &str = "parte";
 
 #[derive(Clone, Debug)]
@@ -16,8 +17,8 @@ pub struct Dirs {
 }
 
 impl Dirs {
-    /// Una carpeta a la vista, en la del usuario: Documentos suele estar en la
-    /// nube, y un mundo abierto no se debe sincronizar mientras se juega.
+    /// A folder in plain view, in the user's: Documents is usually in the cloud, and an open world
+    /// must not be synced while being played.
     pub fn usual() -> PathBuf {
         std::env::var_os("BONFIRE_CARPETA")
             .map(PathBuf::from)
@@ -45,7 +46,7 @@ impl Dirs {
         self.root.join("descargas")
     }
 
-    /// Los archivos de paso de Java.
+    /// Java's temporary files.
     pub fn temp(&self) -> PathBuf {
         self.root.join("temporal")
     }
@@ -58,19 +59,19 @@ impl Dirs {
         self.root.join("perfiles")
     }
 
-    /// Los paquetes de mods para el launcher de quien juega.
+    /// The mod packs for the player's launcher.
     pub fn kits(&self) -> PathBuf {
         self.root.join("paquetes")
     }
 
-    /// Las preferencias del programa, que no son de ningún servidor.
+    /// The program's preferences, which belong to no server.
     pub fn prefs(&self) -> PathBuf {
         self.root.join("ajustes.json")
     }
 }
 
-/// Hasta la 0.1 el programa se llamaba Fogata. Si su carpeta sigue ahí y la
-/// nueva no existe todavía, se le cambia el nombre y no se pierde nada.
+/// Up to 0.1 the program was called Fogata. If its folder is still there and the new one does not
+/// exist yet, it is renamed and nothing is lost.
 pub fn adopt_old(root: &Path) -> Result<()> {
     let Some(old) = root.parent().map(|home| home.join("Fogata")) else { return Ok(()) };
     if root.exists() || !old.is_dir() {
@@ -78,22 +79,22 @@ pub fn adopt_old(root: &Path) -> Result<()> {
     }
     let lock = old.join("fogata.lock");
     if File::options().write(true).open(&lock).is_ok_and(|f| f.try_lock().is_err()) {
-        bail!("La versión anterior sigue abierta (se llamaba Fogata). Ciérrala y vuelve a abrir esta.");
+        bail!(t!("The previous version is still open (it was called Fogata). Close it and open this one again."));
     }
     let _ = std::fs::remove_file(&lock);
     std::fs::rename(&old, root)
-        .with_context(|| format!("No se pudo cambiar el nombre de la carpeta {}. Cierra lo que la tenga abierta.", old.display()))
+        .with_context(|| t!("Couldn't rename the folder {path}. Close whatever has it open.", path = old.display()))
 }
 
-/// Otro programa lo tiene abierto, y suele ser cosa de un momento.
+/// Another program has it open, and that is usually a matter of a moment.
 fn taken(e: &io::Error) -> bool {
-    // Con una carpeta, Windows dice que no hay permiso; con un archivo, que lo
-    // tiene otro, y para eso Rust no tiene nombre.
+    // With a folder, Windows says there is no permission; with a file, that someone else has it,
+    // and Rust has no name for that.
     e.kind() == io::ErrorKind::PermissionDenied || cfg!(windows) && e.raw_os_error() == Some(32)
 }
 
-/// Escribe en otro archivo y lo cambia al final: un corte de luz deja el
-/// archivo viejo o el nuevo, nunca medio.
+/// Writes to another file and swaps it in at the end: a power cut leaves the old file or the new
+/// one, never half of one.
 pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
     let write = || {
         if let Some(dir) = path.parent() {
@@ -102,7 +103,7 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
         let tmp = path.with_added_extension("tmp");
         let mut file = File::create(&tmp)?;
         file.write_all(bytes)?;
-        // Sin esto, Windows puede apuntar el cambio de nombre antes que el texto.
+        // Without this, Windows may record the rename before the text.
         file.sync_all()?;
         drop(file);
         let _ = open_up(path);
@@ -114,13 +115,13 @@ pub fn save(path: &Path, bytes: &[u8]) -> Result<()> {
         }
         std::fs::rename(&tmp, path)
     };
-    write().with_context(|| format!("No se pudo guardar {}", path.display()))
+    write().with_context(|| t!("Couldn't save {path}", path = path.display()))
 }
 
-/// Le quita a un archivo la marca de solo lectura. La heredan las copias, y con
-/// ella el servidor no podría guardar.
+/// Removes the read-only mark from a file. Copies inherit it, and with it the server could not
+/// save.
 #[cfg(windows)]
-#[expect(clippy::permissions_set_readonly_false, reason = "en Windows no toca los permisos de nadie")]
+#[expect(clippy::permissions_set_readonly_false, reason = "on Windows it does not touch anybody's permissions")]
 pub(crate) fn open_up(path: &Path) -> io::Result<()> {
     let mut rights = path.metadata()?.permissions();
     if rights.readonly() {
@@ -135,8 +136,8 @@ pub(crate) fn open_up(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Con un corte de luz queda a medias la copia o la descarga que se estuviera
-/// escribiendo. Nadie la va a terminar, y puede ocupar tanto como el mundo.
+/// A power cut leaves half done whatever backup or download was being written. Nobody is going to
+/// finish it, and it can take as much space as the world.
 pub fn drop_halves(dir: &Path) {
     for path in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()) {
         if path.extension().is_some_and(|end| end == WRITING) {
@@ -145,8 +146,8 @@ pub fn drop_halves(dir: &Path) {
     }
 }
 
-/// Cambia algo de sitio. El antivirus puede tener abierto un momento lo que se
-/// acaba de copiar, así que se insiste antes de darlo por perdido.
+/// Moves something. The antivirus may hold what was just copied open for a moment, so it keeps
+/// trying before giving up.
 pub fn relocate(from: &Path, to: &Path) -> Result<()> {
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir)?;
@@ -154,38 +155,40 @@ pub fn relocate(from: &Path, to: &Path) -> Result<()> {
     for _ in 0..12 {
         match std::fs::rename(from, to) {
             Err(e) if taken(&e) => std::thread::sleep(Duration::from_millis(250)),
-            other => return other.with_context(|| format!("No se pudo mover {}", from.display())),
+            other => return other.with_context(|| t!("Couldn't move {path}", path = from.display())),
         }
     }
-    bail!("Otro programa está usando {}. Ciérralo y prueba otra vez.", from.display())
+    bail!(t!("Another program is using {path}. Close it and try again.", path = from.display()))
 }
 
-/// Espera a que un archivo esté de verdad en el disco. Hasta entonces, un corte
-/// de luz lo puede dejar con su tamaño y lleno de ceros.
+/// Waits for a file to really be on disk. Until then, a power cut can leave it with its size and
+/// full of zeros.
 pub fn flush(path: &Path) -> io::Result<()> {
     match File::options().write(true).open(path) {
-        // Uno de solo lectura, o que está mirando el antivirus, no se puede esperar.
+        // One that is read-only, or that the antivirus is looking at, cannot be waited for.
         Err(e) if taken(&e) => Ok(()),
         file => file?.sync_all(),
     }
 }
 
-/// Si dos rutas son la misma para Windows, que no distingue las mayúsculas aunque
-/// lleven tilde.
+/// Whether two paths are the same to Windows, which does not tell uppercase from lowercase even in
+/// accented letters.
 pub(crate) fn same_name(one: &str, other: &str) -> bool {
     one == other || one.to_lowercase() == other.to_lowercase()
 }
 
-/// Borra una carpeta entera, si está.
+/// Deletes a whole folder, if it is there.
 pub fn discard(dir: &Path) -> Result<()> {
     match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e).with_context(|| format!("No se pudo borrar {}", dir.display())),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => {
+            Err(e).with_context(|| t!("Couldn't delete {path}", path = dir.display()))
+        }
         _ => Ok(()),
     }
 }
 
-/// El texto de un archivo. Los que no están en UTF-8 suelen ser de cuando Minecraft
-/// los escribía en Latin-1, y ahí cada byte es una letra.
+/// The text of a file. Those not in UTF-8 are usually from when Minecraft wrote them in Latin-1,
+/// and there each byte is a letter.
 pub fn text(raw: &[u8]) -> String {
     let raw = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
     std::str::from_utf8(raw).map_or_else(|_| raw.iter().map(|b| char::from(*b)).collect(), String::from)
@@ -195,21 +198,21 @@ pub fn save_json(path: &Path, value: &impl Serialize) -> Result<()> {
     save(path, &serde_json::to_vec_pretty(value)?)
 }
 
-/// `None` si todavía no existe.
+/// `None` if it does not exist yet.
 pub fn read(path: &Path) -> Result<Option<Vec<u8>>> {
     match std::fs::read(path) {
         Ok(raw) => Ok(Some(raw)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("No se pudo leer {}", path.display())),
+        Err(e) => Err(e).with_context(|| t!("Couldn't read {path}", path = path.display())),
     }
 }
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     let Some(raw) = read(path)? else { return Ok(None) };
-    serde_json::from_slice(&raw).map(Some).with_context(|| format!("{} está dañado", path.display()))
+    serde_json::from_slice(&raw).map(Some).with_context(|| t!("{path} is damaged", path = path.display()))
 }
 
-/// Un nombre que sirve de carpeta en cualquier sistema.
+/// A name that works as a folder on any system.
 pub fn slug(name: &str) -> String {
     let plain = |c: char| match c.to_ascii_lowercase() {
         c @ ('a'..='z' | '0'..='9') => c,
@@ -234,8 +237,7 @@ pub fn slug(name: &str) -> String {
     }
 }
 
-/// Los nombres que Windows se guarda para sus aparatos, también con apellido:
-/// `con.txt` es la consola.
+/// The names Windows keeps for its devices, with an extension too: `con.txt` is the console.
 fn reserved(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().trim_end().to_lowercase();
     let digit = |n: &str| matches!(n, "¹" | "²" | "³") || n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9');
@@ -243,12 +245,12 @@ fn reserved(name: &str) -> bool {
     ["con", "prn", "aux", "nul", "conin$", "conout$"].contains(&stem.as_str()) || numbered("com") || numbered("lpt")
 }
 
-/// Una ruta que viene de fuera, si se queda dentro de la carpeta donde se va a
-/// poner. Vale para `mods/a.jar`; no para `../a`, `C:\a` ni `/a`.
+/// A path that comes from outside, if it stays inside the folder it is going to be put in. Works
+/// for `mods/a.jar`; not for `../a`, `C:\a` or `/a`.
 pub fn inside(relative: &str) -> Option<PathBuf> {
     let path = PathBuf::from(relative.replace('\\', "/"));
     let plain = |c: Component| match c {
-        // En Windows, «a:b» escribe en otro sitio y «a.» pierde el punto.
+        // On Windows, "a:b" writes somewhere else and "a." loses the dot.
         Component::Normal(part) => {
             let part = part.to_string_lossy();
             let odd = |c: char| c.is_control() || ":<>|?*\"".contains(c);
@@ -259,21 +261,21 @@ pub fn inside(relative: &str) -> Option<PathBuf> {
     (path.components().next().is_some() && path.components().all(plain)).then_some(path)
 }
 
-/// Una ruta de fuera que no sale de su carpeta, pero con un nombre que Windows no
-/// admite, como `aux.lua`. No hay mala idea: viene de otro sistema.
+/// An outside path that does not leave its folder, but with a name Windows does not allow, such as
+/// `aux.lua`. There is no ill intent: it comes from another system.
 pub(crate) fn odd(relative: &str) -> bool {
     let within = |path: &Path| path.components().all(|c| matches!(c, Component::Normal(_)));
     inside(relative).is_none() && within(Path::new(&relative.replace('\\', "/")))
 }
 
-/// Lo que queda libre en el disco de una carpeta, si se puede saber.
+/// What is left free on a folder's disk, if it can be known.
 #[cfg(windows)]
 pub(crate) fn free_space(dir: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let path: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
     let mut free = 0;
-    // SAFETY: el texto termina en cero y Windows solo escribe en `free`.
+    // SAFETY: the text ends in zero and Windows only writes to `free`.
     let done = unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
     (done != 0).then_some(free)
 }
@@ -283,15 +285,18 @@ pub(crate) fn free_space(_: &Path) -> Option<u64> {
     None
 }
 
-/// Lo que se deja libre siempre: con el disco lleno, el servidor no guarda.
+/// What is always left free: with the disk full, the server does not save.
 const MARGIN: u64 = 1 << 30;
 
-/// Se queja antes de empezar si algo no va a caber en el disco de `dir`.
+/// Complains before starting if something is not going to fit on the disk of `dir`.
 pub fn check_room(dir: &Path, needed: u64) -> Result<()> {
     let there = dir.ancestors().find(|d| d.is_dir()).unwrap_or(dir);
     let Some(free) = free_space(there) else { return Ok(()) };
     let gigas = |bytes: u64| format!("{:.1} GB", bytes as f64 / 1e9).replace('.', ",");
-    ensure!(needed.saturating_add(MARGIN) <= free, "No cabe: ocupa {} y en el disco quedan {}.", gigas(needed), gigas(free));
+    ensure!(
+        needed.saturating_add(MARGIN) <= free,
+        t!("It doesn't fit: it takes {needed} and the drive has {free} left.", needed = gigas(needed), free = gigas(free))
+    );
     Ok(())
 }
 
@@ -300,26 +305,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn los_nombres_sirven_de_carpeta() {
+    fn names_work_as_folders() {
         assert_eq!(slug("Survival de Ñandú"), "survival-de-nandu");
         assert_eq!(slug("  ../..\\CON: *?  "), "servidor-con");
         assert_eq!(slug("🔥🔥"), "servidor");
         assert_eq!(slug("日本"), "servidor");
-        assert!(slug(&"largo ".repeat(40)).len() <= 32);
+        assert!(slug(&"long ".repeat(40)).len() <= 32);
     }
 
     #[test]
-    fn lo_de_fuera_no_sale_de_su_carpeta() {
+    fn outside_paths_do_not_leave_their_folder() {
         assert_eq!(inside("mods/a b-1.0+x.jar"), Some("mods/a b-1.0+x.jar".into()));
-        assert_eq!(inside("config\\mod\\uno.toml"), Some("config/mod/uno.toml".into()));
-        for bad in ["", "../a", "mods/../../a", "/etc/a", "C:\\a", "C:/a", "\\\\pc\\a", "mods/a.jar:oculto", "mods/a. ", "."] {
+        assert_eq!(inside("config\\mod\\one.toml"), Some("config/mod/one.toml".into()));
+        for bad in ["", "../a", "mods/../../a", "/etc/a", "C:\\a", "C:/a", "\\\\pc\\a", "mods/a.jar:hidden", "mods/a. ", "."] {
             assert_eq!(inside(bad), None, "{bad}");
         }
-        // Windows no los deja crear, o escribe en otra parte.
+        // Windows does not let them be created, or writes somewhere else.
         for bad in ["aux", "world/x/aux.lua", "mods/NUL", "con.tar.gz", "COM1", "lpt9.txt", "com²", "a\nb", "conin$"] {
             assert_eq!(inside(bad), None, "{bad}");
         }
-        for good in ["auxiliar.lua", "consola/con-tierra.json", "com10", "com0", "com", "lpt.txt", "nulo"] {
+        for good in ["auxiliary.lua", "console/con-earth.json", "com10", "com0", "com", "lpt.txt", "nulled"] {
             assert!(inside(good).is_some(), "{good}");
         }
         assert!(odd("world/x/aux.lua") && odd("a?.txt") && !odd("world/a.lua"));
@@ -327,33 +332,33 @@ mod tests {
     }
 
     #[test]
-    fn lo_que_quedo_a_medias_se_borra_y_lo_demas_no() {
-        let dir = std::env::temp_dir().join(format!("bonfire-medias-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("carpeta.parte")).unwrap();
-        for name in ["lunes.zip", "martes.zip.parte", "parte"] {
-            std::fs::write(dir.join(name), "algo").unwrap();
+    fn what_was_left_half_done_is_deleted_and_the_rest_is_not() {
+        let dir = std::env::temp_dir().join(format!("bonfire-half-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("folder.parte")).unwrap();
+        for name in ["monday.zip", "tuesday.zip.parte", "parte"] {
+            std::fs::write(dir.join(name), "something").unwrap();
         }
         drop_halves(&dir);
-        drop_halves(&dir.join("no-esta"));
+        drop_halves(&dir.join("not-there"));
         let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         left.sort();
-        assert_eq!(left, ["carpeta.parte", "lunes.zip", "parte"]);
+        assert_eq!(left, ["folder.parte", "monday.zip", "parte"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn la_carpeta_de_antes_se_queda_con_el_nombre_nuevo() {
-        let home = std::env::temp_dir().join(format!("bonfire-nombre-{}", std::process::id()));
+    fn the_old_folder_takes_the_new_name() {
+        let home = std::env::temp_dir().join(format!("bonfire-name-{}", std::process::id()));
         let (old, new) = (home.join("Fogata"), home.join("bonfire"));
-        std::fs::create_dir_all(old.join("servidores/isla")).unwrap();
+        std::fs::create_dir_all(old.join("servidores/island")).unwrap();
         let lock = File::create(old.join("fogata.lock")).unwrap();
         lock.try_lock().unwrap();
-        assert!(adopt_old(&new).unwrap_err().to_string().contains("sigue abierta"));
+        assert!(adopt_old(&new).unwrap_err().to_string().contains("still open"));
         assert!(old.is_dir() && !new.exists());
         drop(lock);
         adopt_old(&new).unwrap();
-        assert!(new.join("servidores/isla").is_dir() && !old.exists() && !new.join("fogata.lock").exists());
-        // Con las dos, no se toca ninguna.
+        assert!(new.join("servidores/island").is_dir() && !old.exists() && !new.join("fogata.lock").exists());
+        // With both there, neither is touched.
         std::fs::create_dir_all(&old).unwrap();
         adopt_old(&new).unwrap();
         assert!(old.is_dir());

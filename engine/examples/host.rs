@@ -1,20 +1,20 @@
-//! Enciende un servidor que ya está en bonfire y entra en él como lo haría un
-//! amigo, por el túnel, para probarlo con un Minecraft de verdad:
+//! Turns on a server that is already in bonfire and joins it as a friend would, through the tunnel,
+//! to try it with a real Minecraft:
 //!
-//! `cargo run --release -p engine --example host -- C:\carpeta [internet] [anunciar] [volver] [jugar «instancia»]`
+//! `cargo run --release -p engine --example host -- C:\folder [internet] [announce] [go-back]
+//! [play “instance”]`
 //!
-//! En la carpeta tiene que haber una `bonfire` con el servidor. Deja escrita la
-//! dirección del amigo en `direccion.txt` y la de quien invita en `propia.txt`,
-//! manda al servidor cada línea de `orden.txt` y espera a que aparezca un archivo
-//! `fin`. La orden `admitir` mete en la lista blanca a quien se haya quedado fuera.
-//! `copia`, `cosas`, `devolver`, `echar`, `vetar` y `perdonar` hacen lo mismo que
-//! los botones de Jugadores con la última persona que entró, y `operador` y
-//! `quitar` le dan ese permiso al amigo o se lo quitan. Si no enciende por un mod,
-//! hace lo que propone la ventana.
+//! The folder has to contain a `bonfire` one with the server. It leaves the friend's address
+//! written in `address.txt` and the inviter's in `own.txt`, sends the server each line of
+//! `order.txt` and waits for an `end` file to appear. The `admit` order adds to the allowlist
+//! whoever was left out. `backup`, `things`, `give-back`, `kick`, `ban` and `pardon` do the same
+//! as the Players buttons with the last person who joined, and `operator` and `remove` give the
+//! friend that permission or take it away. If it does not turn on because of a mod, it does what
+//! the window suggests.
 //!
-//! Con `anunciar`, el servidor sale en la lista del Minecraft que esté abierto en
-//! este PC. Con `jugar`, además, abre él el de esa instancia, como el botón de la
-//! ventana. Con `volver`, al terminar vuelve a la última copia y enciende otra vez.
+//! With `announce`, the server shows up in the list of the Minecraft open on this PC. With `play`,
+//! it also opens that instance itself, like the window's button. With `go-back`, at the end it
+//! goes back to the last backup and turns on again.
 
 use anyhow::{Context, Result, ensure};
 use engine::sources::Endpoints;
@@ -36,32 +36,32 @@ async fn open(dir: &Path, network: Network, places: Places) -> Result<Engine> {
     .await
 }
 
-/// Lo que lleva alguien, sin decir quién es.
+/// What someone is carrying, without saying who it is.
 fn told(things: &Things) -> String {
     let some: Vec<String> = things.items.iter().take(6).map(|(name, many)| format!("{name} ×{many}")).collect();
-    format!("nivel {}, {} cosas distintas: {}", things.level, things.items.len(), some.join(", "))
+    format!("level {}, {} different things: {}", things.level, things.items.len(), some.join(", "))
 }
 
-/// Lo que hacen los botones de la página de jugadores.
+/// What the buttons on the players page do.
 async fn act(host: &Engine, id: &str, who: &str, what: &str) -> Result<String> {
     match what {
-        "copia" => host.backup(id).await?,
-        "echar" => host.kick(id, who).await?,
-        "vetar" => host.ban(id, who, true).await?,
-        "perdonar" => host.ban(id, who, false).await?,
-        "operador" | "quitar" => host.allow(id, Some("Prueba"), |a| a.operator = what == "operador")?,
-        "cosas" | "devolver" => {
+        "backup" => host.backup(id).await?,
+        "kick" => host.kick(id, who).await?,
+        "ban" => host.ban(id, who, true).await?,
+        "pardon" => host.ban(id, who, false).await?,
+        "operator" | "remove" => host.allow(id, Some("Test"), |a| a.operator = what == "operator")?,
+        "things" | "give-back" => {
             let has = host.belongings(id, who).await?;
             let last = has.kept.first();
-            if what == "devolver" {
-                host.give_back(id, who, &last.context("No hay nada que devolver")?.from).await?;
+            if what == "give-back" {
+                host.give_back(id, who, &last.context("There is nothing to give back")?.from).await?;
             }
-            let kept = last.map_or("nada".into(), |k| format!("{} de las {}", told(&k.things), k.at.format("%H:%M:%S")));
-            return Ok(format!("lleva {} · guardado ({}): {kept}", has.now.as_ref().map_or("?".into(), told), has.kept.len()));
+            let kept = last.map_or("nothing".into(), |k| format!("{} from {}", told(&k.things), k.at.format("%H:%M:%S")));
+            return Ok(format!("carries {} · saved ({}): {kept}", has.now.as_ref().map_or("?".into(), told), has.kept.len()));
         }
-        _ => anyhow::bail!("no conozco esa orden"),
+        _ => anyhow::bail!("I do not know that order"),
     }
-    Ok("sí".into())
+    Ok("yes".into())
 }
 
 #[tokio::main]
@@ -70,19 +70,19 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let mut args = std::env::args().skip(1);
-    let dir = PathBuf::from(args.next().context("Falta la carpeta")?);
+    let dir = PathBuf::from(args.next().context("The folder is missing")?);
     let words: Vec<String> = args.collect();
     let far = words.iter().any(|a| a == "internet");
-    let with = words.iter().position(|a| a == "jugar").and_then(|i| words.get(i + 1));
+    let with = words.iter().position(|a| a == "play").and_then(|i| words.get(i + 1));
     let network = if far { Network::Internet } else { Network::Local };
-    let back = words.iter().any(|a| a == "volver");
-    let (end, told, orders) = (dir.join("fin"), dir.join("direccion.txt"), dir.join("orden.txt"));
+    let back = words.iter().any(|a| a == "go-back");
+    let (end, told, orders) = (dir.join("end"), dir.join("address.txt"), dir.join("order.txt"));
     let _ = (std::fs::remove_file(&end), std::fs::remove_file(&told));
-    // Sin internet no podría volver a encontrar el servidor de la última vez.
-    let _ = std::fs::remove_dir_all(dir.join("amigo"));
+    // Without internet it could not find last time's server again.
+    let _ = std::fs::remove_dir_all(dir.join("friend"));
 
-    // Quien entra mira los launchers de verdad de este PC, y solo si se pide.
-    let theirs = match with.is_some() || words.iter().any(|a| a == "anunciar") {
+    // Whoever joins looks at the real launchers on this PC, and only if asked.
+    let theirs = match with.is_some() || words.iter().any(|a| a == "announce") {
         true => {
             let Places { launchers, programs, nearby, .. } = Places::usual();
             Places { launchers, programs, nearby, ..Places::default() }
@@ -90,20 +90,18 @@ async fn main() -> Result<()> {
         false => Places::default(),
     };
     let host = open(&dir.join("bonfire"), network, Places::default()).await?;
-    let guest = open(&dir.join("amigo"), network, theirs).await?;
-    let id = host.snapshot().servers.first().context("No hay ningún servidor en esa carpeta")?.id.clone();
-    let view = || host.snapshot().servers.into_iter().find(|s| s.id == id).context("ya no está");
+    let guest = open(&dir.join("friend"), network, theirs).await?;
+    let id = host.snapshot().servers.first().context("There is no server in that folder")?.id.clone();
+    let view = || host.snapshot().servers.into_iter().find(|s| s.id == id).context("it is gone");
     host.edit(&id, |r| r.lan = false)?;
-    // La invitación de la última vez se quedó unida a la identidad del amigo,
-    // que se borra cada vez.
-    let _ = host.revoke(&id, "Prueba").await;
-    let code = host.invite(&id, "Prueba").await?;
+    // Last time's invite stayed tied to the friend's identity, which is erased every time.
+    let _ = host.revoke(&id, "Test").await;
+    let code = host.invite(&id, "Test").await?;
 
-    // Como la ventana, cuando se le pide que averigüe de dónde salieron. La lista
-    // se lee después de abrir.
+    // Like the window, when asked to find out where they came from. The list is read after opening.
     sleep(Duration::from_secs(4)).await;
     if host.unnamed(&id) > 0 {
-        println!("reconocidos {:?} mods de {}", host.identify(&id).await, view()?.addons.len());
+        println!("recognized {:?} mods of {}", host.identify(&id).await, view()?.addons.len());
     }
 
     let clock = Instant::now();
@@ -115,23 +113,23 @@ async fn main() -> Result<()> {
             Phase::Crashed(Trouble { title, fix: Some(fix), .. }) if !fix.files.is_empty() && tries < 4 => {
                 tries += 1;
                 println!("{:>4} s  {title} · {:?} {:?}", clock.elapsed().as_secs(), fix.why, fix.names);
-                println!("        lo piden {:?}; cambian {} archivos", fix.needed, fix.files.len());
+                println!("        asked for by {:?}; {} files change", fix.needed, fix.files.len());
                 host.mend(&id).await?;
             }
             Phase::Crashed(why) => {
                 host.lines(&id, 0).iter().rev().take(150).rev().for_each(|line| println!("{}", line.text));
-                anyhow::bail!("se cerró: {} · {}", why.title, why.help)
+                anyhow::bail!("it closed: {} · {}", why.title, why.help)
             }
             _ => sleep(Duration::from_millis(500)).await,
         }
-        ensure!(clock.elapsed() < Duration::from_secs(480), "tardó demasiado");
+        ensure!(clock.elapsed() < Duration::from_secs(480), "it took too long");
     }
-    println!("encendido en {} s", clock.elapsed().as_secs());
-    // El amigo no sabe nada de este servidor, porque aquí son dos bonfire: si
-    // entrara ya, le quitaría el puerto al chat de voz, que se abre después.
+    println!("on in {} s", clock.elapsed().as_secs());
+    // The friend knows nothing about this server, because here there are two bonfire: if they
+    // joined right away, they would take the port from the voice chat, which opens later.
     sleep(Duration::from_secs(3)).await;
     if let Phase::Crashed(why) = view()?.phase {
-        anyhow::bail!("se cerró nada más encender: {} · {}", why.title, why.help);
+        anyhow::bail!("it closed as soon as it turned on: {} · {}", why.title, why.help);
     }
 
     match far {
@@ -143,21 +141,21 @@ async fn main() -> Result<()> {
             Some(g) if g.news.is_some() && g.address.is_some() => break g,
             _ => sleep(Duration::from_millis(200)).await,
         }
-        ensure!(clock.elapsed() < Duration::from_secs(600), "el amigo no pudo entrar");
+        ensure!(clock.elapsed() < Duration::from_secs(600), "the friend could not join");
     };
-    let address = mine.address.context("sin dirección")?;
-    println!("el amigo tiene la dirección {address} y también {:?}", mine.sides);
-    std::fs::write(dir.join("propia.txt"), view()?.address)?;
+    let address = mine.address.context("no address")?;
+    println!("the friend has the address {address} and also {:?}", mine.sides);
+    std::fs::write(dir.join("own.txt"), view()?.address)?;
     std::fs::write(&told, &address)?;
     if let Some(with) = with {
         let whose = Whose::Friend(mine.id);
         let ways = guest.ways(&whose).await?;
         for w in &ways {
-            println!("{} · {} · le faltan {} · directo: {} · seguro: {}", w.name, w.launcher, w.lacks, w.direct, w.sure);
+            println!("{} · {} · it lacks {} · direct: {} · sure: {}", w.name, w.launcher, w.lacks, w.direct, w.sure);
         }
-        let way = ways.iter().find(|w| w.name == *with).context("Esa instancia no sirve para este servidor")?;
+        let way = ways.iter().find(|w| w.name == *with).context("That instance does not work for this server")?;
         guest.play_with(&whose, &way.id).await?;
-        println!("{:>4} s  abierto {}", clock.elapsed().as_secs(), way.name);
+        println!("{:>4} s  opened {}", clock.elapsed().as_secs(), way.name);
     }
 
     let (mut before, mut shut, mut last) = ((0, None), 0, String::new());
@@ -169,15 +167,15 @@ async fn main() -> Result<()> {
         }
         let now = (players.len(), link.map(|l| l.direct));
         if now != before {
-            let way = link.map_or("sin conexión".into(), |l| format!("{} ms, directo: {}", l.rtt.as_millis(), l.direct));
+            let way = link.map_or("no connection".into(), |l| format!("{} ms, direct: {}", l.rtt.as_millis(), l.direct));
             let who: Vec<_> = players.iter().map(|p| &p.who).collect();
-            println!("{:>4} s  jugando: {} {who:?}  túnel: {way}", clock.elapsed().as_secs(), now.0);
+            println!("{:>4} s  playing: {} {who:?}  tunnel: {way}", clock.elapsed().as_secs(), now.0);
             before = now;
         }
         let refused = view()?.refused;
         if refused.len() != shut {
             println!(
-                "{:>4} s  fuera de la lista: {} {:?}",
+                "{:>4} s  not in the allowlist: {} {:?}",
                 clock.elapsed().as_secs(),
                 refused.len(),
                 refused.first().map(|p| &p.who)
@@ -185,28 +183,28 @@ async fn main() -> Result<()> {
             shut = refused.len();
         }
         if !view()?.phase.alive() {
-            println!("el servidor ya no está encendido: {:?}", view()?.phase);
+            println!("the server is no longer on: {:?}", view()?.phase);
             break;
         }
         if let Ok(lines) = std::fs::read_to_string(&orders) {
             std::fs::remove_file(&orders)?;
             for line in lines.lines().filter(|l| !l.trim().is_empty()) {
-                println!("{:>4} s  orden: {line}", clock.elapsed().as_secs());
-                if ["copia", "cosas", "devolver", "echar", "vetar", "perdonar", "operador", "quitar"].contains(&line) {
+                println!("{:>4} s  order: {line}", clock.elapsed().as_secs());
+                if ["backup", "things", "give-back", "kick", "ban", "pardon", "operator", "remove"].contains(&line) {
                     let done = act(&host, &id, &last, line).await.unwrap_or_else(|e| format!("no: {e:#}"));
                     println!("{:>4} s  {line}: {done}", clock.elapsed().as_secs());
                     continue;
                 }
-                if line != "admitir" {
-                    host.command(&id, &line.replace("{quien}", &last))?;
+                if line != "admit" {
+                    host.command(&id, &line.replace("{who}", &last))?;
                     continue;
                 }
                 for player in &refused {
                     let done = host.admit(&id, &player.name, true).await;
                     println!(
-                        "{:>4} s  admitido: {}",
+                        "{:>4} s  admitted: {}",
                         clock.elapsed().as_secs(),
-                        done.map_or_else(|e| e.to_string(), |()| "sí".into())
+                        done.map_or_else(|e| e.to_string(), |()| "yes".into())
                     );
                 }
             }
@@ -219,26 +217,30 @@ async fn main() -> Result<()> {
         while view()?.phase.alive() {
             sleep(Duration::from_millis(200)).await;
         }
-        println!("apagado en {} s: {:?}", clock.elapsed().as_secs(), view()?.phase);
+        println!("off in {} s: {:?}", clock.elapsed().as_secs(), view()?.phase);
     }
     if back {
-        let copy = view()?.backups.first().context("No hay ninguna copia")?.file.clone();
+        let copy = view()?.backups.first().context("There is no backup")?.file.clone();
         let clock = Instant::now();
         let left = host.restore(&id, &copy, false).await?;
-        println!("vuelto a {copy} en {} s, con {} copias; aparte: {left:?}", clock.elapsed().as_secs(), view()?.backups.len());
+        println!(
+            "went back to {copy} in {} s, with {} backups; set aside: {left:?}",
+            clock.elapsed().as_secs(),
+            view()?.backups.len()
+        );
         let clock = Instant::now();
         host.start(&id).await?;
         while view()?.phase != Phase::On {
-            ensure!(!view()?.phase.idle() && clock.elapsed() < Duration::from_secs(480), "no encendió: {:?}", view()?.phase);
+            ensure!(!view()?.phase.idle() && clock.elapsed() < Duration::from_secs(480), "did not turn on: {:?}", view()?.phase);
             sleep(Duration::from_millis(500)).await;
         }
-        println!("encendido otra vez en {} s", clock.elapsed().as_secs());
+        println!("on again in {} s", clock.elapsed().as_secs());
         let clock = Instant::now();
         host.stop(&id).await?;
         while view()?.phase.alive() {
             sleep(Duration::from_millis(200)).await;
         }
-        println!("apagado en {} s: {:?}", clock.elapsed().as_secs(), view()?.phase);
+        println!("off in {} s: {:?}", clock.elapsed().as_secs(), view()?.phase);
     }
     guest.shutdown().await;
     host.shutdown().await;

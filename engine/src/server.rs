@@ -1,4 +1,4 @@
-//! Un servidor: lo que se guarda de él y cómo está ahora mismo.
+//! A server: what is saved about it and how it is right now.
 
 use crate::accounts::Ranks;
 use crate::addons::{Addon, Installed};
@@ -11,11 +11,12 @@ use crate::log::{Level, Line};
 use crate::mend::Fix;
 use crate::play::Played;
 use crate::players::Diary;
-use crate::profile::Value;
+use crate::profile::{Text, Value};
 use crate::providers::Provider;
 use crate::schedule::Schedule;
 use anyhow::{Context, Result};
 use chrono::{Local, NaiveDateTime};
+use i18n::t;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -27,7 +28,7 @@ use tunnel::Host;
 const LINES: usize = 2000;
 const EVENTS: usize = 100;
 
-/// Lo que se guarda de cada servidor en `bonfire.json`.
+/// What is saved about each server in `bonfire.json`.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Record {
     pub name: String,
@@ -36,86 +37,86 @@ pub struct Record {
     pub land: Land,
     #[serde(default)]
     pub icon: Icon,
-    /// Vacío si no está en ningún grupo.
+    /// Empty if it is not in any group.
     #[serde(default)]
     pub group: String,
     pub game: String,
     pub kind: String,
     pub version: String,
-    /// La versión del cargador de mods, si hace falta una concreta.
+    /// The mod loader version, if a specific one is needed.
     #[serde(default)]
     pub loader: Option<String>,
     #[serde(default)]
     pub pack: Option<PackInfo>,
-    /// Los mods que trajo el modpack. Los demás los añadió el usuario, y se
-    /// quedan aunque el modpack cambie de versión.
+    /// The mods the modpack brought. The rest were added by the user, and they stay even if the
+    /// modpack changes version.
     #[serde(default)]
     pub from_pack: BTreeSet<String>,
-    /// El usuario prefiere cuidar los mods uno a uno, sean del modpack que sean.
+    /// The user prefers to look after the mods one by one, whatever modpack they are from.
     #[serde(default)]
     pub loose: bool,
-    /// Cómo estaba antes de cambiar el modpack de versión.
+    /// How it was before the modpack changed version.
     #[serde(default)]
     pub before: Option<Before>,
-    /// Qué juego de mods lleva: cada cambio de modpack estrena número, y volver
-    /// atrás recupera el de antes.
+    /// Which set of mods it has: each modpack change gets a new number, and going back restores the
+    /// previous one.
     #[serde(default)]
     pub era: u32,
-    /// Los que llevó y hasta cuándo. Dicen con qué mods se hizo cada copia.
+    /// The ones it had and until when. They say which mods each backup was made with.
     #[serde(default)]
     pub eras: Vec<Era>,
-    /// Vacío hasta que termina la instalación.
+    /// Empty until the installation finishes.
     pub build: Option<BuildInfo>,
-    /// Lo que falta para terminar de montarlo.
+    /// What is left to finish setting it up.
     #[serde(default)]
     pub todo: Vec<Task>,
-    /// La carpeta del mundo.
+    /// The world folder.
     #[serde(default = "usual_world")]
     pub world: String,
     pub port: u16,
-    /// Megas de memoria como máximo.
+    /// Maximum megabytes of memory.
     pub memory: u32,
     #[serde(default)]
     pub advanced: Advanced,
-    /// También pueden entrar desde la red de casa, sin invitación.
+    /// They can also join from the home network, without an invite.
     #[serde(default)]
     pub lan: bool,
-    /// Volver a encenderlo si se cae.
+    /// Turn it on again if it crashes.
     #[serde(default)]
     pub restart: bool,
     #[serde(default)]
     pub settings: BTreeMap<String, Value>,
-    /// Los ajustes que ya se mandaron por la consola.
+    /// The settings already sent through the console.
     #[serde(default)]
     pub applied: BTreeMap<String, Value>,
     #[serde(default)]
     pub owner: Access,
     #[serde(default)]
     pub friends: BTreeMap<String, Access>,
-    /// Jugadores que dejan de ser operadores la próxima vez que se encienda.
+    /// Players who stop being operators the next time it is turned on.
     #[serde(default)]
     pub demote: Vec<String>,
     #[serde(default)]
     pub addons: Vec<Installed>,
-    /// Archivos que ya se buscaron en los sitios de mods y no están en ninguno.
+    /// Files already looked up on the mod sites and found on none.
     #[serde(default)]
     pub strangers: BTreeSet<String>,
     pub backups: BackupPlan,
     #[serde(default)]
     pub schedule: Option<Schedule>,
-    /// El último que tuvo.
+    /// The last one it had.
     #[serde(default)]
     pub schedule_before: Option<Schedule>,
     #[serde(default)]
     pub schedule_done: Option<NaiveDateTime>,
-    /// Los mods con los que se abrió el mundo la última vez, por su nombre para los
-    /// demás. Al abrirlo sin alguno, lo que era suyo desaparece.
+    /// The mods the world was last opened with, by the name others know them by. Opening it without
+    /// one of them, whatever was its own disappears.
     #[serde(default)]
     pub(crate) opened: BTreeSet<String>,
-    /// La copia que ya lleva lo que hay ahora.
+    /// The backup that already holds what there is now.
     #[serde(default)]
     pub(crate) same: Option<Same>,
-    /// Si la ventana se cerró de golpe, así se encuentra el que quedó encendido.
+    /// If the window closed abruptly, this is how the one left running is found.
     #[serde(default)]
     pub process: Option<Process>,
     #[serde(default)]
@@ -128,13 +129,13 @@ pub(crate) fn usual_world() -> String {
 }
 
 impl Record {
-    /// Si ese mod lo trajo su modpack, y no el usuario.
+    /// Whether that mod was brought by its modpack, and not by the user.
     pub fn of_pack(&self, file: &str) -> bool {
         self.pack.is_some() && (self.from_pack.is_empty() || self.from_pack.contains(file))
     }
 
-    /// La versión del modpack que tenía en ese momento, si los mods no eran los de
-    /// ahora. Vacía si no se sabía.
+    /// The modpack version it had at that moment, if the mods were not the current ones. Empty if
+    /// it was not known.
     pub fn pack_then(&self, at: NaiveDateTime) -> Option<&str> {
         let then = self.eras.iter().find(|era| era.until > at)?;
         let now = self.pack.as_ref().map(|p| p.version.as_str()).unwrap_or_default();
@@ -142,7 +143,7 @@ impl Record {
         (!same).then_some(then.version.as_str())
     }
 
-    /// Pasa a llevar otros mods: unos nuevos, o los de una vez anterior.
+    /// Switches to other mods: new ones, or those from an earlier time.
     pub(crate) fn turn(&mut self, to: Option<u32>) {
         let last = self.eras.iter().map(|e| e.number).max().unwrap_or(0).max(self.era);
         let version = self.pack.as_ref().map(|p| p.version.clone()).unwrap_or_default();
@@ -150,7 +151,7 @@ impl Record {
         self.era = to.unwrap_or(last + 1);
     }
 
-    /// Uno nuevo con lo de siempre, al que solo le falta lo propio.
+    /// A new one with the usual things, missing only what is its own.
     pub(crate) fn new(name: String, game: &str, kind: &str, version: &str) -> Record {
         Record {
             name,
@@ -195,7 +196,7 @@ impl Record {
         }
     }
 
-    /// Lo que sirve en otra parte: sin amigos, sin horario y sin proceso.
+    /// What is useful elsewhere: without friends, schedule or process.
     pub(crate) fn detached(&self) -> Record {
         let owner = Access { player: self.owner.player.clone(), operator: self.owner.operator, ..Access::default() };
         Record {
@@ -218,7 +219,7 @@ impl Record {
     }
 }
 
-/// Una copia y la huella de los archivos que lleva.
+/// A backup and the fingerprint of the files it holds.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub(crate) struct Same {
     pub copy: String,
@@ -238,7 +239,7 @@ pub struct BuildInfo {
     pub label: String,
     pub java: u32,
     pub jvm: Vec<String>,
-    /// Qué se le dice a Java que abra.
+    /// What Java is told to open.
     #[serde(default = "usual_start")]
     pub start: Vec<String>,
 }
@@ -247,72 +248,71 @@ pub(crate) fn usual_start() -> Vec<String> {
     vec!["-jar".into(), "server.jar".into()]
 }
 
-/// De qué modpack salió.
+/// Which modpack it came from.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct PackInfo {
     pub provider: Provider,
     pub project: String,
     pub slug: String,
     pub title: String,
-    /// La versión del modpack, que no es la de Minecraft.
+    /// The modpack's version, which is not Minecraft's.
     pub upload: String,
     pub version: String,
-    /// El dibujo de su página.
+    /// The picture from its page.
     #[serde(default)]
     pub icon: Option<String>,
 }
 
 impl PackInfo {
-    /// El mismo modpack, aunque sea otra versión. En cada sitio tiene un número
-    /// distinto, y se llama igual.
+    /// The same modpack, even if it is another version. It has a different number on each site, and
+    /// the same name.
     pub fn is(&self, other: &PackInfo) -> bool {
         (self.provider, &self.project) == (other.provider, &other.project) || self.title.eq_ignore_ascii_case(&other.title)
     }
 }
 
-/// Un servidor justo antes de cambiar su modpack de versión. Los archivos de
-/// entonces esperan en [`Server::old`].
+/// A server just before changing its modpack version. The files from then wait in [`Server::old`].
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Before {
     pub at: NaiveDateTime,
-    /// La versión del modpack que tenía. Vacía si no se sabía.
+    /// The modpack version it had. Empty if it was not known.
     pub version: String,
-    /// La copia que se hizo en ese momento.
+    /// The backup made at that moment.
     pub copy: String,
-    /// Se está volviendo a ella: su mundo va con los mods de entonces, así que
-    /// llegan los dos o ninguno.
+    /// It is being returned to: its world goes with the mods from then, so both arrive or neither
+    /// does.
     #[serde(default)]
     pub(crate) back: bool,
 }
 
-/// Un paso para montar el servidor. Se apuntan antes de empezar y se borran al
-/// terminar cada uno, así que un corte a la mitad no pierde nada.
+/// A step in setting up the server. They are noted down before starting and each is deleted as it
+/// finishes, so a cut halfway loses nothing.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Task {
-    /// Copiar un mundo de este PC.
+    /// Copy a world from this PC.
     World(PathBuf),
-    /// Copiar un servidor de este PC, con su mundo o sin él.
+    /// Copy a server from this PC, with its world or without it.
     Folder { from: PathBuf, world: bool },
-    /// Montar lo que trae un archivo: un servidor o un modpack.
+    /// Set up what a file brings: a server or a modpack.
     Archive(PathBuf),
-    /// Descargar el modpack que dice `pack`.
+    /// Download the modpack `pack` names.
     Pack,
 }
 
-/// Lo que cambia quien sabe lo que hace. Vacío, decide bonfire.
+/// What someone who knows what they are doing changes. Empty, bonfire decides.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Advanced {
-    /// El programa de Java, si no es el que elige bonfire.
+    /// The Java program, if it is not the one bonfire picks.
     pub java: Option<PathBuf>,
-    /// Sustituye a las opciones de Java recomendadas.
+    /// Replaces the recommended Java options.
     pub jvm: Option<String>,
-    /// Sustituye a lo que abre Java, como `-jar server.jar`.
+    /// Replaces what Java opens, such as `-jar server.jar`.
     pub start: Option<String>,
-    /// Se añade al final.
+    /// Added at the end.
     pub args: String,
-    /// Líneas de `server.properties` cambiadas a mano.
+    /// Lines of `server.properties` changed by hand.
     pub properties: BTreeMap<String, String>,
 }
 
@@ -321,15 +321,15 @@ pub struct Access {
     pub operator: bool,
     #[serde(default)]
     pub can_start: bool,
-    /// Con qué cuenta entra al juego.
+    /// Which account they join the game with.
     #[serde(default)]
     pub player: Option<String>,
-    /// Otra con la que entró después. El permiso de operador es de la primera hasta
-    /// que se diga que las dos son suyas.
+    /// Another one they joined with later. The operator permission belongs to the first until both
+    /// are said to be theirs.
     #[serde(default)]
     pub pending: Option<String>,
-    /// El archivo del juego ya dice que es operador. Sin comprobar las cuentas no se
-    /// usa: ahí el permiso no dura.
+    /// The game's file already says they are an operator. Without account checks it is not used:
+    /// there the permission does not last.
     #[serde(default)]
     pub granted: bool,
 }
@@ -351,12 +351,12 @@ pub enum Phase {
     Installing,
     NotInstalled(Trouble),
     Off,
-    /// Con lo que está haciendo en ese momento.
+    /// With what it is doing at that moment.
     Starting(String),
     On,
     Stopping,
     Crashed(Trouble),
-    /// Quedó encendido de otra vez y no se puede manejar, solo apagar.
+    /// It was left running from another time and cannot be handled, only turned off.
     Orphan,
 }
 
@@ -374,9 +374,9 @@ impl Phase {
 pub struct Trouble {
     pub title: String,
     pub help: String,
-    /// Si es por sus mods y se sabe cuáles.
+    /// If it is because of its mods and it is known which.
     pub fix: Option<Fix>,
-    /// No se pudo guardar el mundo antes de abrirlo. Se puede seguir sin la copia.
+    /// The world could not be saved before opening it. It is possible to go on without the backup.
     pub unsaved: bool,
 }
 
@@ -386,7 +386,7 @@ impl Trouble {
     }
 }
 
-/// Una tarea larga con su avance.
+/// A long task with its progress.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Job {
     pub label: String,
@@ -398,7 +398,7 @@ pub struct Job {
 pub enum Who {
     Owner,
     Friend(String),
-    /// Alguien de la red de casa.
+    /// Someone on the home network.
     Unknown,
 }
 
@@ -420,11 +420,11 @@ impl Player {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Usage {
     pub memory: u64,
-    /// De 0 a 100, contando todos los núcleos.
+    /// From 0 to 100, counting all cores.
     pub cpu: f32,
 }
 
-/// Lo que pasó, para contarlo en la portada del servidor.
+/// What happened, to tell on the server's front page.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Event {
     pub at: NaiveDateTime,
@@ -439,7 +439,7 @@ pub enum What {
     On,
     OnBy(String),
     Off,
-    /// No terminaba de apagarse, y hubo que cerrarlo.
+    /// It would not finish turning off, and had to be closed.
     Forced,
     Crashed(String),
     Joined {
@@ -454,11 +454,11 @@ pub enum What {
         friend: Option<String>,
     },
     Backup,
-    /// La copia salió, pero otro programa no dejó leer estos.
+    /// The backup worked, but another program did not allow reading these.
     BackupWithout(Vec<String>),
     BackupFailed(String),
     Restored,
-    /// Quiso jugar con el nombre de quien manda.
+    /// Tried to play under the name of whoever is in charge.
     Posed {
         player: String,
         friend: Option<String>,
@@ -466,7 +466,7 @@ pub enum What {
     Kicked(String),
     Banned(String),
     Pardoned(String),
-    /// Se le devolvió lo que llevaba en una copia.
+    /// What they were carrying was returned from a backup.
     GaveBack(String),
     Updated(String),
     PackChanged {
@@ -475,7 +475,7 @@ pub enum What {
     },
 }
 
-/// Cómo estaba todo al arrancar, para saber si hace falta reiniciar.
+/// How everything was at startup, to know whether a restart is needed.
 #[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Launched {
     pub port: u16,
@@ -483,14 +483,14 @@ pub(crate) struct Launched {
     pub memory: u32,
     pub advanced: Advanced,
     pub addons: Vec<String>,
-    /// Los mismos, por su nombre para los demás.
+    /// The same ones, by the name others know them by.
     pub keys: BTreeSet<String>,
 }
 
-/// Lo que abre un mod en un puerto propio: el chat de voz o el mapa.
+/// What a mod opens on a port of its own: voice chat or the map.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Side {
-    pub name: String,
+    pub name: Text,
     pub page: bool,
 }
 
@@ -501,35 +501,35 @@ pub(crate) struct State {
     pub lines: VecDeque<Line>,
     pub count: u64,
     pub players: Vec<Player>,
-    /// Quisieron entrar y no están en la lista del juego.
+    /// They tried to join and are not on the game's list.
     pub refused: Vec<Player>,
     pub stdin: Option<mpsc::UnboundedSender<String>>,
     pub launched: Option<Launched>,
-    /// Un amigo pidió encenderlo, y falta que termine lo que esté haciendo.
+    /// A friend asked to turn it on, and whatever it is doing has to finish.
     pub called: bool,
     pub usage: Option<Usage>,
     pub backups: Vec<Backup>,
     pub addons: Arc<Vec<Addon>>,
     pub job: Option<Job>,
     pub fall: Fall,
-    /// Lo que se comparte además del juego, con su puerto en este PC.
+    /// What is shared besides the game, with its port on this PC.
     pub sides: Vec<(Side, u16)>,
     pub events: VecDeque<Event>,
-    /// Quién ha jugado, y cuánto.
+    /// Who has played, and how much.
     pub diary: Diary,
-    /// Alguien jugó desde la última copia.
+    /// Someone played since the last backup.
     pub played: bool,
     pub falls: Vec<Instant>,
     pub warned: Option<(NaiveDateTime, i64)>,
     pub backup_tried: Option<NaiveDateTime>,
-    /// Por qué no salió la última copia automática.
+    /// Why the last automatic backup failed.
     pub backup_trouble: Option<String>,
-    /// Los que no se dejaron leer la última vez.
+    /// The ones that could not be read last time.
     pub missed: Vec<String>,
 }
 
 impl State {
-    /// El programa del servidor está abierto, y lo que hay en su puerto es suyo.
+    /// The server program is open, and what is on its port is its own.
     pub fn running(&self) -> bool {
         self.launched.is_some() || self.phase == Phase::Orphan
     }
@@ -558,11 +558,11 @@ pub(crate) struct Server {
     pub id: String,
     pub dir: PathBuf,
     state: Mutex<State>,
-    /// Se bloquea siempre antes que `state`.
+    /// Always locked before `state`.
     pub ranks: Mutex<Ranks>,
-    /// Instalar, arrancar, copiar y restaurar no se pisan entre sí.
+    /// Installing, starting, backing up and restoring do not step on each other.
     pub busy: tokio::sync::Mutex<()>,
-    /// Se bloquea siempre antes que `state`.
+    /// Always locked before `state`.
     pub host: Mutex<Option<Host>>,
     pub hosting: tokio::sync::Mutex<()>,
     pub saved: Notify,
@@ -574,17 +574,17 @@ const FILE: &str = "bonfire.json";
 
 impl Server {
     pub fn load(id: String, dir: PathBuf, dirs: &Dirs) -> Result<Server> {
-        // Hasta la 0.1 se llamaba de otra manera.
+        // Up to 0.1 it was called something else.
         let (file, before) = (dir.join(FILE), dir.join("fogata.json"));
         if !file.exists() && before.exists() {
             std::fs::rename(&before, &file)?;
         }
-        let record: Record = files::read_json(&file)?.with_context(|| format!("Falta {}", file.display()))?;
+        let record: Record = files::read_json(&file)?.with_context(|| t!("{path} is missing", path = file.display()))?;
         let events = files::read_json(&dir.join("actividad.json")).ok().flatten().unwrap_or_default();
         let diary = files::read_json(&dir.join("jugadores.json")).ok().flatten().unwrap_or_default();
         let phase = match record.build {
             Some(_) if record.todo.is_empty() => Phase::Off,
-            _ => Phase::NotInstalled(Trouble::new("La instalación quedó a medias", "Vuelve a intentarlo; no se pierde nada.")),
+            _ => Phase::NotInstalled(Trouble::new(t!("The installation was left half done"), t!("Try again; nothing is lost."))),
         };
         let backups = backup::list(&dirs.backups(&id));
         Ok(Server {
@@ -635,22 +635,22 @@ impl Server {
         self.dir.join("servidor")
     }
 
-    /// Donde se prepara otra versión del modpack antes de ponerla.
+    /// Where another version of the modpack is prepared before putting it in.
     pub fn stage(&self) -> PathBuf {
         self.dir.join("nuevo")
     }
 
-    /// Lo que había antes de cambiar el modpack de versión.
+    /// What there was before the modpack changed version.
     pub fn old(&self) -> PathBuf {
         self.dir.join("anterior")
     }
 
-    /// Lo que llevaba cada jugador antes de devolverle otra cosa.
+    /// What each player was carrying before something else was returned to them.
     pub fn aside(&self) -> PathBuf {
         self.dir.join("jugadores")
     }
 
-    /// La imagen que eligió el usuario para reconocerlo.
+    /// The image the user chose to recognize it.
     pub fn picture(&self) -> PathBuf {
         self.dir.join("icono.png")
     }
@@ -663,8 +663,8 @@ impl Server {
         self.state().record.clone()
     }
 
-    /// Cambia lo que se guarda de este servidor. Si no se puede escribir, sigue como
-    /// estaba: la ventana enseñaría algo que se pierde al cerrarla.
+    /// Changes what is saved about this server. If it cannot be written, it stays as it was: the
+    /// window would show something that is lost on closing it.
     pub fn edit<T>(&self, change: impl FnOnce(&mut Record) -> T) -> Result<T> {
         let mut state = self.state();
         let mut next = Record::clone(&state.record);
@@ -676,8 +676,8 @@ impl Server {
         Ok(out)
     }
 
-    /// Apunta algo que ya pasó. Aunque no se pueda escribir, mientras bonfire siga
-    /// abierto es así.
+    /// Notes something that already happened. Even if it cannot be written, as long as bonfire
+    /// stays open it is so.
     pub fn mark(&self, change: impl FnOnce(&mut Record)) {
         let mut state = self.state();
         let before = state.record.clone();
@@ -691,25 +691,25 @@ impl Server {
         let mut state = self.state();
         state.events.push_front(Event { at: Local::now().naive_local(), what });
         state.events.truncate(EVENTS);
-        // Es solo un diario: si no se puede guardar, el servidor sigue.
+        // It is only a log: if it cannot be saved, the server carries on.
         let _ = files::save_json(&self.dir.join("actividad.json"), &state.events);
     }
 
-    /// Deja dicho en la consola qué archivos no pasaron, si hubo alguno.
+    /// Leaves in the console which files did not make it, if any.
     pub(crate) fn left_out(&self, odd: &[String]) {
         if odd.is_empty() {
             return;
         }
         let few = odd.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
         let more = if odd.len() > 5 { "…" } else { "" };
-        self.state().push(Level::Warn, &format!("Se quedaron fuera, porque Windows no admite su nombre: {few}{more}"));
+        self.state().push(Level::Warn, &t!("They were left out, because Windows doesn't accept their name: {few}{more}"));
     }
 
-    /// Cambia lo que se apunta de quien juega.
+    /// Changes what is noted about players.
     pub fn note(&self, change: impl FnOnce(&mut Diary)) {
         let mut state = self.state();
         change(&mut state.diary);
-        // Como la actividad: sin guardarlo, el servidor sigue.
+        // Like the activity: without saving it, the server carries on.
         let _ = files::save_json(&self.dir.join("jugadores.json"), &state.diary);
     }
 
@@ -723,22 +723,22 @@ impl Server {
 mod tests {
     use super::*;
 
-    /// Lo que guardaba la 0.1, tal cual.
+    /// What 0.1 saved, as is.
     #[test]
-    fn abre_los_servidores_de_la_version_anterior() {
-        let root = std::env::temp_dir().join(format!("bonfire-viejo-{}", std::process::id()));
-        let dir = root.join("servidores/isla");
+    fn opens_the_previous_version_servers() {
+        let root = std::env::temp_dir().join(format!("bonfire-old-{}", std::process::id()));
+        let dir = root.join("servidores/island");
         std::fs::create_dir_all(&dir).unwrap();
-        let old = r#"{"name":"Isla","flame":"alma","game":"minecraft","kind":"paper","version":"1.21.11",
+        let old = r#"{"name":"Island","flame":"alma","game":"minecraft","kind":"paper","version":"1.21.11",
             "build":{"label":"69","java":21,"jvm":["-XX:+UseG1GC"]},"port":25565,"memory":2048,"lan":false,"restart":true,
             "settings":{"dormir":1},"owner":{"operator":true},"friends":{"Ana":{"operator":false,"can_start":true}},
             "addons":[{"project":"fALzjamp","title":"Chunky","version":"1.4.40","file":"Chunky.jar","dependency":false}],
             "backups":{"hours":6,"keep":5},"created":"2026-12-21T21:46:05.123"}"#;
         std::fs::write(dir.join("fogata.json"), old).unwrap();
-        let server = Server::load("isla".into(), dir.clone(), &Dirs { root: root.clone() }).unwrap();
+        let server = Server::load("island".into(), dir.clone(), &Dirs { root: root.clone() }).unwrap();
         let record = server.record();
-        assert_eq!((record.name.as_str(), record.world.as_str(), &record.icon), ("Isla", "world", &Icon::Fire));
-        assert_eq!(record.land, Land::Bosque, "los de antes siguen donde estaban");
+        assert_eq!((record.name.as_str(), record.world.as_str(), &record.icon), ("Island", "world", &Icon::Fire));
+        assert_eq!(record.land, Land::Forest, "the earlier ones are still where they were");
         assert_eq!(record.build.as_ref().unwrap().start, ["-jar", "server.jar"]);
         assert_eq!((record.addons[0].provider, record.addons[0].title.as_str()), (Provider::Modrinth, "Chunky"));
         assert!(record.friends["Ana"].can_start && server.state().phase == Phase::Off);
@@ -747,10 +747,10 @@ mod tests {
     }
 
     #[test]
-    fn sabe_con_que_mods_se_hizo_cada_copia() {
-        let mut record = Record::new("Zombis".into(), "minecraft", "forge", "1.20.1");
+    fn knows_which_mods_each_backup_was_made_with() {
+        let mut record = Record::new("Zombies".into(), "minecraft", "forge", "1.20.1");
         let day = |n: u32| chrono::NaiveDate::from_ymd_opt(2026, 12, n).unwrap().and_hms_opt(12, 0, 0).unwrap();
-        // Cada cambio, con su fecha puesta a mano.
+        // Each change, with its date set by hand.
         let turn = |record: &mut Record, on: u32, to: Option<u32>, version: &str| {
             record.turn(to);
             record.eras.last_mut().unwrap().until = day(on);
@@ -760,7 +760,7 @@ mod tests {
             provider: Provider::CurseForge,
             project: "1".into(),
             slug: String::new(),
-            title: "Zombis".into(),
+            title: "Zombies".into(),
             upload: String::new(),
             version: "v3.3".into(),
             icon: None,
@@ -768,10 +768,11 @@ mod tests {
         assert_eq!(record.pack_then(day(1)), None);
         turn(&mut record, 5, None, "v3.4");
         assert_eq!((record.pack_then(day(1)), record.pack_then(day(6))), (Some("v3.3"), None));
-        // Volver recupera los de antes, y lo jugado en medio es lo que no encaja.
+        // Going back restores the previous ones, and what was played in between is what does not
+        // fit.
         turn(&mut record, 7, Some(0), "v3.3");
         assert_eq!((record.pack_then(day(1)), record.pack_then(day(6)), record.pack_then(day(8))), (None, Some("v3.4"), None));
-        // Pasar otra vez a la misma versión también vale.
+        // Moving to the same version again also works.
         turn(&mut record, 9, None, "v3.4");
         assert_eq!((record.era, record.pack_then(day(6)), record.pack_then(day(8))), (2, None, Some("v3.3")));
         turn(&mut record, 11, None, "");

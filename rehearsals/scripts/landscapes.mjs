@@ -1,14 +1,14 @@
-// Dónde acampa cada servidor: se propone uno sin usar, se elige y se cambia después.
+// Where each server camps: an unused one is suggested, it is chosen and changed later.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../remote.mjs';
-import { crear, encender } from '../steps.mjs';
-import { anchos } from '../review.mjs';
+import { make, turnOn } from '../steps.mjs';
+import { checkWidths } from '../review.mjs';
 
-const elegido = `document.querySelector('.lands input:checked').closest('label').dataset.land`;
-const visto = `document.querySelector('.camp .camp-lit').style.backgroundImage.match(/paisaje\\/([a-z]+)\\/([a-z]+)/)?.slice(1).join(' ')`;
-/** Las imágenes que se ven, de verdad y enteras. */
-const rotas = `(async () => {
+const picked = `document.querySelector('.lands input:checked').closest('label').dataset.land`;
+const shown = `document.querySelector('.camp .camp-lit').style.backgroundImage.match(/landscape\\/([a-z]+)\\/([a-z]+)/)?.slice(1).join(' ')`;
+/** The images in view, for real and whole. */
+const brokenImages = `(async () => {
   const urls = [...document.querySelectorAll('.lands img')].map(i => i.src);
   for (const e of document.querySelectorAll('.camp-dark, .camp-lit, .camp-air')) urls.push(getComputedStyle(e).backgroundImage.slice(5, -2));
   const bad = [];
@@ -17,68 +17,68 @@ const rotas = `(async () => {
 })()`;
 
 await run({}, async (p, ok) => {
-  const look = anchos(p, ok);
+  const look = checkWidths(p, ok);
   await p.resize(1180, 740);
   const record = id => JSON.parse(readFileSync(join(p.dir, 'bonfire', 'servidores', id, 'bonfire.json'), 'utf8'));
-  await crear(p, 'El primero');
-  ok(record('el-primero').land === 'bosque', 'el primero acampa en el bosque: ' + record('el-primero').land);
+  await make(p, 'First camp');
+  ok(record('first-camp').land === 'bosque', 'the first one camps in the forest: ' + record('first-camp').land);
 
-  await p.click('Crear servidor');
-  await p.text('Descarga de');
-  ok(await p.js(elegido) === 'nieve', 'al siguiente se le propone otro sitio: ' + await p.js(elegido));
-  ok(await p.js(visto) === 'nieve sol', 'y arriba se ve cómo queda: ' + await p.js(visto));
-  let seen = await p.js(rotas);
-  ok(seen.all === 9 && !seen.bad.length, 'todas las imágenes cargan: ' + JSON.stringify(seen));
-  await look('paisajes-crear', [320, 414, 768, 1180, 1680]);
+  await p.click('Create server');
+  await p.text('Download of');
+  ok(await p.js(picked) === 'nieve', 'the next one is offered another place: ' + await p.js(picked));
+  ok(await p.js(shown) === 'nieve sol', 'and above it shows how it looks: ' + await p.js(shown));
+  let seen = await p.js(brokenImages);
+  ok(seen.all === 9 && !seen.bad.length, 'all the images load: ' + JSON.stringify(seen));
+  await look('landscapes-create', [320, 414, 768, 1180, 1680]);
   await p.resize(1180, 740);
 
-  // Con el teclado se recorren como cualquier otra lista.
+  // With the keyboard they are gone through like any other list.
   await p.js(`document.querySelector('.lands input:checked').focus()`);
   await p.key('ArrowRight', 'ArrowRight', 39);
   await p.wait(150);
-  ok(await p.js(elegido) === 'desierto' && await p.js(visto) === 'desierto sol', 'la flecha pasa al siguiente: ' + await p.js(visto));
-  await p.shot('210-crear-teclado');
-  await p.type('css:#nombre', 'Las dunas');
+  ok(await p.js(picked) === 'desierto' && await p.js(shown) === 'desierto sol', 'the arrow goes to the next one: ' + await p.js(shown));
+  await p.shot('210-create-keyboard');
+  await p.type('css:#name', 'The dunes');
   await p.click('css:.create [data-flame=cereza] input');
   await p.wait(200);
-  ok(await p.js(`document.querySelector('.lands img').src.includes('/bosque/cereza')`), 'las postales cambian de luz con el fuego');
+  ok(await p.js(`document.querySelector('.lands img').src.includes('/bosque/cereza')`), 'the postcards change their light with the fire');
   await p.click('css:.summary input[type=checkbox]');
   await p.click('css:.summary .btn-main');
-  await p.until(`document.querySelector('.camp-name .status span')?.textContent === 'Apagado'`, 'instalado', 20000);
-  ok(record('las-dunas').land === 'desierto', 'queda guardado: ' + record('las-dunas').land);
-  await encender(p);
+  await p.until(`document.querySelector('.camp-name .status span')?.textContent === 'Off'`, 'installed', 20000);
+  ok(record('the-dunes').land === 'desierto', 'it is saved: ' + record('the-dunes').land);
+  await turnOn(p);
   await p.wait(1000);
-  await p.shot('211-desierto');
+  await p.shot('211-desert');
 
-  // Se cambia después, y en la portada cada uno está en su sitio.
-  await p.click('Servidores');
+  // It is changed later, and on the home page each one is in its place.
+  await p.click('Servers');
   await p.wait(200);
   await p.right('css:.tile-open');
-  await p.click('Nombre, aspecto y grupo…');
-  await p.until(`!!document.querySelector('.dialog .lands')`, 'el diálogo');
+  await p.click('Name, look and group…');
+  await p.until(`!!document.querySelector('.dialog .lands')`, 'the dialog');
   await p.wait(400);
-  await look('paisajes-estilo', [320, 414, 1180]);
+  await look('landscapes-style', [320, 414, 1180]);
   await p.resize(1180, 740);
   await p.click('css:.lands [data-land=cueva] input');
   await p.wait(150);
-  await p.shot('212-estilo');
-  await p.click('Guardar');
-  await p.until(`!document.querySelector('.dialog')`, 'guardado');
+  await p.shot('212-style');
+  await p.click('Save');
+  await p.until(`!document.querySelector('.dialog')`, 'saved');
   await p.wait(300);
-  const dens = await p.js(`[...document.querySelectorAll('.den .camp-dark')].map(e => e.style.backgroundImage.match(/paisaje\\/([a-z]+)/)[1]).join(' ')`);
-  ok(dens === 'cueva desierto', 'cada uno en su sitio: ' + dens);
-  await p.shot('213-portada');
+  const dens = await p.js(`[...document.querySelectorAll('.den .camp-dark')].map(e => e.style.backgroundImage.match(/landscape\\/([a-z]+)/)[1]).join(' ')`);
+  ok(dens === 'cueva desierto', 'each one in its place: ' + dens);
+  await p.shot('213-home');
 
-  // Al pasar de uno a otro no se ve un hueco: la imagen ya estaba.
+  // Going from one to another no gap is seen: the image was already there.
   await p.click('css:.tile-open');
   await p.wait(400);
   const gap = await p.js(`(async () => {
     const start = performance.now();
     performance.clearResourceTimings();
-    [...document.querySelectorAll('.place')].find(e => e.innerText.includes('Las dunas')).click();
-    while (!${visto}?.startsWith('desierto')) await new Promise(requestAnimationFrame);
+    [...document.querySelectorAll('.place')].find(e => e.innerText.includes('The dunes')).click();
+    while (!${shown}?.startsWith('desierto')) await new Promise(requestAnimationFrame);
     await new Promise(r => setTimeout(r, 400));
-    return performance.getEntriesByType('resource').filter(e => e.name.includes('/paisaje/')).map(e => Math.round(e.duration));
+    return performance.getEntriesByType('resource').filter(e => e.name.includes('/landscape/')).map(e => Math.round(e.duration));
   })()`);
-  console.log('lo que tardó en pedirse cada paisaje:', JSON.stringify(gap));
+  console.log('how long each landscape took to be asked for:', JSON.stringify(gap));
 });

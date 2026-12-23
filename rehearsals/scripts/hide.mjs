@@ -1,142 +1,142 @@
-// Cerrar con algo en marcha: esconderse junto al reloj, volver, apagar y terminar
-// lo que esté a medias.
+// Closing with something running: hiding next to the clock, coming back, turning off and finishing
+// whatever is half done.
 import { spawn } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { out, program, run } from '../remote.mjs';
-import { contesta, crear, encender, jugar, puerto, windows } from '../steps.mjs';
-import { anchos } from '../review.mjs';
+import { answer, make, turnOn, joinGame, addressOf, windows } from '../steps.mjs';
+import { checkWidths } from '../review.mjs';
 
-const seen = (p, yes) => p.until(`document.visibilityState === '${yes ? 'visible' : 'hidden'}'`, yes ? 'que vuelva' : 'que se esconda');
-const close = async p => { windows(p, 'cerrar'); await p.text('¿Cerrar bonfire?'); await p.wait(300); };
-const hide = async p => { await close(p); await p.click('Esconder'); await seen(p, false); };
+const seen = (p, yes) => p.until(`document.visibilityState === '${yes ? 'visible' : 'hidden'}'`, yes ? 'it comes back' : 'it hides');
+const close = async p => { windows(p, 'close'); await p.text('Close bonfire?'); await p.wait(300); };
+const hide = async p => { await close(p); await p.click('Hide'); await seen(p, false); };
 const ended = async (p, ms = 20000) => { for (let i = 0; i < ms / 50 && !p.ended(); i++) await p.wait(50); return p.ended(); };
-/** Las piezas del menú llevan números seguidos, y se hace uno nuevo cada vez. */
+/** The menu items have consecutive numbers, and a new one is made each time. */
 const menu = (times, piece) => `menu ${1000 + 4 * (times - 1) + piece}`;
 const OPEN = 0, LEAVE = 2;
 
 await run({}, async (p, ok) => {
   await p.resize(1180, 740);
-  await crear(p, 'Mundo de los viernes');
-  await encender(p);
-  const address = await puerto(p), steve = await jugar(address, 'Steve');
-  await p.text('Steve está jugando');
+  await make(p, 'Friday world');
+  await turnOn(p);
+  const address = await addressOf(p), steve = await joinGame(address, 'Steve');
+  await p.text('Steve is playing');
 
   await close(p);
-  ok(await p.js(`document.querySelector('dialog').innerText.includes('Hay una persona jugando, y saldrá.')`), 'avisa de quien juega');
-  await p.shot('170-cerrar');
-  await anchos(p, ok)('cerrar', [320, 414]);
-  await p.click('Cancelar');
-  await p.gone('¿Cerrar bonfire?');
-  ok(await contesta(p, 'alt') === '1', 'soltar Alt no deja la página parada');
+  ok(await p.js(`document.querySelector('dialog').innerText.includes('One person is playing, and they will be disconnected.')`), 'warns about who is playing');
+  await p.shot('170-close');
+  await checkWidths(p, ok)('close', [320, 414]);
+  await p.click('Cancel');
+  await p.gone('Close bonfire?');
+  ok(await answer(p, 'alt') === '1', 'releasing Alt does not stop the page');
 
-  // «Cerrar ventana» desde la barra de tareas, con ella minimizada: vuelve a preguntar.
-  ok(await contesta(p, 'minimizar') === 'barra', 'se minimiza');
+  // "Close window" from the taskbar, with it minimized: it asks again.
+  ok(await answer(p, 'minimize') === 'taskbar', 'it minimizes');
   await close(p);
-  ok(await contesta(p, 'donde') === 'sigue', 'la pregunta se ve');
-  await p.click('Cancelar');
-  await p.gone('¿Cerrar bonfire?');
+  ok(await answer(p, 'where') === 'shown', 'the question is shown');
+  await p.click('Cancel');
+  await p.gone('Close bonfire?');
 
-  // Con otro diálogo a la vista, la pregunta sale encima.
+  // With another dialog in view, the question comes up on top.
   await p.click('css:.brand');
-  await p.text('No hay una versión más nueva');
+  await p.text('There is no newer version');
   await close(p);
-  ok(await p.js(`document.querySelectorAll('dialog[open]').length`) === 2, 'pregunta aunque haya otro diálogo abierto');
-  await p.shot('170-cerrar-encima');
-  await p.click('Cancelar');
-  await p.gone('¿Cerrar bonfire?');
+  ok(await p.js(`document.querySelectorAll('dialog[open]').length`) === 2, 'asks even with another dialog open');
+  await p.shot('170-close-on-top');
+  await p.click('Cancel');
+  await p.gone('Close bonfire?');
   await p.key('Escape', 'Escape', 27);
-  await p.until(`!document.querySelector('dialog')`, 'todo cerrado');
+  await p.until(`!document.querySelector('dialog')`, 'everything closed');
 
   await hide(p);
   await p.wait(500);
-  (await jugar(address, 'Marta')).destroy();
-  ok(!steve.destroyed, 'escondida, la partida sigue');
+  (await joinGame(address, 'Marta')).destroy();
+  ok(!steve.destroyed, 'hidden, the game goes on');
   windows(p, menu(1, OPEN));
   await seen(p, true);
-  ok(!await p.js(`!!document.querySelector('dialog[open]')`), 'vuelve sin la pregunta');
-  await p.text('Steve está jugando');
+  ok(!await p.js(`!!document.querySelector('dialog[open]')`), 'it comes back without the question');
+  await p.text('Steve is playing');
 
-  // Abrir bonfire otra vez trae la que estaba escondida.
+  // Opening bonfire again brings back the hidden one.
   await hide(p);
   const again = spawn(program, [p.dir], { stdio: 'ignore' });
   const code = await new Promise(r => again.on('exit', r));
   await seen(p, true);
-  ok(code === 0, 'la segunda le cede el sitio a la primera');
+  ok(code === 0, 'the second one gives way to the first');
 
-  // Con gente dentro, el menú del icono también pregunta.
+  // With people inside, the icon's menu asks too.
   await hide(p);
   windows(p, menu(3, LEAVE));
   await seen(p, true);
-  await p.text('¿Cerrar bonfire?');
-  await p.click('Apagar y cerrar');
-  ok(await ended(p), 'apaga y se cierra');
+  await p.text('Close bonfire?');
+  await p.click('Turn off and close');
+  ok(await ended(p), 'turns off and closes');
   steve.destroy();
 });
 
 await run({ fresh: false }, async (p, ok) => {
   await p.resize(1180, 740);
-  await p.click('Mundo de los viernes');
-  await encender(p);
-  const address = await puerto(p);
-  // Al apagar el PC, Windows pregunta a cada programa si puede.
+  await p.click('Friday world');
+  await turnOn(p);
+  const address = await addressOf(p);
+  // When the PC is shutting down, Windows asks each program whether it can.
   await hide(p);
-  windows(p, 'apagar-pc');
-  ok(await ended(p), 'guarda y se cierra solo');
-  ok(readFileSync(join(p.dir, 'ventana-dijo.txt'), 'utf8') === '0', 'le pide a Windows que espere');
-  ok(await jugar(address, 'Nadie').then(() => false, () => true), 'el servidor ya no está');
+  windows(p, 'shut-down');
+  ok(await ended(p), 'saves and closes by itself');
+  ok(readFileSync(join(p.dir, 'window-said.txt'), 'utf8') === '0', 'asks Windows to wait');
+  ok(await joinGame(address, 'Nobody').then(() => false, () => true), 'the server is gone');
   const home = join(p.dir, 'bonfire/servidores'), [id] = readdirSync(home);
   const last = JSON.parse(readFileSync(join(home, id, 'actividad.json'), 'utf8'))[0];
-  ok(JSON.stringify(last.what).includes('Off'), 'y se apagó bien: ' + JSON.stringify(last.what));
+  ok(JSON.stringify(last.what).includes('Off'), 'and it was turned off well: ' + JSON.stringify(last.what));
 });
 
-// Al encender el PC, Windows lo abre ya escondido.
-await run({ fresh: false, args: [join(out, 'esconder'), '--escondido'] }, async (p, ok) => {
+// When the PC starts, Windows opens it already hidden.
+await run({ fresh: false, args: [join(out, 'hide'), '--escondido'] }, async (p, ok) => {
   await p.wait(1200);
-  ok(await p.js('document.visibilityState') === 'hidden', 'no se ve al abrirse');
+  ok(await p.js('document.visibilityState') === 'hidden', 'it is not seen when it opens');
   const again = spawn(program, [p.dir, '--escondido'], { stdio: 'ignore' });
-  ok(await new Promise(r => again.on('exit', r)) === 0, 'si ya estaba, el segundo se va');
+  ok(await new Promise(r => again.on('exit', r)) === 0, 'if it was already there, the second one leaves');
   await p.wait(300);
-  ok(await p.js('document.visibilityState') === 'hidden', 'y no la enseña');
+  ok(await p.js('document.visibilityState') === 'hidden', 'and does not show it');
   windows(p, menu(1, OPEN));
   await seen(p, true);
   await p.resize(1180, 740);
-  await p.click('Mundo de los viernes');
-  await encender(p);
-  await p.shot('171-tras-esconderse');
+  await p.click('Friday world');
+  await turnOn(p);
+  await p.shot('171-after-hiding');
 });
 
-// Si el navegador se cae, la X sigue sirviendo: pregunta Windows en vez de la página.
+// If the browser crashes, the X still works: Windows asks instead of the page.
 await run({ fresh: false }, async (p, ok) => {
-  await p.click('Mundo de los viernes');
-  await encender(p);
-  const address = await puerto(p);
+  await p.click('Friday world');
+  await turnOn(p);
+  const address = await addressOf(p);
   p.crash();
   await p.wait(500);
-  windows(p, 'cerrar');
-  ok(await ended(p), 'con la página caída también guarda y cierra');
-  ok(p.log().includes('aviso: La ventana dejó de funcionar.'), 'y antes lo pregunta');
-  ok(await jugar(address, 'Nadie').then(() => false, () => true), 'el servidor ya no está');
+  windows(p, 'close');
+  ok(await ended(p), 'with the page down it also saves and closes');
+  ok(p.log().includes('warning: The window stopped working.'), 'and it asks first');
+  ok(await joinGame(address, 'Nobody').then(() => false, () => true), 'the server is gone');
 });
 
-// Con un cambio a medias, primero se termina.
-await run({ fresh: false, env: { ENSAYO_LENTO: '80' } }, async (p, ok) => {
+// With a change half done, it is finished first.
+await run({ fresh: false, env: { REHEARSAL_SLOW: '80' } }, async (p, ok) => {
   await p.resize(1180, 740);
-  await p.click('Mundo de los viernes');
-  await p.click('Ajustes');
+  await p.click('Friday world');
+  await p.click('Settings');
   await p.click('General');
-  await p.text('Usa Paper 26.3');
-  await p.choose('.settings select[aria-label="Versión nueva"]', '26.4.1');
-  await p.click('Actualizar');
-  await p.text('¿Pasar a la 26.4.1?');
+  await p.text('It uses Paper 26.3');
+  await p.choose('.settings select[aria-label="New version"]', '26.4.1');
+  await p.click('Update');
+  await p.text('Change to 26.4.1?');
   await p.click('css:.dialog .btn-main');
-  await p.until(`document.querySelector('.track')`, 'que empiece');
+  await p.until(`document.querySelector('.track')`, 'it starts');
   await close(p);
-  ok(await p.js(`document.querySelector('dialog').innerText.includes('Antes se termina lo que se está haciendo en Mundo de los viernes.')`), 'avisa de lo que está a medias');
-  await p.shot('171-cerrar-a-medias');
-  await p.click('Cerrar');
-  ok(await ended(p), 'lo termina y se cierra');
+  ok(await p.js(`document.querySelector('dialog').innerText.includes('First, what Friday world is doing gets finished.')`), 'warns about what is half done');
+  await p.shot('171-close-halfway');
+  await p.click('Close');
+  ok(await ended(p), 'finishes it and closes');
   const home = join(p.dir, 'bonfire/servidores'), [id] = readdirSync(home);
   const { version, build } = JSON.parse(readFileSync(join(home, id, 'bonfire.json'), 'utf8'));
-  ok(version === '26.4.1' && build !== null, 'y queda entero: ' + version);
+  ok(version === '26.4.1' && build !== null, 'and it is complete: ' + version);
 });

@@ -1,4 +1,4 @@
-//! La parte de los mods: Modrinth y Hangar de mentira.
+//! The mods part: fake Modrinth and Hangar.
 
 use super::{hex, packed};
 use engine::art::{self, Flame, Icon};
@@ -13,9 +13,9 @@ struct Item {
     title: &'static str,
     about: &'static str,
     kind: &'static str,
-    /// En qué sitios está: Modrinth y Hangar. JEI no está en ninguno de los dos.
+    /// Which sites it is on: Modrinth and Hangar. JEI is on neither.
     sites: &'static str,
-    /// También lo tienen que instalar los amigos.
+    /// Friends have to install it too.
     both: bool,
     icon: &'static str,
     page: &'static str,
@@ -39,59 +39,59 @@ const ITEMS: [Item; 10] = [
         1,
         "chunky",
         "Chunky",
-        "Genera el terreno por adelantado para que explorar no dé tirones.",
+        "Generates the terrain ahead of time so that exploring does not stutter.",
         "plugin",
         "mh",
         false,
         "pico",
     ),
     Item {
-        page: "# Simple Voice Chat\n\n<center>Habla con quien tengas **cerca** dentro del juego.</center>\n\n\
-               ![logo](https://x.invalid/logo.png)\n\n## Qué trae\n\n- Voz por cercanía\n- Grupos privados\n- Un botón para silenciar\n\n\
-               ## Antes de empezar\n\nTus amigos también lo tienen que [instalar](https://x.invalid).",
+        page: "# Simple Voice Chat\n\n<center>Talk to whoever is **near you** inside the game.</center>\n\n\
+               ![logo](https://x.invalid/logo.png)\n\n## What it brings\n\n- Proximity voice\n- Private groups\n- A button to mute yourself\n\n\
+               ## Before you start\n\nYour friends have to [install](https://x.invalid) it too.",
         ..item(
             2,
             "voicechat",
             "Simple Voice Chat",
-            "Habla con quien tengas cerca dentro del juego.",
+            "Talk to whoever is near you inside the game.",
             "plugin",
             "m",
             true,
             "corazon",
         )
     },
-    item(3, "bluemap", "BlueMap", "Un mapa 3D del mundo que se abre en el navegador.", "plugin", "m", false, "castillo"),
-    item(4, "biblioteca", "Biblioteca común", "Piezas que usan otros plugins.", "plugin", "m", false, "engranaje"),
-    item(5, "essentialsx", "EssentialsX", "Casas, viajes y saludos con órdenes cortas.", "plugin", "h", false, "casa"),
-    item(6, "lithium", "Lithium", "Hace que el servidor trabaje menos sin cambiar el juego.", "mod", "m", false, "pocion"),
-    item(7, "create", "Create", "Máquinas, engranajes y trenes.", "mod", "m", true, "engranaje"),
-    item(8, "jei", "Just Enough Items (JEI)", "Enseña todas las recetas del juego.", "mod", "", true, "estrella"),
-    item(9, "sodium", "Sodium", "Más imágenes por segundo.", "mod", "m", true, "gema"),
-    item(50, "aventura", "Aventura ligera", "Un paseo corto con pocos mods.", "modpack", "m", true, "barco"),
+    item(3, "bluemap", "BlueMap", "A 3D map of the world that opens in the browser.", "plugin", "m", false, "castillo"),
+    item(4, "library", "Common library", "Pieces that other plugins use.", "plugin", "m", false, "engranaje"),
+    item(5, "essentialsx", "EssentialsX", "Homes, trips and greetings with short commands.", "plugin", "h", false, "house"),
+    item(6, "lithium", "Lithium", "Makes the server work less without changing the game.", "mod", "m", false, "pocion"),
+    item(7, "create", "Create", "Machines, gears and trains.", "mod", "m", true, "engranaje"),
+    item(8, "jei", "Just Enough Items (JEI)", "Shows all the recipes of the game.", "mod", "", true, "estrella"),
+    item(9, "sodium", "Sodium", "More frames per second.", "mod", "m", true, "gema"),
+    item(50, "adventure", "Light adventure", "A short walk with few mods.", "modpack", "m", true, "barco"),
 ];
 
-/// El archivo de un mod o de un plugin, con sus datos por dentro.
+/// The file of a mod or a plugin, with its data inside.
 pub fn addon(slug: &str, version: &str) -> Vec<u8> {
-    let item = ITEMS.iter().find(|i| i.slug == slug).expect("ese mod no existe");
+    let item = ITEMS.iter().find(|i| i.slug == slug).expect("that mod does not exist");
     let logo = art::png(&art::icon(&Icon::Drawing(item.icon.into()), Flame::default(), None)).unwrap();
-    // Con algo de peso, para ver el avance.
+    // With some weight, to see the progress.
     let filling = vec![7u8; 300_000];
-    let mut files: Vec<(&str, Vec<u8>)> = vec![("logo.png", logo), ("datos.bin", filling)];
+    let mut files: Vec<(&str, Vec<u8>)> = vec![("logo.png", logo), ("data.bin", filling)];
     let Item { title, about, .. } = item;
     if item.kind == "plugin" {
         files.push((
             "plugin.yml",
-            format!("name: {slug}\nversion: {version}\ndescription: {about}\nauthor: alguien\n").into_bytes(),
+            format!("name: {slug}\nversion: {version}\ndescription: {about}\nauthor: someone\n").into_bytes(),
         ));
     } else {
         let client = if slug == "sodium" { "client" } else { "*" };
         let fabric = json!({
-            "id": slug, "version": version, "name": title, "description": about, "authors": ["alguien"],
+            "id": slug, "version": version, "name": title, "description": about, "authors": ["someone"],
             "icon": "logo.png", "environment": client,
         });
         let forge = format!(
             "clientSideOnly={}\n[[mods]]\nmodId=\"{slug}\"\nversion=\"{version}\"\ndisplayName=\"{title}\"\nlogoFile=\"logo.png\"\n\
-             authors=\"alguien\"\ndescription='''{about}'''\n",
+             authors=\"someone\"\ndescription='''{about}'''\n",
             slug == "sodium"
         );
         files.push(("fabric.mod.json", fabric.to_string().into_bytes()));
@@ -100,7 +100,7 @@ pub fn addon(slug: &str, version: &str) -> Vec<u8> {
     packed(&files.iter().map(|(n, b)| (*n, b.as_slice())).collect::<Vec<_>>())
 }
 
-/// Los plugins de voz y de mapa, que abren un puerto cada uno.
+/// The voice and map plugins, which open a port each.
 pub fn side_mods(files: &std::path::Path) {
     for slug in ["voicechat", "bluemap"] {
         super::put(&files.join("plugins"), &format!("{slug}-1.0.jar"), addon(slug, "1.0"));
@@ -109,7 +109,7 @@ pub fn side_mods(files: &std::path::Path) {
 
 pub struct Shelf {
     url: String,
-    /// De cada huella, qué archivo es.
+    /// For each hash, which file it is.
     known: HashMap<String, (&'static Item, &'static str)>,
 }
 
@@ -126,18 +126,18 @@ impl Item {
     }
 }
 
-/// El modpack numera a su manera.
+/// The modpack numbers its own way.
 fn pack_number(version: &str) -> &'static str {
     if version == "1.0" { "3.1" } else { "3.2" }
 }
 
-/// Lo que pide `clave=valor` en una dirección.
+/// What `key=value` asks for in an address.
 fn asked<'a>(query: &'a str, name: &str) -> &'a str {
     query.split('&').find_map(|p| p.strip_prefix(name)?.strip_prefix('=')).unwrap_or("")
 }
 
-/// Como los de verdad, un orden que no conoce lo rechaza. Los que no son el suyo
-/// salen al revés, para que se note.
+/// Like the real ones, it rejects an order it does not know. The ones that are not its own come out
+/// reversed, so it shows.
 fn sorted(mut all: Vec<Value>, usual: &[&str], reversed: &[&str], order: &str) -> Option<Vec<Value>> {
     if reversed.contains(&order) {
         all.reverse();
@@ -158,7 +158,7 @@ impl Shelf {
     }
 
     pub fn file(&self, path: &str) -> Option<Vec<u8>> {
-        if let Some(slug) = path.strip_prefix("/iconos/") {
+        if let Some(slug) = path.strip_prefix("/icons/") {
             let item = ITEMS.iter().find(|i| Some(i.slug) == slug.strip_suffix(".png"))?;
             return art::png(&art::icon(&Icon::Drawing(item.icon.into()), Flame::default(), None)).ok();
         }
@@ -167,15 +167,15 @@ impl Shelf {
             return Some(format!("# {}\n\n{}", item.title, item.about).into_bytes());
         }
         let name = path.strip_prefix("/mods/")?;
-        if let Some(version) = name.strip_prefix("aventura-").and_then(|n| n.strip_suffix(".mrpack")) {
+        if let Some(version) = name.strip_prefix("adventure-").and_then(|n| n.strip_suffix(".mrpack")) {
             return Some(self.modrinth_pack(version));
         }
         let (slug, version) = name.strip_suffix(".jar")?.rsplit_once('-')?;
         ITEMS.iter().any(|i| i.slug == slug).then(|| addon(slug, version))
     }
 
-    /// Un modpack pequeño para Fabric, con un mod que en un servidor sobra. En la
-    /// segunda versión cambia uno, se va otro y llega otro.
+    /// A small modpack for Fabric, with a mod a server does not need. In the second version one
+    /// changes, another goes and another arrives.
     fn modrinth_pack(&self, version: &str) -> Vec<u8> {
         let file = |slug: &str, version: &str, server: &str| {
             let raw = addon(slug, version);
@@ -187,46 +187,46 @@ impl Shelf {
         };
         let other = if version == "1.0" { "create" } else { "jei" };
         let index = json!({
-            "formatVersion": 1, "game": "minecraft", "versionId": pack_number(version), "name": "Aventura ligera",
+            "formatVersion": 1, "game": "minecraft", "versionId": pack_number(version), "name": "Light adventure",
             "files": [file("lithium", version, "required"), file(other, "1.0", "required"), file("sodium", "1.0", "unsupported")],
             "dependencies": { "minecraft": "26.3", "fabric-loader": "0.20.1" },
         });
         packed(&[
             ("modrinth.index.json", index.to_string().as_bytes()),
             ("overrides/config/create.toml", b"trenes = true\n"),
-            ("overrides/server.properties", b"motd=De paseo\ndifficulty=hard\n"),
+            ("overrides/server.properties", b"motd=Out for a walk\ndifficulty=hard\n"),
             ("client-overrides/options.txt", b"fov:90\n"),
         ])
     }
 
     fn icon(&self, item: &Item) -> String {
-        format!("{}/iconos/{}.png", self.url, item.slug)
+        format!("{}/icons/{}.png", self.url, item.slug)
     }
 
-    // ── Modrinth ──────────────────────────────────────────────
+    // ── Modrinth ────────────────────────────────────────────────────
 
     fn modrinth(&self, item: &Item, at: usize) -> Value {
         json!({
             "project_id": format!("id-{}", item.slug), "id": format!("id-{}", item.slug), "slug": item.slug,
-            "title": item.title, "description": item.about, "author": "alguien", "project_type": item.kind,
+            "title": item.title, "description": item.about, "author": "someone", "project_type": item.kind,
             "downloads": 4_200_000 / (at * at + 1), "client_side": if item.both { "required" } else { "unsupported" },
             "icon_url": self.icon(item), "date_modified": DATES[1], "updated": DATES[1], "body": item.page,
-            "source_url": format!("https://github.com/alguien/{}", item.slug), "issues_url": null, "wiki_url": null, "discord_url": null,
+            "source_url": format!("https://github.com/someone/{}", item.slug), "issues_url": null, "wiki_url": null, "discord_url": null,
         })
     }
 
     fn release(&self, item: &Item, version: &str) -> Value {
         let (name, raw) = match item.kind {
-            "modpack" => (format!("aventura-{version}.mrpack"), self.modrinth_pack(version)),
+            "modpack" => (format!("adventure-{version}.mrpack"), self.modrinth_pack(version)),
             _ => (format!("{}-{version}.jar", item.slug), addon(item.slug, version)),
         };
         let needs = match item.slug {
             "voicechat" => json!([
-                { "project_id": "id-biblioteca", "dependency_type": "required" },
+                { "project_id": "id-library", "dependency_type": "required" },
                 { "project_id": "id-chunky", "dependency_type": "optional" },
             ]),
-            // Se necesitan una a otra: no debe quedarse dando vueltas.
-            "biblioteca" => json!([{ "project_id": "id-voicechat", "dependency_type": "required" }]),
+            // They need each other: it must not go around in circles.
+            "library" => json!([{ "project_id": "id-voicechat", "dependency_type": "required" }]),
             _ => json!([]),
         };
         json!({
@@ -241,11 +241,11 @@ impl Shelf {
         })
     }
 
-    // ── Hangar ────────────────────────────────────────────────
+    // ── Hangar ──────────────────────────────────────────────────────
 
     fn hangar(&self, item: &Item) -> Value {
         json!({
-            "id": item.number, "name": item.title, "namespace": { "owner": "alguien", "slug": item.title },
+            "id": item.number, "name": item.title, "namespace": { "owner": "someone", "slug": item.title },
             "description": item.about, "stats": { "downloads": 120_000 }, "lastUpdated": DATES[1],
             "avatarUrl": self.icon(item),
         })
@@ -282,10 +282,10 @@ impl Shelf {
                 if item.slug == "bluemap" && newer && !late {
                     return Some(json!([]));
                 }
-                // Create tiene dos para el mismo Minecraft.
+                // Create has two for the same Minecraft.
                 match item.slug {
                     "create" => json!(["2.0", "1.0"].map(|v| self.release(item, v))),
-                    "aventura" if late => json!(["2.0", "1.0"].map(|v| self.release(item, v))),
+                    "adventure" if late => json!(["2.0", "1.0"].map(|v| self.release(item, v))),
                     _ => json!([self.release(item, if newer { "2.0" } else { "1.0" })]),
                 }
             }

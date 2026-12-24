@@ -764,6 +764,14 @@ async fn going_from_one_server_to_another_keeps_the_map() {
     let (one, two) = (with_map(&engine, "One", number).await, with_map(&engine, "Two", number).await);
     put(&engine.server_folder(&two).unwrap(), "plugins/BlueMap/webserver.conf", format!("port: {number}\n"));
     engine.invite(&two, "Ana").await.unwrap();
+    // The voice chat has it worse: without its port, the whole server is turned off.
+    let voice = port();
+    for id in [&one, &two] {
+        let files = engine.server_folder(id).unwrap();
+        side_mods(&files);
+        put(&files, "plugins/voicechat/voicechat-server.properties", format!("port={voice}\n"));
+        put(&files, "voice.txt", voice.to_string());
+    }
     turn(&engine, &one, true).await;
     until(&engine, "its map", |_| map_of(&engine, &one).is_some()).await;
 
@@ -777,7 +785,8 @@ async fn going_from_one_server_to_another_keeps_the_map() {
         let (engine, two) = (engine.clone(), two.clone());
         async move { engine.start(&two).await }
     });
-    // The program does not open until the other one's is gone, so Ana cannot see that map.
+    until(&engine, "it gets ready", |_| matches!(view(&engine, &two).phase, Phase::Starting(_))).await;
+    // The program does not open until the other one's is gone.
     timeout(Duration::from_millis(600), &mut second).await.expect_err("it does not wait");
     assert!(matches!(view(&engine, &two).phase, Phase::Starting(_)));
     drop(closing);
@@ -788,8 +797,9 @@ async fn going_from_one_server_to_another_keeps_the_map() {
     assert_eq!(look(&map_of(&engine, &two).unwrap()).await, "two: hello");
     assert_eq!(warned(&engine, &two, "the same port"), 0);
 
-    // And whoever changes their mind does not wait.
+    // For the voice chat alone too. And whoever changes their mind does not wait.
     turn(&engine, &two, false).await;
+    std::fs::remove_file(engine.server_folder(&two).unwrap().join("plugins/BlueMap/webserver.conf")).unwrap();
     turn(&engine, &one, true).await;
     let closing = waits_at(&engine, &one, "wait-closing.txt");
     let first = tokio::spawn({
@@ -797,11 +807,12 @@ async fn going_from_one_server_to_another_keeps_the_map() {
         async move { engine.stop(&one).await }
     });
     until(&engine, "it is closing", |_| view(&engine, &one).phase == Phase::Stopping).await;
-    let second = tokio::spawn({
+    let mut second = tokio::spawn({
         let (engine, two) = (engine.clone(), two.clone());
         async move { engine.start(&two).await }
     });
     until(&engine, "it waits", |_| matches!(view(&engine, &two).phase, Phase::Starting(_))).await;
+    timeout(Duration::from_millis(600), &mut second).await.expect_err("it does not wait");
     timeout(LIMIT, engine.stop(&two)).await.expect("it goes on waiting").unwrap();
     second.await.unwrap().unwrap();
     assert_eq!((view(&engine, &one).phase, view(&engine, &two).phase), (Phase::Stopping, Phase::Off));

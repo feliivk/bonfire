@@ -64,7 +64,7 @@ const DOUBT: u64 = 600;
 /// After saying that it broke, the game says goodbye as soon as it has written down why. In seconds.
 const GOODBYE: u64 = 60;
 
-/// How long to wait for another server to give up the port of its map, in seconds.
+/// How long to wait for another server to give up the ports of its mods, in seconds.
 const HANDOVER: u64 = 30;
 
 /// Checks whether a program is still doing something. It counts one-second turns and not the clock:
@@ -211,10 +211,15 @@ impl Engine {
         if port != record.port {
             server.edit(|r| r.port = port)?;
         }
-        self.wait_for_maps(server, &record).await?;
+        self.wait_for_sides(server, &record).await?;
+        if !matches!(server.state().phase, Phase::Starting(_)) {
+            return Ok(false);
+        }
+        // Someone may have been invited, or the memory changed, while it got ready.
+        let record = server.record();
+        let build = record.build.as_ref().context(t!("It's not installed yet."))?;
         self.clear_sides(server, &record).await?;
-        // Someone may have been invited while it got ready.
-        if !server.record().friends.is_empty() {
+        if !record.friends.is_empty() {
             self.host_or_warn(server).await;
         }
         let launched = self.write_files(server)?;
@@ -252,13 +257,15 @@ impl Engine {
         Ok(true)
     }
 
-    /// Turning one off and another on right away is the most usual. If the first one's map is where
-    /// this one's goes, it is waited for: until it leaves, a friend of this one would see it.
-    async fn wait_for_maps(&self, server: &Server, record: &Record) -> Result<()> {
+    /// Turning one off and another on right away is the most usual, and the first one may still have
+    /// the ports of the second one's mods. Without them there would be no map, and with voice chat it
+    /// would not even open.
+    async fn wait_for_sides(&self, server: &Server, record: &Record) -> Result<()> {
         let (_, sides) = self.shared_ports(server, record)?;
-        let shares = |state: &State| sides.iter().any(|(side, number)| side.page && state.shares(side, *number));
+        let shares = |state: &State| sides.iter().any(|(side, number)| state.shares(side, *number));
         for _ in 0..HANDOVER * 4 {
-            let leaving = self.rival(server, |state| state.phase == Phase::Stopping && shares(state));
+            // It may also be closing because someone typed it in the game.
+            let leaving = self.rival(server, |state| (state.phase == Phase::Stopping || state.fall.ending()) && shares(state));
             if leaving.is_none() || !matches!(server.state().phase, Phase::Starting(_)) {
                 break;
             }

@@ -196,7 +196,11 @@ static DOOR: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 /// `wait-closing.txt`, it does not go on until it is removed.
 async fn close() {
     info("Stopping server");
-    while Path::new("wait-closing.txt").exists() {
+    // Not to be left there if a test fails.
+    for _ in 0..4000 {
+        if !Path::new("wait-closing.txt").exists() {
+            break;
+        }
         sleep(Duration::from_millis(5)).await;
     }
     let door = DOOR.lock().unwrap().take();

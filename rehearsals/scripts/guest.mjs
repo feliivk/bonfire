@@ -23,7 +23,9 @@ await run({ env: { REHEARSAL_FRIEND: '27381', FAKE_WAIT: '1200' } }, async (p, o
   await p.click('Turn on');
   await p.until(`document.querySelector('.camp').dataset.light === 'low'`, 'turning on');
   await p.until(`document.querySelector('.camp').dataset.light === 'high'`, 'on');
-  const me = await joinGame(await addressOf(p), 'Steve');
+  await p.click('Copy address');
+  const copied = await addressOf(p);
+  const me = await joinGame(copied, 'Steve');
   await p.text('Steve is playing');
   await p.text('Voice chat');
   // On any port: Marta does not choose which one is opened on this PC.
@@ -83,6 +85,10 @@ await run({ env: { REHEARSAL_FRIEND: '27381', FAKE_WAIT: '1200' } }, async (p, o
   ok(!(await p.js(`document.querySelector('main').innerText.includes('tied to this PC')`)), 'before joining it warns of nothing');
   await p.click('css:.join .btn-main');
   await p.text('Paste here the code your friend sent you');
+  // The button reads it apart from the window, and the field gets it all the same.
+  await p.click('css:.join .order .btn');
+  await p.until(`document.querySelector('#code').value === ${JSON.stringify(copied)}`, 'what was copied is pasted');
+  ok(await p.js(`document.querySelector('.join .order .btn').getAttribute('aria-busy') !== 'true'`), 'and it can be pasted again');
   await p.type('css:#code', 'Join us.\n\njuego-abc\n\nSee you.');
   await p.click('css:.join .btn-main');
   await p.text('Copy all of it');

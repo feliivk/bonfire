@@ -43,6 +43,18 @@ pub fn Join() -> Element {
         error.set(None);
         code.set(only_code(&text));
     };
+    let mut pasting = use_signal(|| false);
+    let put = move |_| async move {
+        if pasting() {
+            return;
+        }
+        pasting.set(true);
+        let text = paste().await;
+        pasting.set(false);
+        if let Some(text) = text {
+            write(text);
+        }
+    };
     rsx! {
         Camp { flame: Flame::Ember, light: Light::Out }
         div { class: "page",
@@ -68,7 +80,7 @@ pub fn Join() -> Element {
                             value: "{code}",
                             oninput: move |e| write(e.value()),
                         }
-                        button { r#type: "button", class: "btn", onclick: move |_| if let Some(text) = paste() { write(text) }, {t!("Paste")} }
+                        button { r#type: "button", class: "btn", aria_busy: pasting(), onclick: put, {t!("Paste")} }
                     }
                     p { id: "code-help", class: "help", "data-error": "", role: "alert", {error().unwrap_or_default()} }
                 }

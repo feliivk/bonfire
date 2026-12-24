@@ -241,21 +241,29 @@ fn copy(text: &str) -> bool {
 }
 
 /// What was copied elsewhere, if it is text.
-pub fn paste() -> Option<String> {
+pub async fn paste() -> Option<String> {
     if OPENS.get().is_some() {
         return Some(COPIED.lock().unwrap().clone());
     }
-    match clipboard(|c| c.get_text()) {
-        Ok(text) => Some(text),
-        Err(arboard::Error::ContentNotAvailable) => {
+    // With a clipboard of its own: if this one gets stuck, copying still works.
+    match read_within(Duration::from_secs(4), || arboard::Clipboard::new()?.get_text()).await {
+        Some(Ok(text)) => Some(text),
+        Some(Err(arboard::Error::ContentNotAvailable)) => {
             tell(t!("What you copied is not text. Copy the code again.").into());
             None
         }
-        Err(_) => {
+        Some(Err(_)) | None => {
             tell(tr(BUSY).into());
             None
         }
     }
+}
+
+/// Reads outside the window's thread, and does not wait forever. On Wayland what was copied is
+/// handed over by whoever copied it: if it was this window, that same thread has to be free, and
+/// another program may never do it.
+async fn read_within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    tokio::time::timeout(limit, tokio::task::spawn_blocking(work)).await.ok()?.ok()
 }
 
 // ── Pieces ──────────────────────────────────────────────────────
@@ -783,7 +791,7 @@ pub fn Progress(job: engine::Job) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::hurried;
+    use super::*;
 
     #[test]
     fn links_and_pages_open_from_a_single_place() {
@@ -803,5 +811,21 @@ mod tests {
         assert!(!hurried("one"));
         assert!(hurried("one") && hurried("one"));
         assert!(!hurried("other"));
+    }
+
+    #[test]
+    fn whoever_never_hands_over_what_was_copied_does_not_stop_the_window() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let (answer, heard) = std::sync::mpsc::channel::<()>();
+            // If it were waited for, it would end up answering.
+            let stuck = move || heard.recv_timeout(Duration::from_secs(5)).is_ok();
+            assert_eq!(read_within(Duration::from_millis(5), stuck).await, None);
+            // With that one still stuck the next one gets through, and never on this thread: it may
+            // be the one that has to hand it over.
+            let here = std::thread::current().id();
+            let next = read_within(Duration::from_secs(60), || std::thread::current().id()).await;
+            assert!(next.is_some_and(|id| id != here), "{next:?}");
+            drop(answer);
+        });
     }
 }

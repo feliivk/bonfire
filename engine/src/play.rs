@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn the_launcher_installs_the_package() {
         let all = launchers::installers(&programs(), Path::new("C:/The island.mrpack"));
-        let told: Vec<_> = all.iter().map(|(name, run)| (name.as_str(), run.args.join("|"))).collect();
+        let told: Vec<_> = all.iter().map(|(one, run)| (one.name.as_str(), run.args.join("|"))).collect();
         assert_eq!(
             told,
             [("Prism Launcher", "--import|C:/The island.mrpack".into()), ("Modrinth App", "C:/The island.mrpack".to_string())]

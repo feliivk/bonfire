@@ -701,12 +701,12 @@ pub(crate) fn opener<'a>(home: &Path, programs: &'a [Program]) -> Option<&'a Pro
 
 /// Those that install a mod pack if handed one. First the one that then gets in directly; the rest
 /// of the launchers need it dragged onto them.
-pub(crate) fn installers(programs: &[Program], pack: &Path) -> Vec<(String, Run)> {
+pub(crate) fn installers(programs: &[Program], pack: &Path) -> Vec<(Program, Run)> {
     let known: [(&str, &[&str]); 2] = [("Prism Launcher", &["--import"]), ("Modrinth App", &[])];
     let mut out = vec![];
     for (name, before) in known {
         for program in programs.iter().filter(|p| p.is(name)) {
-            out.extend(program.hand(before, pack).map(|run| (program.name.clone(), run)));
+            out.extend(program.hand(before, pack).map(|run| (program.clone(), run)));
         }
     }
     out

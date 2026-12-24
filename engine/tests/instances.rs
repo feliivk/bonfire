@@ -8,12 +8,14 @@ use common::*;
 use engine::art::{self, Flame, Icon};
 use engine::backup::Reason;
 use engine::profile::{Input, Value};
+use engine::programs::Program;
 use engine::providers::{Project, Provider, Query, Sort};
 use engine::text::Block;
 use engine::*;
 use std::collections::BTreeMap;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -471,6 +473,20 @@ async fn makes_a_server_from_another_launchers_instance() {
     engine.shutdown().await;
 }
 
+static LAUNCHERS: OnceLock<PathBuf> = OnceLock::new();
+
+/// The same launcher installed in two ways, as happens on Linux.
+fn two_prisms() -> Vec<Program> {
+    let Some(root) = LAUNCHERS.get() else { return vec![] };
+    let one = |name: &str, flatpak: Option<&str>, folder: &str| Program {
+        name: name.into(),
+        path: Some(root.join(folder).join("prismlauncher.exe")),
+        flatpak: flatpak.map(String::from),
+        ..Program::default()
+    };
+    vec![one("Prism Launcher", None, "usual"), one("Prism Launcher", Some("org.prismlauncher.PrismLauncher"), "apart")]
+}
+
 /// A server from a while ago with the modpack played on this PC.
 #[tokio::test(flavor = "multi_thread")]
 async fn prepares_the_mods_for_a_friends_launcher() {
@@ -479,7 +495,12 @@ async fn prepares_the_mods_for_a_friends_launcher() {
     let files = origin::handmade(&disk.0);
     // One that does nothing on the player's PC.
     put(&files, "mods/lithium-1.0.jar", addon("lithium", "1.0"));
-    let engine = open(&home.0, &origin).await.unwrap();
+    for folder in ["usual", "apart"] {
+        std::fs::create_dir_all(disk.0.join(folder)).unwrap();
+        std::fs::copy(origin::fake_server(), disk.0.join(folder).join("prismlauncher.exe")).unwrap();
+    }
+    LAUNCHERS.set(disk.0.clone()).unwrap();
+    let engine = open_at(&home.0, &origin, Places { programs: Some(two_prisms), ..Places::default() }).await.unwrap();
     let found = engine.look("minecraft", &files).await.unwrap();
     let id = installed(&engine, new("Zombies: what now?", NewWay::Import(Box::new(found)))).await;
     let code = engine.invite(&id, "Ana").await.unwrap();
@@ -504,6 +525,13 @@ async fn prepares_the_mods_for_a_friends_launcher() {
     let (create, one) = (addon("create", "1.0"), &index["files"][0]);
     assert_eq!((one["path"].as_str(), one["fileSize"].as_u64()), (Some("mods/create-1.0.jar"), Some(create.len() as u64)));
     assert_eq!(one["hashes"]["sha1"].as_str().map(str::len), Some(40));
+    // With two launchers called the same, the chosen one is the one that opens.
+    let ids: Vec<&str> = own.launchers.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["Prism Launcher", "org.prismlauncher.PrismLauncher"]);
+    engine.install_kit(&own, ids[1]).await.unwrap();
+    assert_eq!(opened(&disk.0.join("apart")).await, format!("--import|{}.", own.path.display()));
+    assert!(!disk.0.join("usual/opened.txt").exists());
+    assert!(engine.install_kit(&own, "Another one").await.is_err());
 
     // A plugin server is joined with plain Minecraft.
     let plain = installed(&engine, basic("Island")).await;

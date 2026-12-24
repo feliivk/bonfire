@@ -6,7 +6,7 @@ use common::origin::{Origin, fake_server, put};
 use common::*;
 use engine::programs::Program;
 use engine::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::net::UdpSocket;
@@ -38,20 +38,6 @@ async fn hear(ear: &UdpSocket, wanted: &str) {
         }
     };
     timeout(LIMIT, listen).await.unwrap_or_else(|_| panic!("never heard: {wanted}"));
-}
-
-/// What the launcher was asked for.
-async fn opened(folder: &Path) -> String {
-    let note = folder.join("opened.txt");
-    for _ in 0..200 {
-        let told = text(note.clone());
-        if told.ends_with('.') {
-            std::fs::remove_file(&note).unwrap();
-            return told;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("the launcher did not open");
 }
 
 #[tokio::test(flavor = "multi_thread")]

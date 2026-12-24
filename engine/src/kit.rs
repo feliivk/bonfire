@@ -6,7 +6,7 @@ use crate::engine::{Engine, address};
 use crate::launchers;
 use crate::packs;
 use crate::profile::{Kind, Source};
-use crate::programs::Run;
+use crate::programs::{Program, Run};
 use crate::providers::Provider;
 use crate::server::State;
 use crate::shortcut::file_name;
@@ -42,8 +42,9 @@ pub struct KitFile {
     pub mods: Vec<String>,
     pub others: Vec<String>,
     pub missing: usize,
-    /// The launchers on this PC that install it if asked.
-    pub launchers: Vec<String>,
+    /// The launchers on this PC that install it if asked: what tells each one apart, since two may
+    /// be called the same, and its name.
+    pub launchers: Vec<(String, String)>,
 }
 
 impl Kit {
@@ -143,10 +144,10 @@ impl Engine {
     /// Opens that launcher so it installs it.
     pub async fn install_kit(&self, kit: &KitFile, launcher: &str) -> Result<()> {
         let all = self.installers(&kit.path).await?;
-        all.into_iter().find(|(name, _)| name == launcher).context(t!("That launcher is no longer on this PC."))?.1.go()
+        all.into_iter().find(|(one, _)| one.id() == launcher).context(t!("That launcher is no longer on this PC."))?.1.go()
     }
 
-    async fn installers(&self, pack: &Path) -> Result<Vec<(String, Run)>> {
+    async fn installers(&self, pack: &Path) -> Result<Vec<(Program, Run)>> {
         Ok(launchers::installers(&self.programs().await?, pack))
     }
 
@@ -174,7 +175,8 @@ impl Engine {
             zip.bytes("overrides/servers.dat", &multiplayer(name, address))
         })
         .context(t!("Couldn't save the package"))?;
-        let launchers = self.installers(&path).await?.into_iter().map(|(name, _)| name).collect();
+        let launchers = self.installers(&path).await?;
+        let launchers = launchers.into_iter().map(|(one, _)| (one.id().to_string(), one.name)).collect();
         let mut mods: Vec<String> = pieces.into_iter().map(|p| p.title).collect();
         mods.sort_by_key(|title| title.to_lowercase());
         Ok(KitFile { path, mods, others: kit.others, missing: kit.missing, launchers })

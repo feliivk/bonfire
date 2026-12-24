@@ -142,17 +142,28 @@ mod menu {
 
     /// The programs with a card in those folders, looking for each one's file in `paths`.
     pub fn read(folders: &[PathBuf], paths: &[PathBuf]) -> Vec<Program> {
-        let (mut out, mut seen) = (vec![], HashSet::new());
+        let (mut out, mut seen): (Vec<Program>, _) = (vec![], HashMap::<_, Vec<Option<String>>>::new());
         for folder in folders {
             let mut cards: Vec<_> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).collect();
             cards.retain(|card| card.extension().is_some_and(|e| e == "desktop"));
             cards.sort();
             for card in cards {
                 // The first one with that name counts, even if what it says is that there is none.
-                if seen.insert(card.file_name().map(ToOwned::to_owned)) {
-                    out.extend(std::fs::read_to_string(card).ok().and_then(|text| program(&text, paths)));
+                // Behind a program, only the same one installed in another way is a different one.
+                let name = card.file_name().map(ToOwned::to_owned);
+                let first = !seen.contains_key(&name);
+                let ways = seen.entry(name).or_default();
+                let one = std::fs::read_to_string(card).ok().and_then(|text| program(&text, paths));
+                if let Some(one) = one.filter(|one| first || !ways.is_empty() && !ways.contains(&one.flatpak)) {
+                    ways.push(one.flatpak.clone());
+                    out.push(one);
                 }
             }
+        }
+        // In the window, two that are called the same could not be told apart.
+        let usual: HashSet<String> = out.iter().filter(|p| p.flatpak.is_none()).map(|p| p.name.clone()).collect();
+        for one in out.iter_mut().filter(|p| p.flatpak.is_some() && usual.contains(&p.name)) {
+            one.name += " (Flatpak)";
         }
         out
     }
@@ -249,6 +260,32 @@ mod menu {
             );
             assert_eq!(all[0].path, Some(root.join("bin/prismlauncher")));
             assert!(all[1].path.as_ref().unwrap().ends_with("Curse Forge/curseforge"));
+            std::fs::remove_dir_all(root).unwrap();
+        }
+
+        #[test]
+        fn the_same_one_installed_in_two_ways_is_two() {
+            let root = temp("linux-two-ways");
+            ["bin/prismlauncher", "bin/flatpak"].iter().for_each(|file| put(&root, file, "a program"));
+            let flatpak = FLATPAK.replace("/usr/bin/", "");
+            let hidden = NATIVE.replace("Type=", "Hidden=true\nType=");
+            for (folder, text) in [("usual", NATIVE), ("apart", &flatpak), ("mine", &flatpak), ("hidden", &hidden)] {
+                put(&root, &format!("{folder}/org.prismlauncher.PrismLauncher.desktop"), text);
+            }
+            let look = |folders: &[&str]| {
+                let folders: Vec<_> = folders.iter().map(|folder| root.join(folder)).collect();
+                let all = read(&folders, &[root.join("bin")]);
+                all.iter().map(|p| format!("{}: {}", p.id(), p.name)).collect::<Vec<_>>()
+            };
+            // Each one says which it is only when there are two.
+            let usual = "Prism Launcher: Prism Launcher";
+            let apart = "org.prismlauncher.PrismLauncher: Prism Launcher (Flatpak)";
+            assert_eq!(look(&["usual", "apart"]), [usual, apart]);
+            assert_eq!(look(&["apart", "usual", "mine", "usual"]), [apart, usual]);
+            assert_eq!(look(&["mine", "apart"]), ["org.prismlauncher.PrismLauncher: Prism Launcher"]);
+            // One hidden on purpose hides them all, but only from there on.
+            assert!(look(&["hidden", "usual", "apart"]).is_empty());
+            assert_eq!(look(&["usual", "hidden"]), [usual]);
             std::fs::remove_dir_all(root).unwrap();
         }
 

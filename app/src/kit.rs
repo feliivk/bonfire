@@ -60,7 +60,7 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
     let names = list(&file.others, file.missing.saturating_sub(file.others.len()));
     let busy = use_signal(|| false);
     let path = file.path.clone();
-    let known = file.launchers.first().cloned();
+    let known = file.launchers.first().map(|(_, name)| name.clone());
     rsx! {
         Dialog { title: t!("Ready for your launcher"), onclose,
             p { class: "muted", "{what}" }
@@ -100,17 +100,17 @@ fn Ready(file: KitFile, own: bool, onclose: EventHandler<()>) -> Element {
                     Icon { svg: icon::FOLDER }
                     {t!("See the file")}
                 }
-                for (i, name) in file.launchers.iter().cloned().enumerate() {
+                for (i, (id, name)) in file.launchers.iter().cloned().enumerate() {
                     button {
-                        key: "{name}",
+                        key: "{id}",
                         r#type: "button",
                         class: if i == 0 { "btn btn-main" } else { "btn" },
                         aria_busy: busy(),
                         onclick: {
                             let file = file.clone();
                             move |_| {
-                                let (file, name) = (file.clone(), name.clone());
-                                go(busy, async move { engine().install_kit(&file, &name).await }, |()| ());
+                                let (file, id) = (file.clone(), id.clone());
+                                go(busy, async move { engine().install_kit(&file, &id).await }, |()| ());
                             }
                         },
                         {t!("Open in {name}")}

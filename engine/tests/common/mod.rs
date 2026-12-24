@@ -204,3 +204,17 @@ pub async fn ordered(files: &Path, order: &str) -> String {
     }
     panic!("the command “{order}” never came: {}", text(files.join("orders.txt")));
 }
+
+/// What the launcher was asked for.
+pub async fn opened(folder: &Path) -> String {
+    let note = folder.join("opened.txt");
+    for _ in 0..200 {
+        let told = text(note.clone());
+        if told.ends_with('.') {
+            std::fs::remove_file(&note).unwrap();
+            return told;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the launcher did not open");
+}

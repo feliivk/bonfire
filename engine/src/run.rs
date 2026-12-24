@@ -29,7 +29,7 @@ use tunnel::{Host, Port, Proto, Store};
 const FALLS: usize = 3;
 
 /// What fits in one console line. A longer one is cut.
-const WIDEST: u64 = 64 << 10;
+pub(crate) const WIDEST: u64 = 64 << 10;
 /// How many are remembered for not being on the game's list.
 const KNOCKS: usize = 50;
 

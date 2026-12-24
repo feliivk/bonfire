@@ -2,12 +2,13 @@
 //! server, and what has to be run afterwards changes with the version.
 
 use crate::profile::Source;
+use crate::run::WIDEST;
 use anyhow::{Context, Result, bail};
 use i18n::t;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::Command;
 use tokio::time::timeout;
 
@@ -54,15 +55,10 @@ pub async fn install(
     crate::run::quiet(&mut command);
     crate::java::alone(&mut command);
     let mut child = command.spawn().context(t!("Couldn't open the installer"))?;
-    let mut lines = BufReader::new(child.stdout.take().context("no output")?).lines();
+    let said = child.stdout.take().context("no output")?;
     let mut last = String::new();
     let work = async {
-        while let Ok(Some(line)) = lines.next_line().await {
-            if !line.trim().is_empty() {
-                hear(&line);
-                last = line;
-            }
-        }
+        last = listen(said, hear).await;
         child.wait().await
     };
     let ended = tokio::select! {
@@ -87,9 +83,64 @@ pub async fn install(
     Ok(())
 }
 
+/// Hears each line until there are no more, and returns the last one. Java writes in the letters of
+/// Windows, where the accent of a folder is not UTF-8, and if nobody read on from there the
+/// installer would wait forever.
+async fn listen(pipe: impl AsyncRead + Unpin, hear: &(dyn Fn(&str) + Send + Sync)) -> String {
+    let mut pipe = BufReader::new(pipe);
+    let (mut raw, mut rest, mut last) = (vec![], false, String::new());
+    while let Ok(1..) = (&mut pipe).take(WIDEST).read_until(b'\n', &mut raw).await {
+        let line = String::from_utf8_lossy(&raw);
+        let line = line.trim_end_matches(['\r', '\n']);
+        // What is left over from a very long one is not another line.
+        if !rest && !line.trim().is_empty() {
+            hear(line);
+            last = line.to_string();
+        }
+        rest = !raw.ends_with(b"\n");
+        raw.clear();
+    }
+    last
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+    use tokio::io::AsyncWriteExt;
+
+    /// What is heard of an installer that writes this and closes, through a pipe where little fits.
+    async fn heard(said: &[u8]) -> (Vec<String>, String) {
+        let (mut installer, pipe) = tokio::io::duplex(1 << 10);
+        let lines = Mutex::new(vec![]);
+        let write = async move { installer.write_all(said).await };
+        let hear = |line: &str| lines.lock().unwrap().push(line.to_string());
+        let (written, last) = tokio::join!(write, listen(pipe, &hear));
+        written.expect("the installer was left with nobody reading");
+        (lines.into_inner().unwrap(), last)
+    }
+
+    #[tokio::test]
+    async fn hears_the_installer_to_the_end() {
+        // Java writes in the letters of Windows: this is not how the rest of the world writes an é.
+        let mut said = b"Classpath:\r\n  C:\\Users\\Jos\xe9\\bonfire\r\n\r\n".to_vec();
+        (0..2000).for_each(|n| said.extend(format!("Patching net/minecraft/class_{n:04}\n").bytes()));
+        said.extend(b"The server installed successfully");
+        let (lines, last) = heard(&said).await;
+        assert_eq!(lines[..2], ["Classpath:", "  C:\\Users\\Jos\u{fffd}\\bonfire"]);
+        assert_eq!((lines.len(), lines[2001].as_str()), (2003, "Patching net/minecraft/class_1999"));
+        assert_eq!(last, "The server installed successfully");
+        assert_eq!(heard(b"").await, (vec![], String::new()));
+    }
+
+    #[tokio::test]
+    async fn a_line_without_end_does_not_fill_the_memory() {
+        let mut said = vec![b'.'; 300 << 10];
+        said.extend(b"\nDone\n");
+        let (lines, last) = heard(&said).await;
+        assert_eq!(lines.iter().map(String::len).collect::<Vec<_>>(), [64 << 10, 4]);
+        assert_eq!(last, "Done");
+    }
 
     #[test]
     fn finds_what_each_installer_leaves() {

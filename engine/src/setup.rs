@@ -404,7 +404,7 @@ impl Engine {
             if world {
                 reachable(cut_off(&tree.broken, &name))?;
             }
-            let goes = |to: &String| (world || !is_world(to, &name)) && !leave.contains(to);
+            let goes = |to: &String| (world || !is_world(to, &name)) && !leave.iter().any(|file| files::same_name(file, to));
             let place = |file: &str| shape.place(file).filter(goes);
             let total = tree.weigh(&|file| place(file).is_some());
             files::check_room(&to, total)?;

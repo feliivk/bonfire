@@ -296,6 +296,23 @@ async fn copies_groups_exports_and_brings_back() {
     for file in ["ops.json", "whitelist.json", "usernamecache.json"] {
         assert!(!files.join(file).exists(), "{file}");
     }
+    // Neither do those written in another way, which Windows opens just the same.
+    let card = unpacked(&to, "bonfire.json");
+    let odd: [(&str, &[u8]); 5] = [
+        ("bonfire.json", &card),
+        ("servidor/server.properties", b"level-name=realm"),
+        ("servidor/Ops.json", b"[]"),
+        ("servidor/whitelist.json/.", b"[]"),
+        ("servidor/config/ops.json", b"of a mod"),
+    ];
+    put(&disk.0, "odd.zip", origin::packed(&odd));
+    let found = other.look("minecraft", &disk.0.join("odd.zip")).await.unwrap();
+    let there = installed(&other, new("Odd", NewWay::Import(Box::new(found)))).await;
+    let files = other.server_folder(&there).unwrap();
+    let loose: Vec<_> =
+        std::fs::read_dir(&files).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_lowercase()).collect();
+    assert!(!loose.iter().any(|name| ["ops.json", "whitelist.json"].contains(&name.as_str())), "{loose:?}");
+    assert!(files.join("config/ops.json").exists() && files.join("server.properties").exists());
 }
 
 /// Whoever deletes the server afterwards would find out on the other PC.

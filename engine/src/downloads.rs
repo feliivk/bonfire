@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use i18n::t;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
 
 /// How the names of files a browser is still downloading end.
@@ -113,7 +113,9 @@ impl Engine {
     /// Each file is opened once and it is known what it is, whoever asks.
     async fn unzipped(&self, game: &str, wanted: fn(&Arrived) -> bool) -> Arrivals {
         let Ok(game) = self.game(game).cloned() else { return Arrivals::default() };
-        let homes = self.0.places.instances();
+        // Only for something new, and once: the disk they are on may be asleep.
+        let places = self.0.places.clone();
+        let homes = LazyLock::new(move || places.instances());
         let read = move |path: &Path| match detect::inspect(path, &game) {
             Ok(found) => Some(Arrived::Server(found.recognize(&homes).into())),
             Err(e) => match e.downcast_ref::<OnlyList>() {

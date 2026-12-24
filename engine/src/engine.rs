@@ -90,7 +90,8 @@ impl Places {
         }
     }
 
-    /// The folders with instances there are right now.
+    /// The folders with instances there are right now. Only from `spawn_blocking`: they may be on a
+    /// disk that is asleep or on another PC that is off, and the window would stop.
     pub(crate) fn instances(&self) -> Vec<PathBuf> {
         self.launchers.iter().cloned().chain(self.installed.iter().flat_map(|look| look())).collect()
     }

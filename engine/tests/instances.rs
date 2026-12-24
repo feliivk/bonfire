@@ -15,8 +15,9 @@ use engine::*;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, OnceLock};
+use std::thread::ThreadId;
 use std::time::Duration;
 
 /// All the files with their content, to check that nobody touched them.
@@ -410,6 +411,52 @@ async fn sets_up_a_modrinth_modpack_and_one_arriving_in_downloads() {
     assert!(down.0.join("server-pack.zip").exists(), "what was downloaded still belongs to the user");
     on(&engine, &id).await;
     off(&engine, &id).await;
+    engine.shutdown().await;
+}
+
+/// The threads that looked for the folders of the launchers.
+static LOOKED: Mutex<Vec<ThreadId>> = Mutex::new(vec![]);
+
+fn looked() -> Vec<PathBuf> {
+    LOOKED.lock().unwrap().push(std::thread::current().id());
+    vec![]
+}
+
+/// Those folders may be on a disk that is asleep or on another PC that is off, and just asking
+/// whether they are there takes a while. Here, as in the window, a single thread does everything
+/// that is not sent elsewhere.
+#[tokio::test]
+async fn the_window_does_not_wait_for_the_folders_of_the_launchers() {
+    let (origin, home, down) = (Origin::start(0, Duration::ZERO).await, Folder::new("looked"), Folder::new("looked-down"));
+    let places = Places { downloads: Some(down.0.clone()), installed: Some(looked), ..Places::default() };
+    let engine = open_at(&home.0, &origin, places).await.unwrap();
+    let mut waited = vec![];
+    let mut after = |what: &'static str| {
+        let threads = std::mem::take(&mut *LOOKED.lock().unwrap());
+        waited.extend(threads.contains(&std::thread::current().id()).then_some(what));
+        threads.len()
+    };
+    put(&down.0, "server-pack.zip", pc::server_pack("1.0"));
+    put(&down.0, "photos.zip", origin::packed(&[("beach.jpg", b"a photo")]));
+    let found = engine.arrivals("minecraft").await.list.remove(0);
+    assert_eq!(after("downloads"), 1);
+    // The page asks all the time, and that would not even let the disk sleep.
+    assert_eq!(engine.arrivals("minecraft").await.list.len(), 1);
+    engine.arrived_worlds("minecraft").await;
+    assert_eq!(after("the same downloads"), 0);
+    engine.look("minecraft", &found.path).await.unwrap();
+    assert_eq!(after("a file"), 1);
+    engine.instances("minecraft").await;
+    engine.worlds("minecraft").await;
+    engine.nearby("minecraft").await;
+    assert_eq!(after("the lists"), 3);
+    let Arrived::Server(found) = found.what else { panic!("it is a server") };
+    let id = installed(&engine, new("Zombies", NewWay::Import(found))).await;
+    assert!(after("setting it up") > 0);
+    on(&engine, &id).await;
+    engine.ways(&Whose::Own(id)).await.unwrap();
+    assert_eq!(after("playing"), 1);
+    assert!(waited.is_empty(), "the window waited for: {waited:?}");
     engine.shutdown().await;
 }
 

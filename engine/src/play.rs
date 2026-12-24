@@ -182,8 +182,8 @@ impl Engine {
     /// Everything on this PC for joining that server.
     pub async fn ways(&self, whose: &Whose) -> Result<Vec<Way>> {
         let (game, need, address, _) = self.entry(whose)?;
-        let (programs, homes) = (self.programs().await?, self.0.places.instances());
-        Ok(tokio::task::spawn_blocking(move || find(&homes, &programs, &game, &need, &address)).await?)
+        let (programs, places) = (self.programs().await?, self.0.places.clone());
+        Ok(tokio::task::spawn_blocking(move || find(&places.instances(), &programs, &game, &need, &address)).await?)
     }
 
     /// What is installed on this PC.

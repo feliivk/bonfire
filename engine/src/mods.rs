@@ -309,14 +309,14 @@ impl Engine {
             return Ok(0);
         }
         let (dir, names) = (self.addon_folder(&server)?, files.iter().map(|a| a.file.clone()).collect::<Vec<_>>());
-        let homes = self.0.places.instances();
+        let places = self.0.places.clone();
         let look = move || -> Result<_> {
             let print = |name: &String| {
                 let raw = std::fs::read(addons::find(&dir, name)?)?;
                 Ok((hex(&Sha512::digest(&raw)), hex(&Sha1::digest(&raw))))
             };
             let prints: (Vec<String>, Vec<String>) = names.iter().map(print).collect::<Result<Vec<_>>>()?.into_iter().unzip();
-            Ok((prints.0, prints.1, launchers::known(&homes)))
+            Ok((prints.0, prints.1, launchers::known(&places.instances())))
         };
         let (long, short, known) = tokio::task::spawn_blocking(look).await??;
         let answer = self.shop().identify(&long).await;

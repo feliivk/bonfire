@@ -183,8 +183,8 @@ impl Engine {
 
     /// Finds out what a folder or a file is, without touching it.
     pub async fn look(&self, game: &str, path: &Path) -> Result<Found> {
-        let (game, path, homes) = (self.game(game)?.clone(), path.to_path_buf(), self.0.places.instances());
-        tokio::task::spawn_blocking(move || Ok(detect::inspect(&path, &game)?.recognize(&homes))).await?
+        let (game, path, places) = (self.game(game)?.clone(), path.to_path_buf(), self.0.places.clone());
+        tokio::task::spawn_blocking(move || Ok(detect::inspect(&path, &game)?.recognize(&places.instances()))).await?
     }
 
     /// The servers already on this PC that are not bonfire's yet.
@@ -328,7 +328,8 @@ impl Engine {
             let _working = self.work(server, t!("Finding out what its mods are called"));
             let _ = tokio::time::timeout(NAMING, self.identify(&server.id)).await;
         }
-        self.follow_pack(server);
+        let (engine, one) = (self.clone(), server.clone());
+        let _ = tokio::task::spawn_blocking(move || engine.follow_pack(&one)).await;
     }
 
     async fn copy_world(&self, server: &Arc<Server>, from: &Path) -> Result<()> {
@@ -437,10 +438,10 @@ impl Engine {
 
     pub(crate) async fn open_file(&self, server: &Arc<Server>, path: &Path) -> Result<Opened> {
         let _working = self.work(server, t!("Opening the file"));
-        let (path, homes) = (path.to_path_buf(), self.0.places.instances());
+        let (path, places) = (path.to_path_buf(), self.0.places.clone());
         let game = self.game(&server.record().game)?.clone();
         let open = move || {
-            let found = detect::inspect(&path, &game)?.recognize(&homes);
+            let found = detect::inspect(&path, &game)?.recognize(&places.instances());
             let tree = Tree::open(&found.path)?;
             let contents = match found.shape {
                 Shape::Pack => packs::read(&tree)?.map(Contents::Pack),

@@ -417,6 +417,16 @@ mod tests {
         assert!(KEYS.iter().all(|k| bytes::<32>(k).is_some_and(|k| VerifyingKey::from_bytes(&k).is_ok())));
     }
 
+    /// With a tab in one of them, for example, the notice would be signed and every bonfire would
+    /// reject it.
+    #[test]
+    fn the_lists_of_changes_can_be_signed() {
+        for list in [include_str!("../../CHANGELOG.md"), include_str!("../../docs/changelog.es.md")] {
+            assert!(list.contains("\n- "), "it is a list");
+            assert_eq!(list.lines().find(|line| line.contains(char::is_control)), None);
+        }
+    }
+
     #[test]
     fn if_it_cannot_install_the_new_one_the_old_one_stays() {
         let dir = temp("unchanged");

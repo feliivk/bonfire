@@ -35,7 +35,12 @@ const fromHex = hex => createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: B
 
 /** Which program it is and one of its lists of changes. They are the same lines `Notice::signed`
  *  builds in update.rs. */
-const lines = ({ version, file, size, sha256 }, notes) => Buffer.from(['bonfire', version, file, size, sha256, ...notes].join('\n'));
+const lines = ({ version, file, size, sha256 }, notes) => {
+  // bonfire takes a tab or any other of these for a trick and rejects the notice, signed or not.
+  const odd = notes.find(note => /\p{Cc}/u.test(note));
+  if (odd) throw new Error(`There is a character that cannot be seen, maybe a tab, in this change: ${JSON.stringify(odd)}`);
+  return Buffer.from(['bonfire', version, file, size, sha256, ...notes].join('\n'));
+};
 
 /** Each language has its own signature: the versions before 0.3.9 only know the first one. */
 export const seal = (notice, key) => {

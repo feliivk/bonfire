@@ -21,6 +21,7 @@ use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, de};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -316,9 +317,40 @@ impl<'de> Deserialize<'de> for Word {
     }
 }
 
+/// How many there can be of each thing: far more than in the largest modpack.
+const ADDONS: usize = 10_000;
+const OVERRIDES: usize = 100_000;
+const VERSIONS: usize = 500;
+const HASHES: usize = 20;
+
 /// `null` is the same as not being there.
 fn maybe<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(from: D) -> Result<T, D::Error> {
     Ok(Option::deserialize(from)?.unwrap_or_default())
+}
+
+/// The same for a list, which cannot be endless: a small zip can bring millions of empty things.
+fn few<'de, const MOST: usize, D: Deserializer<'de>, T: Deserialize<'de>>(from: D) -> Result<Vec<T>, D::Error> {
+    struct Few<const MOST: usize, T>(PhantomData<T>);
+    impl<'de, const MOST: usize, T: Deserialize<'de>> Visitor<'de> for Few<MOST, T> {
+        type Value = Vec<T>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            write!(f, "a list of up to {MOST}")
+        }
+        fn visit_unit<E: de::Error>(self) -> Result<Vec<T>, E> {
+            Ok(vec![])
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Vec<T>, A::Error> {
+            let mut out = vec![];
+            while let Some(one) = list.next_element()? {
+                if out.len() == MOST {
+                    return Err(de::Error::invalid_length(MOST + 1, &self));
+                }
+                out.push(one);
+            }
+            Ok(out)
+        }
+    }
+    from.deserialize_any(Few::<MOST, T>(PhantomData))
 }
 
 #[derive(Default, Deserialize)]
@@ -337,9 +369,9 @@ struct Curse {
     installed_modpack: CursePack,
     #[serde(deserialize_with = "maybe")]
     manifest: CurseList,
-    #[serde(deserialize_with = "maybe")]
+    #[serde(deserialize_with = "few::<OVERRIDES, _, _>")]
     modpack_overrides: Vec<Word>,
-    #[serde(deserialize_with = "maybe")]
+    #[serde(deserialize_with = "few::<ADDONS, _, _>")]
     installed_addons: Vec<CurseAddon>,
 }
 
@@ -389,9 +421,9 @@ struct CurseFile {
     file_name: Word,
     file_name_on_disk: Word,
     file_date: Word,
-    #[serde(deserialize_with = "maybe")]
+    #[serde(deserialize_with = "few::<VERSIONS, _, _>")]
     game_version: Vec<Word>,
-    #[serde(deserialize_with = "maybe")]
+    #[serde(deserialize_with = "few::<HASHES, _, _>")]
     hashes: Vec<CurseHash>,
 }
 
@@ -934,6 +966,37 @@ mod tests {
         assert!(lights.for_players && !lights.friends && instance.cards.len() == 2);
         assert_eq!(known(std::slice::from_ref(&root))["cc33"].title, "Deeper and Darker");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Each `{}` weighs a hundred times more in memory than in the file, so a small zip could fill it.
+    #[test]
+    fn a_card_that_only_wants_to_fill_the_memory_is_not_read() {
+        let dir = temp("curse-many");
+        let look = |body: String| {
+            put(&dir, CURSE, format!(r#"{{"gameVersion":"1.20.1",{body}}}"#));
+            read(&Tree::open(&dir).unwrap()).map(|instance| instance.unwrap().cards.len())
+        };
+        let list = |key: &str, one: &str, times: usize| format!(r#""{key}":[{}]"#, vec![one; times].join(","));
+        let addon = |inside: &str| format!(r#""installedAddons":[{{"installedFile":{{{inside}}}}}]"#);
+        for much in [
+            list("installedAddons", "{}", ADDONS + 1),
+            list("modpackOverrides", r#""""#, OVERRIDES + 1),
+            addon(&list("gameVersion", r#""""#, VERSIONS + 1)),
+            addon(&list("hashes", "{}", HASHES + 1)),
+        ] {
+            assert!(look(much).unwrap_err().to_string().contains("are damaged"));
+        }
+        let real = |n: usize| {
+            let versions = list("gameVersion", r#""1.20.1""#, 120);
+            let hashes = r#""hashes":[{"type":1,"value":"aa"},{"type":2,"value":"bb"}]"#;
+            format!(r#"{{"addonID":{n},"installedFile":{{"fileName":"{n}.jar",{versions},{hashes}}}}}"#)
+        };
+        let addons = (1..=600).map(real).collect::<Vec<_>>().join(",");
+        let overrides = list("modpackOverrides", r#""config\\a.toml""#, 20_000);
+        assert_eq!(look(format!(r#""installedAddons":[{addons}],{overrides}"#)).unwrap(), 600);
+        assert_eq!(look(list("installedAddons", "{}", ADDONS)).unwrap(), 0);
+        assert_eq!(look(r#""installedAddons":null,"modpackOverrides":null"#.into()).unwrap(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

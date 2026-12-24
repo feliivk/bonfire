@@ -1,6 +1,6 @@
 //! Backups: one zip per backup, with the date in the name.
 
-use crate::files::{WRITING, check_room, discard, inside, relocate, same_name};
+use crate::files::{WRITING, check_room, discard, local, relocate, same_name};
 use crate::setup::is_world;
 use crate::tree::DEEPEST;
 use anyhow::{Context, Result, bail, ensure};
@@ -538,7 +538,7 @@ pub fn recover(root: &Path) -> Result<bool> {
 pub struct Restored {
     /// Where the previous content went, if keeping it was requested.
     pub aside: Option<PathBuf>,
-    /// Those with a name Windows does not allow, which were left out.
+    /// Those with a name this system does not allow, which were left out.
     pub odd: Vec<String>,
     /// The backup did not hold everything there was when it was made.
     pub lacking: bool,
@@ -586,7 +586,7 @@ pub fn restore(archive: &Path, root: &Path, stays: &[String], keep: bool, settle
 }
 
 /// Extracts the backup to a folder, except what `stays` says: older ones also carried who can join.
-/// Returns those that cannot be created on Windows.
+/// Returns those that cannot be created on this system.
 ///
 /// The previous content is deleted on finishing, so each file has to be on disk already: with a
 /// power cut both would be lost.
@@ -599,7 +599,7 @@ fn unpack(zip: &mut ZipArchive<BufReader<File>>, to: &Path, stays: &dyn Fn(&str)
         if entry.is_dir() || stays(&name) {
             continue;
         }
-        let Some(path) = inside(&name).map(|path| to.join(path)) else {
+        let Some(path) = local(&name).map(|path| to.join(path)) else {
             odd.push(name);
             continue;
         };
@@ -773,9 +773,27 @@ mod tests {
         Zip::write(&dest.join(name), |zip| old.iter().try_for_each(|(file, text)| zip.bytes(file, text.as_bytes()))).unwrap();
         let stays = ["ops.json", "banned-players.json"].map(String::from);
         let done = back(&dest, &root, &stays).unwrap();
-        assert_eq!(done, Restored { odd: vec!["world/datapacks/x/aux.lua".into()], ..Restored::default() });
+        let odd = Vec::from_iter(cfg!(windows).then(|| "world/datapacks/x/aux.lua".to_string()));
+        assert_eq!(done, Restored { odd, ..Restored::default() });
         let all = ["world/level.dat", "ops.json", "banned-players.json"].map(|f| read(&root, f).unwrap());
         assert_eq!(all, ["yesterday", "nobody", "Luis"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The current content is deleted at the end, so what is not brought back is lost.
+    #[cfg(not(windows))]
+    #[test]
+    fn names_only_windows_forbids_come_back_too() {
+        let dir = temp("own-names");
+        let (root, dest) = (dir.join("servidor"), dir.join("copias"));
+        let files = ["world/level.dat", "world/datapacks/a/aux.lua", "plugins/x/2026-12-24T10:00:00.yml", "plugins/x/what?."];
+        files.iter().for_each(|file| write(&root, file, "yesterday"));
+        copy(&root, &dest, &[]).unwrap();
+        files.iter().for_each(|file| write(&root, file, "today"));
+        assert_eq!(back(&dest, &root, &[]).unwrap(), Restored::default());
+        for file in files {
+            assert_eq!(read(&root, file).as_deref(), Some("yesterday"), "{file}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

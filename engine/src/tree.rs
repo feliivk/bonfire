@@ -1,6 +1,6 @@
 //! A folder or a zip seen the same way: files with their path, which can be read and copied.
 
-use crate::files::{self, inside, odd};
+use crate::files::{self, local, odd};
 use anyhow::{Context, Result, ensure};
 use i18n::t;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -128,7 +128,7 @@ impl Tree {
     }
 
     /// Copies what `place` says and where it says, with a path relative to `to`. `on` receives each
-    /// file's bytes. Returns the ones Windows does not allow creating.
+    /// file's bytes. Returns the ones this system does not allow creating.
     pub fn copy(&self, to: &Path, place: &dyn Fn(&str) -> Option<String>, on: &dyn Fn(u64)) -> Result<Vec<String>> {
         let (mut made, mut left) = (HashSet::new(), vec![]);
         for (name, size) in &self.files {
@@ -137,7 +137,7 @@ impl Tree {
                 left.push(target);
                 continue;
             }
-            let target = to.join(inside(&target).with_context(|| t!("It has a file with a strange path: {name}"))?);
+            let target = to.join(local(&target).with_context(|| t!("It has a file with a strange path: {name}"))?);
             if let Some(dir) = target.parent()
                 && made.insert(dir.to_path_buf())
             {
@@ -225,8 +225,8 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Windows PowerShell writes paths with `\`, and on Linux a file can be named in ways not
-    /// allowed here.
+    /// Windows PowerShell writes paths with `\`, and on Linux a file can be named in ways Windows
+    /// does not allow.
     #[test]
     fn a_zip_from_another_program_opens_just_the_same() {
         let dir = temp("other-slashes");
@@ -234,8 +234,26 @@ pub(crate) mod tests {
         let tree = Tree::open(&dir.join("pack.zip")).unwrap();
         assert_eq!(tree.files.keys().collect::<Vec<_>>(), ["config/aux.toml", "mods/one.jar"]);
         assert_eq!(tree.bytes("mods/one.jar", 9).as_deref(), Some(&b"1"[..]));
-        assert_eq!(tree.copy(&dir.join("out"), &|n| Some(n.into()), &|_| {}).unwrap(), ["config/aux.toml"]);
+        let left = tree.copy(&dir.join("out"), &|n| Some(n.into()), &|_| {}).unwrap();
+        let odd = Vec::from_iter(cfg!(windows).then_some("config/aux.toml"));
+        assert_eq!(left, odd);
+        assert_eq!(dir.join("out/config/aux.toml").is_file(), !cfg!(windows));
         assert_eq!(std::fs::read(dir.join("out/mods/one.jar")).unwrap(), b"1");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Duplicating a server or bringing it from another folder.
+    #[cfg(not(windows))]
+    #[test]
+    fn names_only_windows_forbids_are_copied_too() {
+        let dir = temp("own-names");
+        let files = ["world/datapacks/a/aux.lua", "plugins/x/2026-12-24T10:00:00.yml", "plugins/x/what?."];
+        files.iter().for_each(|file| put(&dir.join("from"), file, "something"));
+        let left = Tree::open(&dir.join("from")).unwrap().copy(&dir.join("to"), &|n| Some(n.into()), &|_| {}).unwrap();
+        assert!(left.is_empty(), "{left:?}");
+        for file in files {
+            assert_eq!(std::fs::read_to_string(dir.join("to").join(file)).unwrap(), "something", "{file}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

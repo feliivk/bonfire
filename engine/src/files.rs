@@ -248,24 +248,34 @@ fn reserved(name: &str) -> bool {
 /// A path that comes from outside, if it stays inside the folder it is going to be put in. Works
 /// for `mods/a.jar`; not for `../a`, `C:\a` or `/a`.
 pub fn inside(relative: &str) -> Option<PathBuf> {
+    checked(relative, true)
+}
+
+/// The same for what comes from a backup, a folder or a zip. Only on Windows does it have to have a
+/// name Windows allows: elsewhere it is a file like any other, and it would be lost.
+pub(crate) fn local(relative: &str) -> Option<PathBuf> {
+    checked(relative, cfg!(windows))
+}
+
+fn checked(relative: &str, windows: bool) -> Option<PathBuf> {
     let path = PathBuf::from(relative.replace('\\', "/"));
     let plain = |c: Component| match c {
         // On Windows, "a:b" writes somewhere else and "a." loses the dot.
         Component::Normal(part) => {
             let part = part.to_string_lossy();
-            let odd = |c: char| c.is_control() || ":<>|?*\"".contains(c);
-            !part.contains(odd) && !part.ends_with(['.', ' ']) && !reserved(&part)
+            let odd = |c: char| c.is_control() || windows && ":<>|?*\"".contains(c);
+            !part.contains(odd) && !(windows && (part.ends_with(['.', ' ']) || reserved(&part)))
         }
         _ => false,
     };
     (path.components().next().is_some() && path.components().all(plain)).then_some(path)
 }
 
-/// An outside path that does not leave its folder, but with a name Windows does not allow, such as
-/// `aux.lua`. There is no ill intent: it comes from another system.
+/// A path that does not leave its folder, but with a name this system does not allow, such as
+/// `aux.lua` on Windows. There is no ill intent: it comes from another system.
 pub(crate) fn odd(relative: &str) -> bool {
     let within = |path: &Path| path.components().all(|c| matches!(c, Component::Normal(_)));
-    inside(relative).is_none() && within(Path::new(&relative.replace('\\', "/")))
+    local(relative).is_none() && within(Path::new(&relative.replace('\\', "/")))
 }
 
 /// What is left free on a folder's disk, if it can be known.
@@ -334,8 +344,20 @@ mod tests {
         for good in ["auxiliary.lua", "console/con-earth.json", "com10", "com0", "com", "lpt.txt", "nulled"] {
             assert!(inside(good).is_some(), "{good}");
         }
-        assert!(odd("world/x/aux.lua") && odd("a?.txt") && !odd("world/a.lua"));
-        assert!(!odd("../aux.lua") && !odd("/etc/aux") && (!cfg!(windows) || !odd("C:\\aux")));
+    }
+
+    #[test]
+    fn a_name_is_only_odd_where_it_cannot_be_written() {
+        for name in ["world/x/aux.lua", "a?.txt", "plugins/x/10:00.yml", "ends with a dot."] {
+            assert_eq!((checked(name, true), checked(name, false)), (None, Some(name.into())), "{name}");
+            assert_eq!((odd(name), local(name).is_none()), (cfg!(windows), cfg!(windows)), "{name}");
+        }
+        assert!(odd("a\nb") && local("a\nb").is_none());
+        assert!(!odd("world/a.lua") && local("world\\a.lua") == Some("world/a.lua".into()));
+        for out in ["", "../aux.lua", "..\\a", "world/../../a", "/etc/aux", "\\\\pc\\a", "."] {
+            assert_eq!((checked(out, false), local(out), odd(out)), (None, None, out.is_empty()), "{out}");
+        }
+        assert!(!cfg!(windows) || local("C:\\aux").is_none() && !odd("C:\\aux"));
     }
 
     #[test]

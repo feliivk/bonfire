@@ -46,8 +46,9 @@ pub fn next() -> usize {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-#[component]
-pub fn Toasts() -> Element {
+/// Hears what `tell` and `say` report. It belongs to the root: whatever is inside is mounted again
+/// on changing the language, and there is only one voice to hear.
+pub fn use_notices() {
     use_future(|| async {
         let (voice, mut heard) = mpsc::unbounded_channel();
         let _ = VOICE.set(voice);
@@ -60,11 +61,10 @@ pub fn Toasts() -> Element {
             toasts.drain(..extra);
         }
     });
-    rsx! { Shelf {} }
 }
 
 #[component]
-fn Shelf() -> Element {
+pub fn Toasts() -> Element {
     rsx! {
         div { class: "toasts", role: "alert",
             for toast in TOASTS() {
@@ -640,7 +640,7 @@ pub fn Dialog(title: String, #[props(default)] wide: bool, onclose: EventHandler
                 {children}
             }
             // With a dialog open, the window's notices stay behind it and in the dark.
-            Shelf {}
+            Toasts {}
         }
     }
 }

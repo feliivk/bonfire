@@ -1,6 +1,6 @@
 // The program's settings: reached from the gear, saved as they are touched and still there on
 // reopening.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from '../remote.mjs';
 import { answer, make, turnOn, windows } from '../steps.mjs';
@@ -56,6 +56,21 @@ await run({}, async (p, ok) => {
   await p.click('Open when the PC turns on');
   await p.wait(200);
   ok(!existsSync(join(p.dir, 'Startup/bonfire.lnk')), 'and removes it');
+
+  // Another language mounts everything again, and a failure still has to be heard.
+  await p.choose('#language', 'de');
+  await p.until(`document.querySelector('h1').innerText === 'Einstellungen'`, 'in German');
+  await p.choose('#language', 'en-US');
+  await p.until(`document.querySelector('h1').innerText === 'Settings'`, 'and back in English');
+  await p.until(`document.activeElement.id === 'language'`, 'the focus is still on the language');
+  const inTheWay = join(p.dir, 'bonfire/ajustes.json.tmp');
+  mkdirSync(inTheWay);
+  await p.click('Keep it awake');
+  await p.text('Couldn\'t save');
+  await p.shot('182b-failure-after-language');
+  rmSync(inTheWay, { recursive: true });
+  await p.click('css:.toast button');
+  await p.until(`!document.querySelector('.toast')`, 'the notice is closed');
 
   await p.click('Look for a new one');
   await p.text('There is no newer version');

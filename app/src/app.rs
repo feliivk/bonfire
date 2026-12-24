@@ -9,7 +9,7 @@ use crate::instance::{Instances, Target, menu_here};
 use crate::power::{self, Careful, Do};
 use crate::prefs::{PREFS, Prefs, change};
 use crate::server::ServerPage;
-use crate::ui::{Dialog, Icon, Notice, Toasts, Wait, check, icon, tell};
+use crate::ui::{Dialog, Icon, Notice, Toasts, Wait, check, icon, tell, use_notices};
 use crate::{engine, pics, tray, window, words};
 use dioxus::prelude::*;
 use engine::art::{Flame, Icon as Look};
@@ -89,6 +89,7 @@ pub fn App() -> Element {
         }
     });
     pics::use_pictures();
+    use_notices();
     use_updates();
     use_future(|| async {
         let mut changes = engine().changes();

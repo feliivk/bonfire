@@ -1,6 +1,7 @@
 //! Tries a real Minecraft server from beginning to end: downloads it, turns it on, makes a backup
-//! while it runs, asks the allowlist for someone who does not exist, turns it off and goes back to
-//! that backup. The made-up one of the tests only says what we believe Minecraft says:
+//! while it runs, asks the allowlist for someone who does not exist, looks at it from another bonfire,
+//! turns it off and goes back to that backup. The made-up one of the tests only says what we believe
+//! Minecraft says:
 //!
 //! `cargo run --release -p engine --example real -- C:\an\empty\folder vanilla 26.3 accept`
 //!
@@ -14,7 +15,7 @@ use engine::land::Land;
 use engine::sources::Endpoints;
 use engine::*;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::time::sleep;
 
@@ -28,27 +29,33 @@ async fn main() -> Result<()> {
     let (kind, wanted) = (args.next().context("The kind of server is missing")?, args.next().context("The version is missing")?);
     ensure!(args.next().as_deref() == Some("accept"), "Minecraft's license has to be accepted to try this");
     std::fs::create_dir_all(&dir)?;
-    ensure!(std::fs::read_dir(&dir)?.next().is_none(), "That folder is not empty");
+    // It may bring `bonfire/java` from another time, so as not to download it again.
+    ensure!(!dir.join("bonfire/servidores").exists(), "There is already a server in that folder");
 
-    let engine = Engine::open(Config {
-        dir: dir.join("bonfire"),
+    let (engine, other) = (open(&dir.join("bonfire")).await?, open(&dir.join("other")).await?);
+    let result = go(&engine, &other, &kind, &wanted).await;
+    let lines = engine.snapshot().servers.first().map(|s| engine.lines(&s.id, 0)).unwrap_or_default();
+    let console: String = lines.iter().map(|l| format!("{} {:?} {}\n", l.time, l.level, l.text)).collect();
+    std::fs::write(dir.join("console.txt"), console)?;
+    engine.shutdown().await;
+    other.shutdown().await;
+    println!("{kind} {wanted}: {}", if result.is_ok() { "GOOD" } else { "BAD" });
+    result
+}
+
+async fn open(dir: &Path) -> Result<Engine> {
+    Engine::open(Config {
+        dir: dir.into(),
         endpoints: Endpoints { news: None, ..Default::default() },
         network: tunnel::Network::Local,
         helper: std::env::current_exe()?,
         system_java: true,
         places: Places::default(),
     })
-    .await?;
-    let result = go(&engine, &kind, &wanted).await;
-    let lines = engine.snapshot().servers.first().map(|s| engine.lines(&s.id, 0)).unwrap_or_default();
-    let console: String = lines.iter().map(|l| format!("{} {:?} {}\n", l.time, l.level, l.text)).collect();
-    std::fs::write(dir.join("console.txt"), console)?;
-    engine.shutdown().await;
-    println!("{kind} {wanted}: {}", if result.is_ok() { "GOOD" } else { "BAD" });
-    result
+    .await
 }
 
-async fn go(engine: &Engine, kind: &str, wanted: &str) -> Result<()> {
+async fn go(engine: &Engine, other: &Engine, kind: &str, wanted: &str) -> Result<()> {
     let version = match wanted {
         "new" => {
             engine.releases("minecraft", kind).await?.into_iter().find(|r| !r.testing).context("There is no stable one")?.version
@@ -76,7 +83,7 @@ async fn go(engine: &Engine, kind: &str, wanted: &str) -> Result<()> {
             if now.phase == wanted && now.job.is_none() {
                 return anyhow::Ok(());
             }
-            ensure!(!matches!(now.phase, Phase::Crashed(_)), "it fell: {:?}", now.phase);
+            ensure!(!matches!(now.phase, Phase::Crashed(_) | Phase::NotInstalled(_)), "it failed: {:?}", now.phase);
             ensure!(Instant::now() < end, "it stayed at {:?}, waiting for {wanted:?}", now.phase);
             sleep(Duration::from_millis(100)).await;
         }
@@ -102,10 +109,16 @@ async fn go(engine: &Engine, kind: &str, wanted: &str) -> Result<()> {
     ensure!(answer.contains("didn't find"), "the allowlist answered: {answer}");
     said("the allowlist says that the name does not exist");
 
+    // Copied while Minecraft writes it, a world would come out with parts from two moments.
+    let files = engine.server_folder(&id)?;
+    ensure!(other.look("minecraft", &files).await?.running, "another bonfire does not notice that it is on");
+    said("another bonfire notices that it is on");
+
     let off = Instant::now();
     engine.stop(&id).await?;
     settle(Phase::Off, 90).await?;
     said(&format!("off, in {:.1} s", off.elapsed().as_secs_f32()));
+    ensure!(!other.look("minecraft", &files).await?.running, "another bonfire believes that it is still on");
     engine.restore(&id, &made[0].file, false).await.context("going back to the backup")?;
     engine.start(&id).await?;
     settle(Phase::On, 200).await?;

@@ -2879,6 +2879,10 @@ msgstr "Cerrar el aviso"
 msgid "Couldn't open {path}: {e}"
 msgstr "No se pudo abrir {path}: {e}"
 
+#: app/src/ui.rs engine/src/tree.rs
+msgid "Couldn't open {path}"
+msgstr "No se pudo abrir {path}"
+
 #: app/src/ui.rs
 msgid "Couldn't open your browser."
 msgstr "No se pudo abrir tu navegador."
@@ -4818,10 +4822,6 @@ msgstr "No hay Java {major} para este PC."
 #: engine/src/tree.rs
 msgid "There are too many files there. Choose the server's folder."
 msgstr "Ahí hay demasiados archivos. Elige la carpeta del servidor."
-
-#: engine/src/tree.rs
-msgid "Couldn't open {path}"
-msgstr "No se pudo abrir {path}"
 
 #: engine/src/tree.rs
 msgid "That file is not a zip, or it is damaged."

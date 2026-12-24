@@ -174,9 +174,33 @@ pub fn reveal(path: &std::path::Path) {
         c.arg(if path.is_file() { path.parent().unwrap_or(path) } else { path });
         c
     };
-    if let Err(e) = command.spawn() {
-        tell(t!("Couldn't open {path}: {e}", path = path.display()));
+    // Otherwise, closing the terminal bonfire was opened from would close the folder too.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    match command.spawn() {
+        Err(e) => tell(t!("Couldn't open {path}: {e}", path = path.display())),
+        // The Explorer ends with an error even when it opens the folder.
+        #[cfg(windows)]
+        Ok(_) => {}
+        #[cfg(not(windows))]
+        Ok(opener) => {
+            let path = path.display().to_string();
+            std::thread::spawn(move || {
+                if gave_up(opener, Duration::from_secs(5)) {
+                    tell(t!("Couldn't open {path}"));
+                }
+            });
+        }
     }
+}
+
+/// On Linux, whoever opens a folder only says that it could not when it ends. It is waited for in
+/// any case: until someone asks how it ended, the system keeps it in its list. After `soon` it no
+/// longer counts: in some desktops it lasts as long as the folder is open.
+#[cfg(any(not(windows), test))]
+fn gave_up(mut opener: std::process::Child, soon: Duration) -> bool {
+    let start = Instant::now();
+    opener.wait().is_ok_and(|end| !end.success()) && start.elapsed() < soon
 }
 
 /// With a double click, or with Enter held down, the same thing would open many times.
@@ -827,5 +851,21 @@ mod tests {
             assert!(next.is_some_and(|id| id != here), "{next:?}");
             drop(answer);
         });
+    }
+
+    #[test]
+    fn a_folder_that_nothing_can_open_is_reported() {
+        let ends = |code: u8| {
+            let (shell, word) = if cfg!(windows) { ("cmd", "/c") } else { ("sh", "-c") };
+            std::process::Command::new(shell).args([word, &format!("exit {code}")]).spawn().unwrap()
+        };
+        let soon = Duration::from_secs(60);
+        assert!(gave_up(ends(3), soon));
+        // Late, what ended is the program that was showing the folder.
+        assert!(!gave_up(ends(3), Duration::ZERO));
+        let fine = ends(0);
+        let listed = format!("/proc/{}", fine.id());
+        assert!(!gave_up(fine, soon));
+        assert!(!std::path::Path::new(&listed).exists(), "Linux still has it in its list");
     }
 }

@@ -183,6 +183,10 @@ msgstr "Windows no ha dejado poner el icono junto al reloj, así que la ventana 
 msgid "Couldn't open {path}: {e}"
 msgstr "No se ha podido abrir {path}: {e}"
 
+#: app/src/ui.rs engine/src/tree.rs
+msgid "Couldn't open {path}"
+msgstr "No se ha podido abrir {path}"
+
 #: app/src/ui.rs
 msgid "Couldn't open your browser."
 msgstr "No se ha podido abrir tu navegador."
@@ -514,10 +518,6 @@ msgstr "No se ha podido quitar. Bórralo tú: está en {path}"
 #: engine/src/sources.rs
 msgid "Couldn't get {name} {label} ready"
 msgstr "No se ha podido preparar {name} {label}"
-
-#: engine/src/tree.rs
-msgid "Couldn't open {path}"
-msgstr "No se ha podido abrir {path}"
 
 #: engine/src/tree.rs
 msgid "Couldn't copy {name}"

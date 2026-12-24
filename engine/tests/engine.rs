@@ -270,6 +270,7 @@ async fn a_friend_with_permission_turns_it_on() {
     let taken = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
     let guest = friend.join_at(&code, engine.host_addr(&id)).unwrap();
     until(&friend, "news", |s| s.guests[0].news.is_some()).await;
+    nobody_gets_to(&friend, &taken).await;
     drop(taken);
 
     let error = friend.ask_to_start(guest).await.unwrap_err().to_string();
@@ -280,9 +281,29 @@ async fn a_friend_with_permission_turns_it_on() {
     let on = |s: &Snapshot| s.guests[0].news.as_ref().is_some_and(|n| n.state == HostState::On);
     until(&friend, "it turns on", on).await;
     assert!(engine.snapshot().servers[0].events.iter().any(|e| e.what == What::OnBy("Luis".into())));
+
+    // Off again, the port may go to any other program.
+    engine.stop(&id).await.unwrap();
+    let off = |s: &Snapshot| s.guests[0].news.as_ref().is_some_and(|n| n.state == HostState::Off);
+    until(&friend, "it turns off", off).await;
+    let port = view(&engine, &id).record.port;
+    nobody_gets_to(&friend, &std::net::TcpListener::bind(("127.0.0.1", port)).unwrap()).await;
     engine.shutdown().await;
     // With the host's window closed, the friend sees them as away and keeps trying.
     until(&friend, "absent", |s| s.guests[0].phase != GuestPhase::Online).await;
+}
+
+/// A friend tries to get in with the server off, and `other` is the program that has its port now.
+async fn nobody_gets_to(friend: &Engine, other: &std::net::TcpListener) {
+    let address = friend.snapshot().guests[0].address.clone().unwrap();
+    let mut visit = TcpStream::connect(address).await.unwrap();
+    // It may be cut off before finishing writing, and that is fine too.
+    let _ = visit.write_all(b"hello").await;
+    let heard = timeout(LIMIT, visit.read(&mut [0; 8])).await.expect("they are left waiting");
+    assert!(matches!(heard, Ok(0) | Err(_)), "someone answered them");
+    other.set_nonblocking(true).unwrap();
+    let arrived = other.accept().map(|_| "a friend").map_err(|e| e.kind());
+    assert_eq!(arrived, Err(std::io::ErrorKind::WouldBlock), "they got to another program");
 }
 
 #[tokio::test(flavor = "multi_thread")]

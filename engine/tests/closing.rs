@@ -16,7 +16,7 @@ async fn turning_on_does_not_wait_for_the_java_of_another() {
     let engine = open(&home.0, &origin).await.unwrap();
     let id = installed(&engine, basic("Ready")).await;
     // The other one asks for an older Java, and its download goes on for minutes.
-    origin.stuck.store(true, Ordering::Relaxed);
+    origin.hold.store(true, Ordering::Relaxed);
     let other = engine.create(scratch("Slow", "vanilla", "1.20.1")).unwrap();
     let busy = |s: &Snapshot| s.servers.iter().any(|v| v.id == other && v.job.as_ref().is_some_and(|j| j.label.contains("Java")));
     until(&engine, "the other Java", busy).await;
@@ -25,7 +25,7 @@ async fn turning_on_does_not_wait_for_the_java_of_another() {
     assert_eq!(view(&engine, &other).phase, Phase::Installing);
 
     // Each one ends up with its own.
-    origin.stuck.store(false, Ordering::Relaxed);
+    origin.hold.store(false, Ordering::Relaxed);
     ready(&engine, &other).await;
     assert_eq!(view(&engine, &other).record.build.as_ref().unwrap().java, 17);
     engine.shutdown().await;

@@ -308,9 +308,7 @@ async fn nobody_gets_to(friend: &Engine, other: &std::net::TcpListener) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn asking_many_times_is_asking_once() {
-    // For each piece of what is downloaded.
-    let slow = Duration::from_millis(40);
-    let (origin, home, away) = (Origin::start(0, slow).await, Folder::new("insists"), Folder::new("insists-friend"));
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("insists"), Folder::new("insists-friend"));
     let engine = open(&home.0, &origin).await.unwrap();
     let id = installed(&engine, basic("Insists")).await;
     let code = engine.invite(&id, "Luis").await.unwrap();
@@ -325,6 +323,7 @@ async fn asking_many_times_is_asking_once() {
     // While a mod is being installed it cannot be turned on: it waits until that ends.
     let found = engine.search_addons(&id, &[Provider::Modrinth], Query::of("")).await.unwrap().found;
     let chunky = found.into_iter().find(|h| h.slug == "chunky").unwrap();
+    origin.hold.store(true, Ordering::Relaxed);
     let busy = tokio::spawn({
         let (engine, id) = (engine.clone(), id.clone());
         async move { engine.add_addon(&id, &chunky, None).await }
@@ -334,6 +333,7 @@ async fn asking_many_times_is_asking_once() {
         friend.ask_to_start(guest).await.unwrap();
     }
     assert_eq!(view(&engine, &id).phase, Phase::Off, "goes on with the mod");
+    origin.hold.store(false, Ordering::Relaxed);
     busy.await.unwrap().unwrap();
     let on = phase(&engine, Phase::On).await;
     assert_eq!(on.events.iter().filter(|e| e.what == What::OnBy("Luis".into())).count(), 1, "{:?}", on.events);

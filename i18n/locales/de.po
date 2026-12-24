@@ -3049,7 +3049,7 @@ msgstr "{servers}, niemand spielt"
 
 #: app/src/words.rs
 msgid "{servers}, {players} playing"
-msgstr "{servers}, {players} spielen"
+msgstr "{servers}, {players} im Spiel"
 
 #: app/src/words.rs
 msgid "Nobody playing"
@@ -3057,7 +3057,7 @@ msgstr "Niemand spielt"
 
 #: app/src/words.rs
 msgid "{players} playing"
-msgstr "{players} spielen"
+msgstr "{players} im Spiel"
 
 #: app/src/words.rs
 msgid "Installing"

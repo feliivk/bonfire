@@ -425,10 +425,11 @@ fn curse(tree: &Tree) -> Result<Instance> {
     })
 }
 
-/// The image at a path written in the card, which can be anyone's.
+/// The image at a path written in the card, which can be anyone's: if it does not fit, it is not
+/// even opened.
 fn drawn(path: &Path) -> Option<Vec<u8>> {
     let near = !detect::elsewhere(path) && path.metadata().is_ok_and(|info| info.is_file() && info.len() <= PICTURE);
-    std::fs::read(path).ok().filter(|_| near)
+    near.then(|| std::fs::read(path).ok()).flatten()
 }
 
 fn curse_pack(told: &Curse) -> Option<PackInfo> {
@@ -933,5 +934,36 @@ mod tests {
         assert!(lights.for_players && !lights.friends && instance.cards.len() == 2);
         assert_eq!(known(std::slice::from_ref(&root))["cc33"].title, "Deeper and Darker");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_picture_of_the_card_is_a_file_that_is_not_huge() {
+        let dir = temp("drawn");
+        let sized = |name: &str, size: u64| {
+            std::fs::File::create(dir.join(name)).unwrap().set_len(size).unwrap();
+            drawn(&dir.join(name)).map(|raw| raw.len() as u64)
+        };
+        assert_eq!((sized("a.png", 5), sized("b.png", PICTURE), sized("c.png", PICTURE + 1)), (Some(5), Some(PICTURE), None));
+        assert_eq!((drawn(&dir), drawn(&dir.join("none.png"))), (None, None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Just by opening a path on another PC, Windows sends it the username and a proof of the
+    /// password. This one stays on this PC, and it is written the same way.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn the_picture_of_the_card_does_not_call_another_pc() {
+        let far = format!(r"\\.\pipe\bonfire-drawn-{}", std::process::id());
+        let door = tokio::net::windows::named_pipe::ServerOptions::new().create(&far).unwrap();
+        let looked = tokio::task::spawn_blocking(move || drawn(Path::new(&far)));
+        tokio::select! {
+            biased;
+            _ = door.connect() => {
+                // Otherwise it would go on reading, and the test would never end.
+                door.disconnect().unwrap();
+                panic!("it was opened");
+            }
+            seen = looked => assert_eq!(seen.unwrap(), None),
+        }
     }
 }

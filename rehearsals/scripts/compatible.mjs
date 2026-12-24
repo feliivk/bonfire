@@ -1,5 +1,5 @@
 // The first tunel.exe, the one with no window, joins with a current code. It goes over the
-// internet, so it only runs if asked.
+// internet, so it only runs if asked. That program only speaks Spanish.
 import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,9 +19,9 @@ await run({ env: { REHEARSAL_NETWORK: 'internet' } }, async (p, ok) => {
   await p.click('Invite');
   await p.text('juego-');
   const code = (await p.js(`document.querySelector('.code').innerText`)).trim();
-  old = spawn(join(home, 'tunel.exe'), ['enter', code], { cwd: home, env: { ...process.env, USERPROFILE: home } });
+  old = spawn(join(home, 'tunel.exe'), ['entrar', code], { cwd: home, env: { ...process.env, USERPROFILE: home } });
   for (const pipe of [old.stdout, old.stderr]) pipe.on('data', d => said += d);
-  for (let i = 0; i < 300 && !/Connection (direct|through)/.test(said); i++) await p.wait(100);
+  for (let i = 0; i < 300 && !/Conexión (directa|por)/.test(said); i++) await p.wait(100);
   const address = said.match(/127\.0\.0\.1:\d+/)?.[0];
   ok(!!address, 'the old program joins');
   if (!address) return;

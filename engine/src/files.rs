@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use i18n::t;
 use serde::{Serialize, de::DeserializeOwned};
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
@@ -10,6 +11,14 @@ use std::time::Duration;
 
 /// What is added to a file name while it is being written.
 pub(crate) const WRITING: &str = "parte";
+
+/// Where the programs of Linux keep the things of each user, and so their launchers and menu.
+/// `told` is what `XDG_DATA_HOME` says.
+pub(crate) fn user_data(told: Option<OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
+    // Empty or halfway it says nothing: <https://specifications.freedesktop.org/basedir-spec/latest/>
+    let told = told.map(PathBuf::from).filter(|at| at.has_root());
+    told.or_else(|| Some(home?.join(".local/share")))
+}
 
 #[derive(Clone, Debug)]
 pub struct Dirs {
@@ -326,6 +335,21 @@ pub fn check_room(dir: &Path, needed: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_data_of_the_user_where_linux_says() {
+        let at = |told: Option<&str>, home: Option<&str>| {
+            user_data(told.map(Into::into), home.map(Into::into)).map(|at| at.to_string_lossy().replace('\\', "/"))
+        };
+        let usual = Some("/home/ana/.local/share".to_string());
+        assert_eq!(at(None, Some("/home/ana")), usual);
+        assert_eq!(at(Some("/data/ana"), Some("/home/ana")).as_deref(), Some("/data/ana"));
+        assert_eq!(at(Some("/data/ana"), None).as_deref(), Some("/data/ana"));
+        // Neither of these says anything.
+        assert_eq!(at(Some(""), Some("/home/ana")), usual);
+        assert_eq!(at(Some("data"), Some("/home/ana")), usual);
+        assert_eq!(at(None, None), None);
+    }
 
     #[test]
     fn names_work_as_folders() {

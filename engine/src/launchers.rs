@@ -792,14 +792,22 @@ pub(crate) fn pack_of(homes: &[PathBuf], files: &[String]) -> Option<(PackInfo, 
 /// The folders where this PC's launchers keep their instances.
 pub(crate) fn homes() -> Vec<PathBuf> {
     let Some(home) = std::env::home_dir() else { return vec![] };
-    let mut data = if cfg!(windows) {
+    let mut data: Vec<PathBuf> = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from).into_iter().collect()
     } else if cfg!(target_os = "macos") {
         vec![home.join("Library/Application Support")]
     } else {
-        vec![home.join(".local/share"), home.join(".var/app/org.prismlauncher.PrismLauncher/data")]
+        let own = files::user_data(std::env::var_os("XDG_DATA_HOME"), Some(home.clone()));
+        // Also in the usual place: that variable may be set only where bonfire was opened from.
+        let rest = [".local/share", ".var/app/org.prismlauncher.PrismLauncher/data"].map(|at| home.join(at));
+        own.into_iter().chain(rest).collect()
     };
     data.dedup();
+    homes_in(&home, &data)
+}
+
+/// Those of a user with their programs' things in `data`.
+fn homes_in(home: &Path, data: &[PathBuf]) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = vec![];
     for (name, settings, _) in FAMILY {
         for at in data.iter().map(|d| d.join(name)).filter(|d| d.is_dir()) {
@@ -972,6 +980,20 @@ mod tests {
         assert_eq!((deeper.author.as_str(), deeper.date.is_some(), deeper.for_players), ("KyaniteMods", true, false));
         assert!(lights.for_players && !lights.friends && instance.cards.len() == 2);
         assert_eq!(known(std::slice::from_ref(&root))["cc33"].title, "Deeper and Darker");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn looks_for_the_instances_where_each_launcher_keeps_its_things() {
+        let root = temp("homes");
+        put(&root, "data/PrismLauncher/instances/one/mmc-pack.json", "{}");
+        put(&root, "apart/PrismLauncher/prismlauncher.cfg", "[General]\nInstanceDir=mine\n");
+        put(&root, "apart/PrismLauncher/mine/two/mmc-pack.json", "{}");
+        put(&root, "apart/multimc/multimc.cfg", "[General]\nInstanceDir=gone\n");
+        put(&root, "home/curseforge/minecraft/Instances/three/minecraftinstance.json", "{}");
+        let found = homes_in(&root.join("home"), &["data", "apart", "none"].map(|at| root.join(at)));
+        let there = ["data/PrismLauncher/instances", "apart/PrismLauncher/mine", "home/curseforge/minecraft/Instances"];
+        assert_eq!(found, there.map(|at| root.join(at)));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

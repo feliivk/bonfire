@@ -131,7 +131,7 @@ mod menu {
     #[cfg(not(windows))]
     pub fn folders() -> Vec<PathBuf> {
         let told = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-        let own = told("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".local/share")));
+        let own = crate::files::user_data(told("XDG_DATA_HOME"), std::env::home_dir());
         let shared = told("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
         // Flatpak and Snap add theirs on logging in, but not on every distribution.
         let flatpak = own.iter().map(|own| own.join("flatpak/exports/share")).collect::<Vec<_>>();

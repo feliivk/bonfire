@@ -336,6 +336,14 @@ async fn main() {
         return;
     }
     map().await;
+    // It listens from its first turn on. Any later than this, whoever was waiting for it to be on
+    // could turn it off before it listened, and it would end by force.
+    let mut interrupted = Box::pin(tokio::signal::ctrl_c());
+    tokio::select! {
+        biased;
+        _ = &mut interrupted => {}
+        () = std::future::ready(()) => {}
+    }
     info("Done (0.214s)! For help, type \"help\"");
     *DOOR.lock().unwrap() = Some(tokio::spawn(async move {
         loop {
@@ -347,7 +355,7 @@ async fn main() {
     let _voice = voice().await;
     tokio::spawn(async {
         // This is how an orderly shutdown is told apart from a forced one.
-        tokio::signal::ctrl_c().await.unwrap();
+        interrupted.await.unwrap();
         std::fs::write("clean-exit.txt", "").unwrap();
         info("Stopping server");
         exit(0);

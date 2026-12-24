@@ -24,10 +24,17 @@ use tunnel::Network;
 
 pub const LIMIT: Duration = Duration::from_secs(25);
 
+/// After 25565 come the ones a server tries when its own is taken. And from 32768 on, Linux hands
+/// them out to any connection, which could take one a test was about to open.
+const FIRST: u16 = 25700;
+const RANGES: u16 = 35;
+const WIDE: u16 = 200;
+const _: () = assert!(FIRST > 25565 + 100 && FIRST + RANGES * WIDE <= 32768);
+
 /// Tests run at the same time, and some in another process. Each process takes a range of ports: as
 /// long as it holds the first one open, the range is its alone.
 static PORTS: LazyLock<(TcpListener, AtomicU16)> = LazyLock::new(|| {
-    let starts = (0..100).map(|n| 27100 + ((std::process::id() / 4 + n) % 100) as u16 * 120);
+    let starts = (0..RANGES).map(|n| FIRST + ((std::process::id() / 4) as u16 % RANGES + n) % RANGES * WIDE);
     let mut free = starts.filter_map(|p| Some((TcpListener::bind(("127.0.0.1", p)).ok()?, AtomicU16::new(p + 5))));
     free.next().expect("all the port ranges are taken")
 });

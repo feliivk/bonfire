@@ -30,3 +30,33 @@ async fn turning_on_does_not_wait_for_the_java_of_another() {
     assert_eq!(view(&engine, &other).record.build.as_ref().unwrap().java, 17);
     engine.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_is_not_explained_with_what_was_said_another_time() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("explains"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Quiet")).await;
+    let fail = engine.server_folder(&id).unwrap().join("fail.txt");
+    let help = async |why: &str| {
+        std::fs::write(&fail, why).unwrap();
+        engine.start(&id).await.unwrap();
+        let crashed = |s: &Snapshot| matches!(s.servers[0].phase, Phase::Crashed(_));
+        let Phase::Crashed(trouble) = until(&engine, "the crash", crashed).await.servers.remove(0).phase else { unreachable!() };
+        trouble.help
+    };
+    assert_eq!(
+        help("java.lang.IllegalStateException: first").await,
+        "The last thing it said was: java.lang.IllegalStateException: first"
+    );
+    // Java complains about an option without calling it an error.
+    let silent = "without none.jar\nUnrecognized VM option 'UseNothing'";
+    let unknown = "It didn't explain why. Look in Console.";
+    assert_eq!(help(silent).await, unknown, "that was the time before");
+
+    // What bonfire writes on its own is not something the server said either.
+    std::fs::create_dir(engine.folder().join("servidores").join(&id).join("amigos.json")).unwrap();
+    engine.edit(&id, |r| _ = r.friends.insert("Ana".into(), Access::default())).unwrap();
+    assert_eq!(help(silent).await, unknown);
+    let warned = engine.lines(&id, 0).into_iter().any(|l| l.text.starts_with("Your friends can't join"));
+    assert!(warned, "without that notice this proves nothing");
+}

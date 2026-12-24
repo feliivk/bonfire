@@ -216,6 +216,7 @@ impl Engine {
             state.stdin = Some(send);
             state.launched = Some(launched);
             state.played = false;
+            state.said = 0;
         }
         // It is already open: even if it cannot be noted down, it has to be watched. All that would
         // be lost is recognizing it if bonfire closed abruptly.
@@ -317,6 +318,9 @@ impl Engine {
         {
             let mut state = server.state();
             state.push(heard.level, text);
+            if heard.level == Level::Error && log::gist(text).is_some() {
+                state.said = state.count;
+            }
             let sign = state.fall.learn(game, &record.kind, &heard, !starting);
             if starting {
                 state.fall.clues.learn(&game.log, text);
@@ -435,7 +439,7 @@ impl Engine {
             let crash = state.phase != Phase::Stopping && (fall.broken || !(was_on && clean));
             // If it got to open, its mods were fine.
             let fix = if was_on { None } else { fall.fix(&state.addons, &loaders) };
-            let last = state.lines.iter().rev().filter(|l| l.level == Level::Error).find_map(|l| log::gist(&l.text));
+            let last = state.lines.iter().rev().find(|l| l.number == state.said).and_then(|l| log::gist(&l.text));
             let trouble = Trouble { fix, ..fall.explain(last) };
             state.falls.retain(|t| t.elapsed() < Duration::from_secs(3600));
             let again = crash && was_on && state.record.restart && state.falls.len() < FALLS;

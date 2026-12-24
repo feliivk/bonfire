@@ -500,6 +500,9 @@ pub(crate) struct State {
     pub since: Option<NaiveDateTime>,
     pub lines: VecDeque<Line>,
     pub count: u64,
+    /// Which of those lines is the last error the program gave since it was opened. The rest may be
+    /// from another time, or bonfire's own.
+    pub said: u64,
     pub players: Vec<Player>,
     /// They tried to join and are not on the game's list.
     pub refused: Vec<Player>,
@@ -596,6 +599,7 @@ impl Server {
                 since: None,
                 lines: VecDeque::new(),
                 count: 0,
+                said: 0,
                 players: vec![],
                 refused: vec![],
                 stdin: None,

@@ -36,6 +36,8 @@ pub struct Origin {
     pub released: Arc<AtomicBool>,
     /// While true, what is asked gets an error as the answer.
     pub down: Arc<AtomicBool>,
+    /// While true, a Java that is being downloaded stays halfway.
+    pub stuck: Arc<AtomicBool>,
 }
 
 struct Site {
@@ -47,6 +49,7 @@ struct Site {
     late: Arc<AtomicBool>,
     released: Arc<AtomicBool>,
     down: Arc<AtomicBool>,
+    stuck: Arc<AtomicBool>,
     /// Pause between chunks, to see download progress.
     slow: Duration,
 }
@@ -116,7 +119,7 @@ impl Origin {
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let off = || Arc::new(AtomicBool::new(false));
-        let (corrupt, late, released, down) = (off(), off(), off(), off());
+        let (corrupt, late, released, down, stuck) = (off(), off(), off(), off(), off());
         let site = Arc::new(Site {
             url: url.clone(),
             program: std::fs::read(fake_server()).expect("compile the “fake” example first"),
@@ -125,6 +128,7 @@ impl Origin {
             late: late.clone(),
             released: released.clone(),
             down: down.clone(),
+            stuck: stuck.clone(),
             slow,
         });
         tokio::spawn(async move {
@@ -132,7 +136,7 @@ impl Origin {
                 tokio::spawn(site.clone().serve(stream));
             }
         });
-        Origin { url, corrupt, late, released, down }
+        Origin { url, corrupt, late, released, down, stuck }
     }
 
     pub fn endpoints(&self) -> Endpoints {
@@ -228,6 +232,9 @@ impl Site {
             }
             if file && !self.slow.is_zero() {
                 tokio::time::sleep(self.slow).await;
+            }
+            while self.stuck.load(Ordering::Relaxed) && request.path.starts_with("/files/java-") {
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
         }
         let _ = stream.shutdown().await;

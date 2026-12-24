@@ -532,8 +532,14 @@ impl Engine {
 
     async fn java_ready(&self, server: &Arc<Server>, minimum: u32) -> Result<PathBuf> {
         let major = java::choose(minimum);
+        let here = || java::find(&self.0.dirs, major, self.0.system_java);
+        // Without waiting its turn: another server may be downloading a different one for minutes.
+        if let Some(found) = here() {
+            return Ok(found);
+        }
         let _one = self.0.java.lock().await;
-        if let Some(found) = java::find(&self.0.dirs, major, self.0.system_java) {
+        // Whoever was ahead may have brought this same one.
+        if let Some(found) = here() {
             return Ok(found);
         }
         let package = self.0.sources.java(major).await?;

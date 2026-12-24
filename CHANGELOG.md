@@ -3,6 +3,49 @@
 What changed in each version, newest first. The update window shows these lines as they are, except
 in Spanish, which has [a list of its own](docs/changelog.es.md).
 
+## 0.3.10 · 2026-12-24
+
+If you play Minecraft 26.3 or newer, update: 0.3.9 cannot make a backup while the server is on.
+
+### Added
+
+- On Linux, Play opens the launchers you have installed, and the PC stays awake while a server is
+  on. Some desktops, such as Hyprland, do not allow the second one yet.
+
+### Changed
+
+- The flame next to the name bonfire is gone: each server already has its own.
+- In a wide window, the buttons of a server sit in the corner.
+
+### Fixed
+
+- Backups work again with the server on in Minecraft 26.3 and newer. None was being made, not even
+  the automatic ones.
+- Backups made from this version on remember the files they could not read, such as the database of
+  a plugin, and going back to one no longer deletes them.
+- Forge for older versions of Minecraft installs even if your Windows user name has an accent.
+- A server with mods that never finishes turning off is closed also in Minecraft 26.3 and newer.
+- A server can be turned on while another one downloads its Java, and right after turning off another
+  one with voice chat.
+- After a crash, the reason shown is from that time and not from an earlier one.
+- If a friend's bonfire is on but you cannot join, it says why.
+- The notices keep coming after changing the language.
+- A friend you remove while their invite is being made no longer comes back to the list.
+- A launcher installed while bonfire is open is found without opening bonfire again.
+- Exporting a server with its world tells you when the file would go without it.
+- Updating a mod whose file only changes its capitals no longer deletes it.
+- On Linux, bonfire notices that a world is open before copying it, and what you copy reaches the
+  other programs.
+
+### Security
+
+- A modpack from Modrinth can no longer bring its own operators, and the notice before installing it
+  also counts the programs it carries in unusual folders.
+- What a player writes in the game can no longer make bonfire throw a backup away.
+- If two servers use the same port for their web map, your friends only see the one they were
+  invited to.
+- Opening a CurseForge modpack made by someone else is safer.
+
 ## 0.3.9 · 2026-12-23
 
 ### Added

@@ -6,7 +6,7 @@ body:
     attributes:
       label: Version of bonfire
       description: Click on the name at the top left to see it.
-      placeholder: 0.3.9
+      placeholder: 0.3.10
     validations:
       required: true
   - type: dropdown

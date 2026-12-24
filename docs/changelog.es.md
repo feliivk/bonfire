@@ -3,6 +3,27 @@
 Cada línea sale tal cual en la ventana de actualizar. Lo mismo, en inglés y para GitHub, está
 en [CHANGELOG.md](../CHANGELOG.md).
 
+## 0.3.10 · 24 de diciembre de 2026
+
+- Las copias vuelven a hacerse con el servidor encendido en Minecraft 26.3 y posteriores. No se hacía ninguna, tampoco las automáticas.
+- Las copias hechas desde esta versión recuerdan qué archivos no pudieron leer, como la base de datos de un plugin, y al volver a una ya no se borran.
+- Forge para versiones antiguas de Minecraft se instala aunque tu usuario de Windows lleve tilde.
+- Un servidor con mods que no termina de apagarse se cierra también en Minecraft 26.3 y posteriores.
+- Un modpack de Modrinth ya no puede traer sus propios operadores, y el aviso de antes de instalarlo cuenta también los programas que lleva en carpetas raras.
+- Lo que alguien escriba dentro del juego ya no puede dejarte sin una copia.
+- Abrir un modpack de CurseForge hecho por otra persona es más seguro.
+- Si dos servidores usan el mismo puerto para su mapa web, tus amigos solo ven el del servidor al que los invitaste.
+- Se puede encender un servidor mientras otro descarga su Java, y justo después de apagar otro que tenga chat de voz.
+- Si el servidor se cae, el motivo que ves es el de esa vez y no el de una anterior.
+- Si tu amigo tiene bonfire abierto pero no puedes entrar, te dice por qué.
+- Los avisos siguen saliendo después de cambiar el idioma.
+- Si quitas a alguien mientras se prepara su invitación, ya no vuelve a la lista.
+- Si instalas un launcher con bonfire abierto, lo encuentra sin tener que volver a abrirlo.
+- Al exportar un servidor con su mundo, te avisa si el archivo iría sin él.
+- Actualizar un mod cuyo archivo solo cambia de mayúsculas ya no lo borra.
+- La llama junto al nombre bonfire ya no está: cada servidor tiene la suya. Y en una ventana ancha, los botones de un servidor quedan en la esquina.
+- En Linux, «Jugar» abre los launchers que tengas, el PC no se duerme con un servidor encendido (en Hyprland todavía sí), un mundo que está abierto no se copia a medias y lo que copias llega a los demás programas.
+
 ## 0.3.9 · 23 de diciembre de 2026
 
 - bonfire habla siete idiomas: español de Latinoamérica y de España, inglés, portugués de Brasil, francés, alemán e italiano. Se cambia en los ajustes, arriba a la derecha.

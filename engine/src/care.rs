@@ -305,11 +305,21 @@ impl Engine {
             let saved = server.saved.notified();
             tokio::pin!(saved);
             saved.as_mut().enable();
+            let mut running = server.running.subscribe();
             say(&rules.before);
-            if timeout(Duration::from_secs(120), saved).await.is_err() {
+            let answer = tokio::select! {
+                answer = timeout(Duration::from_secs(120), saved) => Some(answer.is_ok()),
+                // It is not going to say it any more, and until this ends it cannot be turned on.
+                _ = running.wait_for(|running| !running) => None,
+            };
+            if answer == Some(false) {
                 say(&rules.after);
                 bail!(t!("The server didn't finish saving the world in time. Try again with fewer people playing."));
             }
+            ensure!(
+                answer.is_some(),
+                t!("The server turned off while the backup was being made, so it would be no good. Make another one now.")
+            );
         }
         // With the server on they keep changing, and the fingerprint would say nothing.
         let print = if on { None } else { self.print(server).await? };

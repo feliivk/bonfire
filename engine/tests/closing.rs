@@ -60,3 +60,28 @@ async fn a_crash_is_not_explained_with_what_was_said_another_time() {
     let warned = engine.lines(&id, 0).into_iter().any(|l| l.text.starts_with("Your friends can't join"));
     assert!(warned, "without that notice this proves nothing");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_does_not_wait_for_a_server_that_died() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("dies-saving"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Fragile")).await;
+    engine.edit(&id, |r| r.restart = false).unwrap();
+    std::fs::write(engine.server_folder(&id).unwrap().join("dies-saving.txt"), "").unwrap();
+    engine.start(&id).await.unwrap();
+    phase(&engine, Phase::On).await;
+    let error = timeout(LIMIT, engine.backup(&id)).await.expect("it waits for a line that will not come").unwrap_err();
+    assert!(error.to_string().contains("turned off while the backup"), "{error}");
+    assert!(copies(&home, &id).is_empty(), "nothing is left halfway");
+    // It is not kept busy: it can be turned on right away.
+    until(&engine, "the crash", |s| matches!(s.servers[0].phase, Phase::Crashed(_))).await;
+    engine.start(&id).await.unwrap();
+    phase(&engine, Phase::On).await;
+    engine.shutdown().await;
+}
+
+/// The files in its backups folder, whole or not.
+fn copies(home: &Folder, id: &str) -> Vec<String> {
+    let all = std::fs::read_dir(home.0.join("copias").join(id)).into_iter().flatten().flatten();
+    all.map(|file| file.file_name().to_string_lossy().into_owned()).collect()
+}

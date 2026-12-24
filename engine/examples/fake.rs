@@ -362,6 +362,10 @@ fn obey(line: &str) {
         ["save-on"] => answer("Automatic saving is now enabled"),
         ["save-all", "flush"] => {
             answer("Saving the game (this may take a moment!)");
+            if Path::new("dies-saving.txt").exists() {
+                breaks("java.lang.IllegalStateException: broken while saving");
+                exit(3);
+            }
             answer("Saved the game");
         }
         ["gamerule", rule, value] => answer(&format!("Gamerule {rule} is now set to: {value}")),

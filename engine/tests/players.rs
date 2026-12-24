@@ -15,12 +15,15 @@ async fn regular(engine: &Engine, id: &str, name: &str) -> Regular {
 
 /// Joins, says something and leaves. Comes back once the server has saved what they were carrying.
 async fn visit(engine: &Engine, address: &str, name: &str, says: &str) {
+    let id = engine.snapshot().servers.remove(0).id;
+    let before = engine.lines(&id, 0).last().map_or(0, |line| line.number);
     let mut there = play(address, name).await;
     until(engine, "they join", |s| s.servers[0].players.iter().any(|p| p.name == name)).await;
     there.write_all(format!("{says}\n").as_bytes()).await.unwrap();
     drop(there);
-    until(engine, "they leave", |s| s.servers[0].players.iter().all(|p| p.name != name)).await;
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    // They are off the list before anything is saved. This is said once it is.
+    let gone = format!("{name} left the game");
+    until(engine, "they leave", |_| engine.lines(&id, before).iter().any(|line| line.text == gone)).await;
 }
 
 fn items(things: &Things) -> Vec<(&str, u32)> {
@@ -103,7 +106,9 @@ async fn kicks_and_bans_whoever_is_a_nuisance() {
     visit(&engine, &on.address, "Steve", "hello").await;
 
     let _her = play(&address, "AnaMC").await;
-    until(&engine, "Ana playing", |s| s.servers[0].players.len() == 1).await;
+    // The log is written after noting when they came.
+    let came = |s: &Snapshot| matches!(&s.servers[0].events[0].what, What::Joined { player, .. } if player == "AnaMC");
+    until(&engine, "Ana playing", came).await;
     let all = engine.regulars(&id).await.unwrap();
     let order: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(order, ["AnaMC", "Steve"], "whoever is playing goes first");

@@ -300,6 +300,8 @@ async fn friend(me: Engine) {
     }
     drop(taken);
     let orders = dir().join("friend.txt");
+    // Where the invitations are written before replacing the old ones.
+    let in_the_way = host.server_folder(&id).unwrap().parent().unwrap().join("amigos.tmp");
     loop {
         sleep(Duration::from_millis(100)).await;
         let Ok(order) = std::fs::read_to_string(&orders) else { continue };
@@ -311,6 +313,13 @@ async fn friend(me: Engine) {
             "remove" => host.revoke(&id, "Yo").await.unwrap(),
             "mods" => many(&host, &id).await.unwrap(),
             "voice" => side_mods(&host.server_folder(&id).unwrap(), number("REHEARSAL_FRIEND").unwrap()),
+            // We join as somebody else, and their disk does not take the access.
+            "full" => {
+                let code = host.invite(&id, "Otro").await.unwrap();
+                std::fs::create_dir_all(&in_the_way).unwrap();
+                me.join_at(&code, host.host_addr(&id)).unwrap();
+            }
+            "room" => std::fs::remove_dir(&in_the_way).unwrap(),
             "close" => host.shutdown().await,
             other => eprintln!("unknown order: {other}"),
         }

@@ -153,7 +153,13 @@ pub fn GuestPage(id: u64) -> Element {
                         button { class: "btn btn-s", onclick: move |_| ask(Ask::Forget(id)), {t!("Remove from the list")} }
                     }
                 },
-                GuestPhase::Away(_) => rsx! {
+                GuestPhase::Away(Some(why)) => rsx! {
+                    Notice {
+                        title: t!("You can't join yet"),
+                        text: format!("{why}\n{}", t!("It keeps trying by itself every little while.")),
+                    }
+                },
+                GuestPhase::Away(None) => rsx! {
                     Notice {
                         title: t!("Your friend's PC can't be reached"),
                         text: t!("It may be off, or have bonfire closed. It keeps trying by itself every little while."),

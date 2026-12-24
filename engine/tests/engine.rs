@@ -65,7 +65,15 @@ async fn from_creating_to_playing_with_a_friend() {
     let own = engine.join(&code).unwrap_err().to_string();
     assert!(own.contains("your own server"), "{own}");
     let friend = open(&away.0, &origin).await.unwrap();
+    // The first time, a folder is where the invitations are written, and hers cannot be saved.
+    let in_the_way = files.parent().unwrap().join("amigos.tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
     let guest = friend.join_at(&code, engine.host_addr(&id)).unwrap();
+    let told =
+        |s: &Snapshot| matches!(&s.guests[0].phase, GuestPhase::Away(Some(why)) if why.contains("couldn't save your access"));
+    until(&friend, "the reason", told).await;
+    std::fs::remove_dir(&in_the_way).unwrap();
+    friend.retry_guest(guest).unwrap();
     let ready = |s: &Snapshot| s.guests.first().is_some_and(|g| g.news.as_ref().is_some_and(|n| n.players == ["Steve"]));
     let seen = until(&friend, "the news from the host", ready).await.guests.remove(0);
     assert_eq!((seen.name.as_str(), seen.version.as_str()), ("Island of Ñandú", "26.3"));

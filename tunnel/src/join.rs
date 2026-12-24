@@ -41,10 +41,11 @@ const QUIET: Duration = Duration::from_secs(10);
 pub enum JoinError {
     /// The host said no.
     Denied(String),
-    /// Not now, but maybe later.
+    /// Not now, but maybe later. It is a whole sentence, for whoever is waiting.
     Later(String),
     /// The other PC was not reached.
     Unreachable,
+    /// What the system says, with its own words.
     Other(anyhow::Error),
 }
 
@@ -223,7 +224,7 @@ pub async fn join(
     previous: &[LocalPort],
     avoid: &[u16],
 ) -> Result<Joined, JoinError> {
-    let endpoint = net::bind(key, network).await.map_err(JoinError::Other)?;
+    let endpoint = net::bind(key, network).await.map_err(|e| JoinError::Later(e.to_string()))?;
     let target = addr.unwrap_or_else(|| EndpointAddr::new(code.host));
     let (conn, game, ports) = dial(&endpoint, &target, &code.token).await?;
 

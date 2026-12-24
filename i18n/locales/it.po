@@ -1108,6 +1108,14 @@ msgid "Remove from the list"
 msgstr "Togli dalla lista"
 
 #: app/src/guest.rs
+msgid "You can't join yet"
+msgstr "Non puoi ancora entrare"
+
+#: app/src/guest.rs
+msgid "It keeps trying by itself every little while."
+msgstr "Si riprova da solo ogni tanto."
+
+#: app/src/guest.rs
 msgid "Your friend's PC can't be reached"
 msgstr "Il PC del tuo amico non risponde"
 

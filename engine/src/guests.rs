@@ -208,8 +208,9 @@ pub enum GuestPhase {
     Connecting,
     Online,
     Reconnecting,
-    /// The friend's PC cannot be reached; it is retried every now and then.
-    Away(String),
+    /// It could not get in; it is retried every now and then. With a sentence if it is known why, and
+    /// without it, the friend's PC does not answer.
+    Away(Option<String>),
     /// It is not going to be retried.
     Ended(String),
 }
@@ -463,7 +464,8 @@ impl Engine {
                     continue;
                 }
                 Err(JoinError::Denied(reason)) => return show(GuestPhase::Ended(reason)),
-                Err(e) => show(GuestPhase::Away(e.to_string())),
+                Err(JoinError::Later(reason)) => show(GuestPhase::Away(Some(reason))),
+                Err(JoinError::Unreachable | JoinError::Other(_)) => show(GuestPhase::Away(None)),
             }
             tokio::select! {
                 _ = sleep(wait) => {}

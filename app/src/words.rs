@@ -229,7 +229,10 @@ pub fn guest(view: &GuestView, short: bool) -> (Tone, String) {
         (GuestPhase::Reconnecting, _) => {
             tell(Tone::Busy, if short { t!("Reconnecting") } else { t!("The connection was cut off. Connecting again") })
         }
-        (GuestPhase::Away(_), _) => tell(Tone::Off, if short { t!("Offline") } else { t!("Your friend is offline") }),
+        // With a reason it is not that they are missing: the page says what happens.
+        (GuestPhase::Away(why), _) => {
+            tell(Tone::Off, if short || why.is_some() { t!("Offline") } else { t!("Your friend is offline") })
+        }
         (GuestPhase::Ended(_), _) => tell(Tone::Bad, t!("No access")),
         (GuestPhase::Online, None) => tell(Tone::On, t!("Connected")),
         (GuestPhase::Online, Some(news)) => match news.state {
@@ -522,6 +525,30 @@ mod tests {
             told(Why::Failed, &["Create"], &["Trains", "Boats"], 0).1,
             "It seems to be because of Create. Trains and Boats don't work without it. Try another version in Mods."
         );
+    }
+
+    /// Whoever reads that their friend is offline asks them to open bonfire, which may be open.
+    #[test]
+    fn a_friend_is_only_offline_when_they_do_not_answer() {
+        let told = |why: Option<&str>| {
+            let view = GuestView {
+                id: 1,
+                name: "Island".into(),
+                flame: Default::default(),
+                land: Default::default(),
+                game: String::new(),
+                version: String::new(),
+                phase: GuestPhase::Away(why.map(String::from)),
+                news: None,
+                link: None,
+                address: None,
+                sides: vec![],
+                playing: false,
+            };
+            [false, true].map(|short| guest(&view, short).1)
+        };
+        assert_eq!(told(None), ["Your friend is offline", "Offline"]);
+        assert_eq!(told(Some("Their disk is full.")), ["Offline", "Offline"]);
     }
 
     #[test]

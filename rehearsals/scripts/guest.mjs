@@ -97,4 +97,18 @@ await run({ env: { REHEARSAL_FRIEND: '27381', FAKE_WAIT: '1200' } }, async (p, o
   const code = 'juego-' + 'a'.repeat(82);
   await p.type('css:#code', `Come play on “Island”.\n\nOpen bonfire and paste this:\n\n${code}`);
   ok(await p.js(`document.querySelector('#code').value`) === code, 'from the whole message only the code is left');
+  // Their PC answers, but cannot save the access: it is not that they are offline.
+  friendDoes('full');
+  await p.click('A friend\'s server');
+  await p.text('couldn\'t save your access');
+  ok(!(await p.js(`/friend is offline|have bonfire closed/.test(document.body.innerText)`)), 'nobody says that their PC is off');
+  await p.wait(200);
+  await p.shot('25b-guest-not-saved');
+  await checkWidths(p, ok)('not-saved', [320, 414, 1180]);
+  await p.resize(1180, 740);
+  friendDoes('room');
+  await p.wait(300);
+  // It may have got in by itself meanwhile, and then there is no button.
+  await p.js(`[...document.querySelectorAll('button')].find(one => one.innerText.trim() === 'Try again')?.click()`);
+  await p.until(`${state} === 'On, nobody playing' || ${state} === 'Off'`, 'with room, it joins');
 });

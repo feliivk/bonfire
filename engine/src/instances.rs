@@ -2,13 +2,15 @@
 
 use crate::art::Icon;
 use crate::backup::{Survey, Zip, reachable, survey, weigh};
+use crate::detect::Shape;
 use crate::engine::{Engine, check_name};
-use crate::files;
+use crate::files::{self, same_name};
 use crate::profile::Source;
 use crate::properties;
 use crate::server::{Record, Task, What};
 use crate::setup::is_world;
 use crate::tree::MOST;
+use crate::worlds::LEVEL;
 use anyhow::{Context, Result, ensure};
 use i18n::t;
 use std::cell::Cell;
@@ -79,6 +81,17 @@ impl Engine {
                 all.retain(|name| world || !is_world(name, &folder));
             }
             reachable(broken.first())?;
+            // A world can be called like something that is not taken along, or like something an
+            // import leaves out. Without a word, it would be missed on the other PC.
+            let heart = format!("{folder}/{LEVEL}");
+            let arrives = |name: &String| same_name(name, &heart) && Shape::Export.place(&format!("servidor/{name}")).is_some();
+            ensure!(
+                !world || names.iter().any(arrives) || !root.join(&heart).exists(),
+                t!(
+                    "The file would go without the world, because its folder is called “{world}”. Change its name.",
+                    world = folder
+                )
+            );
             ensure!(names.len() < MOST, t!("It has too many files to put them all in a single one."));
             let total = weigh(&root, &names);
             files::check_room(&to, total)?;

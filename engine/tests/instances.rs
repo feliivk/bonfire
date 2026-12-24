@@ -298,6 +298,37 @@ async fn copies_groups_exports_and_brings_back() {
     }
 }
 
+/// Whoever deletes the server afterwards would find out on the other PC.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_with_the_world_does_not_go_without_it() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("export-world"), Folder::new("no-world"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Worlds")).await;
+    let files = engine.server_folder(&id).unwrap();
+    std::fs::create_dir_all(&disk.0).unwrap();
+    let to = disk.0.join("Worlds.zip");
+    // The export leaves out the first two, and an import the others.
+    for folder in ["cache", "versions", "backups", "simplebackups"] {
+        engine.set_property(&id, "level-name", Value::Text(folder.into())).unwrap();
+        // One that has no world yet has nothing to lose.
+        engine.export(&id, &to, true).await.unwrap();
+        std::fs::remove_file(&to).unwrap();
+        put(&files, &format!("{folder}/level.dat"), "realm");
+        let error = explain(&engine.export(&id, &to, true).await.unwrap_err());
+        assert!(error.contains(&format!("its folder is called “{folder}”. Change its name")), "{error}");
+        assert_eq!(std::fs::read_dir(&disk.0).unwrap().count(), 0, "leaves nothing half done");
+        // Without the world, that is what was asked for.
+        engine.export(&id, &to, false).await.unwrap();
+        std::fs::remove_file(&to).unwrap();
+    }
+    // With any other name it goes, and it arrives.
+    engine.set_property(&id, "level-name", Value::Text("backups of mine".into())).unwrap();
+    put(&files, "backups of mine/level.dat", "realm");
+    engine.export(&id, &to, true).await.unwrap();
+    assert_eq!(unpacked(&to, "servidor/backups of mine/level.dat"), b"realm");
+    engine.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn sets_up_a_modrinth_modpack_and_one_arriving_in_downloads() {
     let (origin, home, down) = (Origin::start(0, Duration::ZERO).await, Folder::new("packs"), Folder::new("descargas"));

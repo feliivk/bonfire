@@ -4084,6 +4084,10 @@ msgid "Save it outside the server's folder."
 msgstr "Salve fora da pasta do servidor."
 
 #: engine/src/instances.rs
+msgid "The file would go without the world, because its folder is called “{world}”. Change its name."
+msgstr "O arquivo iria sem o mundo, porque a pasta dele se chama “{world}”. Mude o nome."
+
+#: engine/src/instances.rs
 msgid "It has too many files to put them all in a single one."
 msgstr "Tem arquivos demais para colocar todos em um só."
 

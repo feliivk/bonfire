@@ -200,6 +200,8 @@ summary::marker { color: var(--color-muted); }
 }
 .spark[data-out] { filter: grayscale(1); opacity: 0.38; }
 .spark[data-out] div { animation: none; }
+/* The fires of the list are the servers'. Next to the name, one more looks like another of them. */
+.brand .spark { display: none; }
 
 @keyframes burn { to { transform: translateX(-100%); } }
 
@@ -1262,6 +1264,7 @@ button.hit { cursor: pointer; transition: background-color var(--dur-hover) var(
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .rail { flex-direction: row; align-items: center; gap: var(--space-xs); padding: 0 var(--space-xs); min-width: 0; }
   .brand { min-height: var(--control); margin: 0; padding: var(--space-xs) var(--space-sm); }
+  .brand .spark { display: block; }
   .place-home { grid-template-columns: 1.5rem; margin: 0; }
   .place-home strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .rail-lists section { display: flex; gap: var(--space-2xs); }

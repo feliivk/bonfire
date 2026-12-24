@@ -98,6 +98,11 @@ async fn go(engine: &Engine, other: &Engine, kind: &str, wanted: &str) -> Result
     engine.start(&id).await?;
     settle(Phase::On, 400).await?;
     said("on");
+    // That is what decides whether a friend gets to its map, and Java opens its ports its own way.
+    let pid = view()?.record.process.context("its program was not noted down")?.pid;
+    ensure!(tunnel::is_answered_by(port, &[pid]) == Some(true), "what is on its port does not seem to be the server");
+    ensure!(tunnel::is_answered_by(port, &[std::process::id()]) == Some(false), "anybody passes for the server");
+    said("what is on its port is that server");
     let backup = Instant::now();
     engine.backup(&id).await.context("the backup with the server on")?;
     said(&format!("backup made with the server on, in {:.1} s", backup.elapsed().as_secs_f32()));

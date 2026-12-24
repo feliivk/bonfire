@@ -195,7 +195,11 @@ struct Inner {
     requests: mpsc::Sender<Request>,
     /// Whether what friends ask for reaches the ports.
     open: AtomicBool,
+    check: Option<Check>,
 }
+
+/// Whether what answers on a TCP port right now is for friends. It may take a moment.
+pub type Check = Arc<dyn Fn(Port) -> bool + Send + Sync>;
 
 pub struct Host {
     inner: Arc<Inner>,
@@ -205,6 +209,17 @@ pub struct Host {
 
 impl Host {
     pub async fn start(game: &str, ports: Vec<Port>, store: Store, network: Network) -> Result<Host> {
+        Host::start_checking(game, ports, store, network, None).await
+    }
+
+    /// Asks `check` each time a friend reaches a port. Another program could be on it.
+    pub async fn start_checking(
+        game: &str,
+        ports: Vec<Port>,
+        store: Store,
+        network: Network,
+        check: Option<Check>,
+    ) -> Result<Host> {
         count(&ports)?;
         let endpoint = net::bind(store.secret.clone(), network).await?;
         let (requests, inbox) = mpsc::channel(32);
@@ -218,6 +233,7 @@ impl Host {
             news: watch::Sender::default(),
             requests,
             open: AtomicBool::new(true),
+            check,
         });
         let accept = tokio::spawn({
             let inner = inner.clone();
@@ -405,8 +421,9 @@ impl Inner {
                 tokio::time::sleep(pace.wait(Instant::now())).await;
                 let ports = if self.open.load(Ordering::Relaxed) { ports.clone() } else { vec![] };
                 let ask = Ask { friend: invite.name.clone(), requests: self.requests.clone() };
+                let check = self.check.clone();
                 tokio::spawn(async move {
-                    let _ = forward_tcp(&ports, source, ask, send, recv).await;
+                    let _ = forward_tcp(&ports, check, source, ask, send, recv).await;
                 });
             }
         };
@@ -521,7 +538,14 @@ fn tcp_from(source: Ipv4Addr) -> io::Result<TcpSocket> {
     Ok(socket)
 }
 
-async fn forward_tcp(ports: &[Port], source: Ipv4Addr, ask: Ask, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
+async fn forward_tcp(
+    ports: &[Port],
+    check: Option<Check>,
+    source: Ipv4Addr,
+    ask: Ask,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) -> Result<()> {
     let mut number = [0u8; 2];
     timeout(HANDSHAKE, recv.read_exact(&mut number)).await??;
     let port = Port { proto: Proto::Tcp, number: u16::from_be_bytes(number) };
@@ -541,6 +565,13 @@ async fn forward_tcp(ports: &[Port], source: Ipv4Addr, ask: Ask, mut send: SendS
             bail!("the game server does not answer");
         }
     };
+    // Already connected and with nothing sent: before, whoever was there could change in between.
+    if let Some(check) = check
+        && !tokio::task::spawn_blocking(move || check(port)).await?
+    {
+        let _ = send.reset(CLOSE_HOST_OFF.into());
+        bail!("what is on that port is not for friends");
+    }
     game.set_nodelay(true)?;
     tokio::io::copy_bidirectional(&mut game, &mut tokio::io::join(recv, send)).await?;
     Ok(())

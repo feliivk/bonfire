@@ -821,6 +821,50 @@ async fn going_from_one_server_to_another_keeps_the_map() {
     engine.shutdown().await;
 }
 
+/// Its configuration says where its map is, but who is there is another program: the mod could not
+/// open it, or has it turned off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_friend_does_not_get_to_what_the_server_did_not_open() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps-own"), Folder::new("maps-own-friend"));
+    let me = open(&home.0, &origin).await.unwrap();
+    let number = port();
+    let id = with_map(&me, "One", number).await;
+    let files = me.server_folder(&id).unwrap();
+    put(&files, "plugins/BlueMap/webserver.conf", format!("port: {number}\n"));
+    std::fs::remove_file(files.join("map.txt")).unwrap();
+    let code = me.invite(&id, "Ana").await.unwrap();
+    let ana = open(&away.0, &origin).await.unwrap();
+    ana.join_at(&code, me.host_addr(&id)).unwrap();
+    // On a single PC she could take the port of the game right before the server opens it.
+    until(&ana, "the connection", |s| s.guests[0].news.is_some()).await;
+    turn(&me, &id, true).await;
+    let shared = until(&ana, "the map", |s| s.guests[0].sides.iter().any(|side| side.page.is_some())).await;
+    let page = shared.guests[0].sides[0].page.clone().unwrap();
+
+    let other = tokio::net::TcpListener::bind(("127.0.0.1", number)).await.unwrap();
+    let private = tokio::spawn(async move {
+        while let Ok((mut visit, _)) = other.accept().await {
+            let mut told = [0; 100];
+            if visit.read(&mut told).await.is_ok_and(|many| many > 0) {
+                return "a friend got there";
+            }
+        }
+        "nobody"
+    });
+    let number = page.rsplit(':').next().unwrap().parse::<u16>().unwrap();
+    for _ in 0..3 {
+        let mut visit = TcpStream::connect(("127.0.0.1", number)).await.unwrap();
+        let _ = visit.write_all(b"hello").await;
+        let mut said = vec![];
+        let _ = timeout(LIMIT, visit.read_to_end(&mut said)).await.expect("it is left waiting");
+        assert_eq!(said, b"");
+    }
+    assert!(!private.is_finished(), "nothing of hers arrives");
+    private.abort();
+    me.shutdown().await;
+    ana.shutdown().await;
+}
+
 /// The first time, a server says which port its map uses once it is already on. Another one that was
 /// left without its own may have opened it.
 #[tokio::test(flavor = "multi_thread")]

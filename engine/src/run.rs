@@ -23,7 +23,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufRead
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
-use tunnel::{Host, Port, Proto, Store};
+use tunnel::{Check, Host, Port, Proto, Store};
 
 /// More crashes than this in an hour and it stops turning it on by itself.
 const FALLS: usize = 3;
@@ -759,7 +759,9 @@ impl Engine {
             return open.set_ports(ports);
         }
         let store = Store::open(&server.dir.join("amigos.json"))?;
-        let mut host = Host::start(&record.name, ports, store, self.0.network).await?;
+        let own = Arc::downgrade(server);
+        let check: Check = Arc::new(move |port| own.upgrade().is_some_and(|server| is_its_own(&server, port)));
+        let mut host = Host::start_checking(&record.name, ports, store, self.0.network, Some(check)).await?;
         host.set_open(server.state().running());
         if let Some(mut requests) = host.take_requests() {
             let (engine, server) = (self.clone(), server.clone());
@@ -856,6 +858,41 @@ fn clash(rival: &Server, side: &Side, number: u16) -> String {
     )
 }
 
+/// Whether what answers on that port is this server. The ones its mods open always use the same
+/// number, and whatever is noted down about them can be wrong: another server may have got there
+/// first, or this one may never have opened it.
+fn is_its_own(server: &Server, port: Port) -> bool {
+    let record = server.record();
+    let game = server.state().launched.as_ref().map(|launched| launched.port);
+    if port.number == record.port || Some(port.number) == game {
+        return true;
+    }
+    let Some(process) = record.process else { return false };
+    // Where it can be known, not knowing it is a no.
+    let unknown = cfg!(not(any(windows, target_os = "linux")));
+    let answers = |programs: &[u32]| tunnel::is_answered_by(port.number, programs).unwrap_or(unknown);
+    // Whoever chose their own Java may have chosen something that opens it.
+    answers(&[process.pid]) || answers(&descendants(process.pid))
+}
+
+/// The programs that one opened, and the ones those opened.
+fn descendants(pid: u32) -> Vec<u32> {
+    let Ok(mut system) = System::new() else { return vec![] };
+    // Linux would also list each thread, and Java has hundreds.
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().without_tasks());
+    let mut all = vec![Pid::from_u32(pid)];
+    let mut at = 0;
+    while let Some(parent) = all.get(at).copied() {
+        let born = system.process(parent).map(|p| p.start_time());
+        // Windows reuses the numbers: whoever is older than its parent is not its child.
+        let of = |p: &&sysinfo::Process| p.parent() == Some(parent) && Some(p.start_time()) >= born;
+        let more: Vec<Pid> = system.processes().values().filter(of).map(|p| p.pid()).filter(|p| !all.contains(p)).collect();
+        all.extend(more);
+        at += 1;
+    }
+    all.into_iter().skip(1).map(Pid::as_u32).collect()
+}
+
 fn leave_out(server: &Server, number: u16, why: &str) {
     let mut state = server.state();
     if !state.taken.contains(&number) {
@@ -949,6 +986,17 @@ mod tests {
             assert!(!eye.tired(7), "round {turn}");
         }
         std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn knows_which_programs_another_one_opened() {
+        let me = Pid::from_u32(std::process::id());
+        let mut system = System::new().unwrap();
+        system.refresh_processes_specifics(ProcessesToUpdate::Some(&[me]), true, ProcessRefreshKind::nothing());
+        let parent = system.process(me).unwrap().parent().unwrap().as_u32();
+        let found = descendants(parent);
+        assert!(found.contains(&me.as_u32()) && !found.contains(&parent), "{found:?}");
+        assert!(!descendants(me.as_u32()).contains(&parent));
     }
 
     #[test]

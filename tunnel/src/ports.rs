@@ -85,42 +85,122 @@ fn table(ask: impl Fn(*mut std::ffi::c_void, &mut u32) -> u32) -> Option<Vec<u32
 /// cannot be known.
 #[cfg(windows)]
 pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
-    use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_CONNECTIONS};
-    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
-    let rows = |family: u16, wide: usize| {
-        // SAFETY: `bytes` is the size of what there is in `into`, and Windows writes no more.
-        let ask = |into, bytes: &mut u32| unsafe {
-            GetExtendedTcpTable(into, bytes, 0, family.into(), TCP_TABLE_OWNER_PID_CONNECTIONS, 0)
-        };
-        let table = table(ask)?;
-        let many = table.first().map_or(0, |n| *n as usize);
-        Some(table.get(1..)?.chunks_exact(wide).take(many).map(<[u32]>::to_vec).collect::<Vec<_>>())
-    };
-    let number = |cell: u32| u16::from_be(cell as u16);
-    let bytes = |cells: &[u32]| cells.iter().flat_map(|part| part.to_ne_bytes()).collect::<Vec<u8>>();
+    use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_CONNECTIONS;
     let from = SocketAddr::new(from.ip().to_canonical(), from.port());
-    // Each row is 32-bit numbers. In IPv4: state, IP and port here, IP and port there, and the
-    // program. In IPv6: IP here (4), zone and port; IP there (4), zone and port; state and program.
-    let narrow = rows(AF_INET, 6)?.into_iter().any(|row| {
-        let there = <[u8; 4]>::try_from(bytes(&row[3..4])).map(IpAddr::from);
-        number(row[2]) == port && number(row[4]) == from.port() && there == Ok(from.ip())
-    });
-    let wide = rows(AF_INET6, 14)?.into_iter().any(|row| {
-        let there = <[u8; 16]>::try_from(bytes(&row[6..10])).map(|ip| IpAddr::from(ip).to_canonical());
-        number(row[5]) == port && number(row[11]) == from.port() && there == Ok(from.ip())
-    });
-    Some(narrow || wide)
+    Some(tcp_table(TCP_TABLE_OWNER_PID_CONNECTIONS)?.iter().any(|row| row.here.port() == port && row.there == from))
 }
 
 #[cfg(target_os = "linux")]
 pub fn is_connected(port: u16, from: SocketAddr) -> Option<bool> {
     let from = SocketAddr::new(from.ip().to_canonical(), from.port());
+    Some(tcp_lines()?.iter().filter_map(|line| ends(line)).any(|(here, there)| here.port() == port && there == from))
+}
+
+/// Whether what answers at 127.0.0.1 on that port is one of those programs, as far as the system
+/// lets it be seen. `None` if it does not say who answers.
+#[cfg(windows)]
+pub fn is_answered_by(port: u16, programs: &[u32]) -> Option<bool> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_LISTENER;
+    let table = tcp_table(TCP_TABLE_OWNER_PID_LISTENER)?;
+    let doors = table.iter().filter(|row| row.here.port() == port).map(|row| (row.here.ip(), row.program));
+    let owners = reached(&doors.collect::<Vec<_>>());
+    Some(!owners.is_empty() && owners.iter().all(|owner| programs.contains(owner)))
+}
+
+/// Linux gives each open door a number and does not say whose it is: each program has the ones it
+/// opened among its files.
+#[cfg(target_os = "linux")]
+pub fn is_answered_by(port: u16, programs: &[u32]) -> Option<bool> {
+    let lines = tcp_lines()?;
+    let doors = lines.iter().filter_map(|line| door(line)).filter(|(here, _)| here.port() == port);
+    let doors = reached(&doors.map(|(here, number)| (here.ip(), number)).collect::<Vec<_>>());
+    let mut own = vec![];
+    for program in programs {
+        // One that has closed has none, and those of a program with more permissions are not shown.
+        let Ok(files) = std::fs::read_dir(format!("/proc/{program}/fd")) else { continue };
+        own.extend(files.flatten().filter_map(|file| std::fs::read_link(file.path()).ok()));
+    }
+    let is_own = |number: &u64| own.iter().any(|file| file.as_os_str() == format!("socket:[{number}]").as_str());
+    Some(!doors.is_empty() && doors.iter().all(is_own))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn is_answered_by(_: u16, _: &[u32]) -> Option<bool> {
+    None
+}
+
+/// Of all the doors open on one port, the ones someone calling at 127.0.0.1 reaches: whoever asked
+/// for that address goes before whoever asked for all of them.
+#[cfg(any(windows, target_os = "linux", test))]
+fn reached<T: Copy>(doors: &[(IpAddr, T)]) -> Vec<T> {
+    let turn = |ip: IpAddr| match ip {
+        IpAddr::V4(Ipv4Addr::LOCALHOST) => Some(0),
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED) => Some(1),
+        IpAddr::V6(Ipv6Addr::UNSPECIFIED) => Some(2),
+        _ => None,
+    };
+    let first = doors.iter().filter_map(|(ip, _)| turn(*ip)).min();
+    doors.iter().filter(|(ip, _)| first.is_some() && turn(*ip) == first).map(|(_, whose)| *whose).collect()
+}
+
+/// A row of the Windows list of connections.
+#[cfg(windows)]
+struct Row {
+    here: SocketAddr,
+    there: SocketAddr,
+    program: u32,
+}
+
+#[cfg(windows)]
+fn tcp_table(class: i32) -> Option<Vec<Row>> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::GetExtendedTcpTable;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+    let rows = |family: u16, wide: usize| {
+        // SAFETY: `bytes` is the size of what there is in `into`, and Windows writes no more.
+        let ask = |into, bytes: &mut u32| unsafe { GetExtendedTcpTable(into, bytes, 0, family.into(), class, 0) };
+        let table = table(ask)?;
+        let many = table.first().map_or(0, |n| *n as usize);
+        Some(table.get(1..)?.chunks_exact(wide).take(many).map(<[u32]>::to_vec).collect::<Vec<_>>())
+    };
+    let number = |cell: u32| u16::from_be(cell as u16);
+    let narrow = |ip: u32, port: u32| SocketAddr::new(IpAddr::from(ip.to_ne_bytes()), number(port));
+    let wide = |ip: &[u32], port: u32| {
+        let mut bytes = [0; 16];
+        bytes.as_chunks_mut::<4>().0.iter_mut().zip(ip).for_each(|(into, part)| *into = part.to_ne_bytes());
+        SocketAddr::new(IpAddr::from(bytes).to_canonical(), number(port))
+    };
+    // Each row is 32-bit numbers. In IPv4: state, IP and port here, IP and port there, and the
+    // program. In IPv6: IP here (4), zone and port; IP there (4), zone and port; state and program.
+    let mut all: Vec<Row> = rows(AF_INET, 6)?
+        .iter()
+        .map(|row| Row { here: narrow(row[1], row[2]), there: narrow(row[3], row[4]), program: row[5] })
+        .collect();
+    all.extend(rows(AF_INET6, 14)?.iter().map(|row| Row {
+        here: wide(&row[..4], row[5]),
+        there: wide(&row[6..10], row[11]),
+        program: row[13],
+    }));
+    Some(all)
+}
+
+/// The list Linux makes of its connections.
+#[cfg(target_os = "linux")]
+fn tcp_lines() -> Option<Vec<String>> {
     let tables = ["/proc/net/tcp", "/proc/net/tcp6"].map(|table| std::fs::read_to_string(table).ok());
     // The first is always there. Without IPv6 the other is missing, and then nobody comes in that
     // way.
     tables[0].as_ref()?;
-    let mut all = tables.iter().flatten().flat_map(|table| table.lines().filter_map(ends));
-    Some(all.any(|(here, there)| here.port() == port && there == from))
+    Some(tables.iter().flatten().flat_map(|table| table.lines().map(String::from)).collect())
+}
+
+/// Where someone waits for others to call, and the number of that door.
+#[cfg(any(target_os = "linux", test))]
+fn door(line: &str) -> Option<(SocketAddr, u64)> {
+    let mut cells = line.split_ascii_whitespace().skip(3);
+    // State 0A is listening.
+    let listens = cells.next()? == "0A";
+    let number = cells.nth(5)?.parse().ok()?;
+    listens.then_some((ends(line)?.0, number))
 }
 
 /// The two ends of a connection, in the list Linux makes: `0: 0100007F:63DD 0100007F:A1B2 01 …`.
@@ -213,6 +293,51 @@ mod tests {
         let line = format!("   2: {mapped}:63DD 00000000000000000000000001000000:A1B2 06 00000000:00000000");
         assert_eq!(read(&line).as_deref(), Some("127.0.0.1:25565 [::1]:41394"));
         for odd in ["  sl  local_address rem_address   st tx_queue rx_queue", "", "1: 0100007F 0100007F:1", "1: ñ100007:63DD x:1"]
+        {
+            assert_eq!(read(odd), None, "{odd}");
+        }
+    }
+
+    #[tokio::test]
+    async fn knows_which_program_answers() {
+        let door = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = door.local_addr().unwrap().port();
+        // One that is always there, and that does not let itself be looked at.
+        let (me, other) = (std::process::id(), if cfg!(windows) { 4 } else { 1 });
+        if !cfg!(any(windows, target_os = "linux")) {
+            assert_eq!(is_answered_by(port, &[me]), None);
+            return;
+        }
+        assert_eq!(is_answered_by(port, &[me]), Some(true));
+        assert_eq!(is_answered_by(port, &[u32::MAX, other, me]), Some(true));
+        assert_eq!(is_answered_by(port, &[]), Some(false));
+        assert_eq!(is_answered_by(port, &[other]), Some(false), "it is somebody else's");
+        // Being connected to it is not having it.
+        let _visit = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+        drop(door);
+        assert_eq!(is_answered_by(port, &[me]), Some(false), "nobody is there any more");
+    }
+
+    #[test]
+    fn whoever_asked_for_the_address_answers_first() {
+        let doors =
+            |ips: &[&str]| ips.iter().enumerate().map(|(n, ip)| (ip.parse().unwrap(), n)).collect::<Vec<(IpAddr, usize)>>();
+        assert_eq!(reached(&doors(&["0.0.0.0", "127.0.0.1", "::"])), [1]);
+        assert_eq!(reached(&doors(&["::", "0.0.0.0", "::1"])), [1]);
+        assert_eq!(reached(&doors(&["::", "192.168.1.2", "::1"])), [0]);
+        assert_eq!(reached(&doors(&["0.0.0.0", "0.0.0.0"])), [0, 1], "one of the two, and there is no knowing which");
+        assert_eq!(reached(&doors(&["192.168.1.2", "::1"])), [0; 0]);
+    }
+
+    #[test]
+    fn understands_the_doors_of_linux() {
+        let read = |line: &str| door(line).map(|(here, number)| format!("{here} {number}"));
+        let line =
+            "   0: 00000000:1FA4 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4711 1 0 100 0 0 10 0";
+        assert_eq!(read(line).as_deref(), Some("0.0.0.0:8100 4711"));
+        assert_eq!(read(&line.replace(" 0A ", " 01 ")), None, "that one is a visit");
+        for odd in
+            ["  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode", "", "0: 1 2 0A"]
         {
             assert_eq!(read(odd), None, "{odd}");
         }

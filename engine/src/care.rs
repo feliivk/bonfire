@@ -367,7 +367,7 @@ impl Engine {
     /// Goes back to a backup. First it saves what there is now, just in case; if that cannot be
     /// done, the error is [`NotSaved`]. With `anyway` it carries on. What did not fit in that
     /// backup is not deleted: the current content stays whole in a separate folder, and it says
-    /// which.
+    /// which. Nor is what the chosen one could not read, which stays where it is.
     pub async fn restore(&self, id: &str, file: &str, anyway: bool) -> Result<Option<PathBuf>> {
         let server = self.server(id)?;
         let _busy = self.reserve(&server)?;
@@ -410,10 +410,11 @@ impl Engine {
         let (root, stays) = (server.files(), game.uncopied());
         let settle = move || renew::accept_world(&one, &game, also);
         let done = tokio::task::spawn_blocking(move || backup::restore(&archive, &root, &stays, !whole, &settle));
-        let Restored { aside, odd } = done.await??;
+        let Restored { aside, odd, lacking } = done.await??;
         // It is already done: failing to record it only costs another backup later on.
         if let Ok(Some(print)) = self.print(server).await
             && odd.is_empty()
+            && !lacking
         {
             server.mark(|r| r.same = Some(Same { copy: file.into(), print }));
         }

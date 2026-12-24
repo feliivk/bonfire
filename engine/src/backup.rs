@@ -186,6 +186,16 @@ pub(crate) fn survey(root: &Path, exclude: &[String]) -> Result<Survey> {
     Ok(out)
 }
 
+/// What a backup lacks. It goes in the comment of its zip: one more file inside would end up in the
+/// server of whoever restores it with an older version.
+#[derive(Default, Serialize, Deserialize)]
+struct Lacks {
+    /// Those that would not be read.
+    missed: Vec<String>,
+    /// There were so many that they did not fit, and which ones is not known.
+    more: bool,
+}
+
 /// A half-written zip.
 pub(crate) struct Zip {
     out: ZipWriter<BufWriter<File>>,
@@ -262,6 +272,15 @@ impl Zip {
             left.extend(self.take(file, &root.join(file), on)?.map(|e| (file, e)));
         }
         Ok(left)
+    }
+
+    /// Notes what could not be added.
+    fn lacks(&mut self, missed: &[String]) -> Result<()> {
+        let mut note = serde_json::to_vec(&Lacks { missed: missed.into(), more: false })?;
+        if note.len() > u16::MAX.into() {
+            note = serde_json::to_vec(&Lacks { missed: vec![], more: true })?;
+        }
+        Ok(self.out.set_raw_comment(note.into())?)
     }
 
     /// Adds a file that cannot be missing.
@@ -415,7 +434,8 @@ pub fn create(
             }
             missed.borrow_mut().push(file.clone());
         }
-        Ok(())
+        let missed = missed.borrow();
+        if missed.is_empty() { Ok(()) } else { zip.lacks(&missed) }
     };
     Zip::write(&dest.join(&name), fill).context(t!("Couldn't make the backup"))?;
     Ok(Made { file: name, missed: missed.into_inner() })
@@ -520,24 +540,32 @@ pub struct Restored {
     pub aside: Option<PathBuf>,
     /// Those with a name Windows does not allow, which were left out.
     pub odd: Vec<String>,
+    /// The backup did not hold everything there was when it was made.
+    pub lacking: bool,
 }
 
-/// Replaces the server's content with the backup's. What `stays` says is left as it is. If anything
-/// fails, it goes back to the previous state.
+/// Replaces the server's content with the backup's. What `stays` says is left as it is, and so is
+/// what the backup says it lacks: here it may be the only one there is. If anything fails, it goes
+/// back to the previous state.
 ///
-/// With `keep`, the previous content is not deleted. `settle` runs with the backup's content
-/// already in place, and if it fails it also goes back.
+/// With `keep`, the previous content is not deleted: all of it goes to another folder. `settle` runs
+/// with the backup's content already in place, and if it fails it also goes back.
 pub fn restore(archive: &Path, root: &Path, stays: &[String], keep: bool, settle: &dyn Fn() -> Result<()>) -> Result<Restored> {
     recover(root)?;
     for at in Steps::both(root) {
         ensure!(!at.old.exists(), t!("Another program is using {path}. Close it and try again.", path = at.old.display()));
     }
-    let at = Steps::of(root, keep);
+    let mut zip = ZipArchive::new(BufReader::new(File::open(archive)?)).context(t!("The backup is damaged"))?;
+    // Older ones say nothing, and another program may have left a comment of its own.
+    let lacks: Lacks = serde_json::from_slice(zip.comment()).unwrap_or_default();
+    let at = Steps::of(root, keep || lacks.more);
     // Anything left over from another time would mix with this one's.
     discard(&at.fresh)?;
-    let mut zip = ZipArchive::new(BufReader::new(File::open(archive)?)).context(t!("The backup is damaged"))?;
     check_room(root, zip.decompressed_size().map_or(0, |size| size as u64)).context(t!("Couldn't restore the backup"))?;
-    let stays = |name: &str| excluded(name, stays);
+    let plain = |name: &str| if cfg!(windows) { name.to_lowercase() } else { name.to_string() };
+    let lacking = lacks.more || !lacks.missed.is_empty();
+    let missed: HashSet<String> = lacks.missed.iter().filter(|_| !at.keep).map(|name| plain(name)).collect();
+    let stays = |name: &str| excluded(name, stays) || !missed.is_empty() && missed.contains(&plain(name));
     let odd = match unpack(&mut zip, &at.fresh, &stays) {
         Ok(odd) => odd,
         Err(e) => {
@@ -554,7 +582,7 @@ pub fn restore(archive: &Path, root: &Path, stays: &[String], keep: bool, settle
         ))?;
         return Err(e.context(t!("Couldn't restore it. Everything stayed as it was.")));
     }
-    Ok(Restored { aside: at.finish(), odd })
+    Ok(Restored { aside: at.finish(), odd, lacking })
 }
 
 /// Extracts the backup to a folder, except what `stays` says: older ones also carried who can join.
@@ -745,9 +773,64 @@ mod tests {
         Zip::write(&dest.join(name), |zip| old.iter().try_for_each(|(file, text)| zip.bytes(file, text.as_bytes()))).unwrap();
         let stays = ["ops.json", "banned-players.json"].map(String::from);
         let done = back(&dest, &root, &stays).unwrap();
-        assert_eq!(done, Restored { aside: None, odd: vec!["world/datapacks/x/aux.lua".into()] });
+        assert_eq!(done, Restored { odd: vec!["world/datapacks/x/aux.lua".into()], ..Restored::default() });
         let all = ["world/level.dat", "ops.json", "banned-players.json"].map(|f| read(&root, f).unwrap());
         assert_eq!(all, ["yesterday", "nobody", "Luis"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Restores, over what there is today, a backup with yesterday's world whose zip says that.
+    fn over_today(dir: &Path, say: impl FnOnce(&mut Zip) -> Result<()>) -> (PathBuf, Restored) {
+        let (root, dest) = (dir.join("servidor"), dir.join("copias"));
+        discard(dir).unwrap();
+        for file in ["world/level.dat", "world/data/idle.lock", "plugins/x*.db", "plugins/xyz.db"] {
+            if !cfg!(windows) || !file.contains('*') {
+                write(&root, file, "today");
+            }
+        }
+        std::fs::create_dir_all(&dest).unwrap();
+        let fill = |zip: &mut Zip| {
+            zip.bytes("world/level.dat", b"yesterday")?;
+            say(zip)
+        };
+        Zip::write(&dest.join("2026-12-01_10-00-00_manual_26.3.zip"), fill).unwrap();
+        let done = back(&dest, &root, &[]).unwrap();
+        assert_eq!(read(&root, "world/level.dat").as_deref(), Some("yesterday"));
+        (root, done)
+    }
+
+    #[test]
+    fn what_a_backup_says_it_lacks_stays_where_it_is() {
+        let dir = temp("lacks");
+        let said = ["world/data/idle.lock", "plugins/x*.db", "plugins/gone.db"].map(String::from);
+        let (root, done) = over_today(&dir, |zip| zip.lacks(&said));
+        assert_eq!(done, Restored { lacking: true, ..Restored::default() });
+        assert_eq!(read(&root, "world/data/idle.lock").as_deref(), Some("today"));
+        // A name is a name, even if it has an asterisk.
+        assert_eq!((root.join("plugins/x*.db").exists(), root.join("plugins/xyz.db").exists()), (!cfg!(windows), false));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "leaves no folders half done");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The comment of a zip holds 64 KB. Without knowing which ones, nothing is deleted.
+    #[test]
+    fn if_it_lacks_too_many_everything_is_set_aside() {
+        let dir = temp("lacks-many");
+        let many: Vec<String> = (0..5000).map(|n| format!("plugins/map/{n}.db")).collect();
+        let (root, done) = over_today(&dir, |zip| zip.lacks(&many));
+        assert!(done.lacking && !root.join("world/data").exists());
+        assert_eq!(read(&done.aside.unwrap(), "world/data/idle.lock").as_deref(), Some("today"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_comment_that_is_not_ours_changes_nothing() {
+        let dir = temp("comments");
+        let ours = serde_json::to_vec(&Lacks { missed: vec!["world/data/idle.lock".into()], more: false }).unwrap();
+        for comment in [&b""[..], b"Made with another program", b"{}", b"[1]", b"\xff\x00", &ours[..ours.len() - 3]] {
+            let (root, done) = over_today(&dir, |zip| Ok(zip.out.set_raw_comment(comment.into())?));
+            assert_eq!((done, root.join("world/data").exists()), (Restored::default(), false), "{comment:?}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

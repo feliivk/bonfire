@@ -711,4 +711,55 @@ mod tests {
         assert_eq!(store.invites.len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    /// The next day everything about who gets in comes back from the file.
+    #[test]
+    fn an_invite_is_still_for_one_pc_after_reopening() {
+        let dir = std::env::temp_dir().join(format!("tunnel-again-{}", std::process::id()));
+        let again = || Store::open(&dir.join("amigos.json")).unwrap();
+        let (hers, other) = (SecretKey::generate().public(), SecretKey::generate().public());
+        let enter = |store: &mut Store, token, device| store.authenticate(token, device).map(|invite| invite.name);
+        let mut store = again();
+        let host = store.secret.public();
+        let [ana, luis] = ["Ana", "Luis"].map(|name| store.invite(name).unwrap().token);
+        assert_eq!(enter(&mut store, &ana, hers), Ok("Ana".into()));
+
+        let mut store = again();
+        assert_eq!(store.secret.public(), host, "the codes already handed out look for this one");
+        assert_eq!(enter(&mut store, &ana, other), Err(REFUSALS[1].0.into()));
+        assert_eq!(enter(&mut store, &ana, hers), Ok("Ana".into()));
+        assert_eq!(enter(&mut store, &luis, other), Ok("Luis".into()), "nobody had used it");
+
+        store.invites.retain(|invite| invite.name != "Ana");
+        store.save().unwrap();
+        let mut store = again();
+        assert_eq!(enter(&mut store, &ana, hers), Err(REFUSALS[0].0.into()), "it does not come back to life");
+        assert_eq!(enter(&mut store, &luis, hers), Err(REFUSALS[1].0.into()));
+        assert_eq!(enter(&mut store, &luis, other), Ok("Luis".into()));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// As 0.3.9 wrote it. The library of the keys decides their shape: if it changed, no code
+    /// handed out before would work.
+    #[test]
+    fn the_file_of_an_earlier_version_is_understood() {
+        let dir = std::env::temp_dir().join(format!("tunnel-before-{}", std::process::id()));
+        let (secret, ana, luis) = ([7u8; 32], [1u8; 16], [2u8; 16]);
+        let known = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
+        let written = format!(
+            r#"{{ "secret": {secret:?}, "invites": [
+                {{ "name": "Ana", "token": {ana:?}, "slot": 1, "device": "{known}" }},
+                {{ "name": "Luis", "token": {luis:?}, "slot": 3, "device": null }}
+            ] }}"#
+        );
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("amigos.json"), written).unwrap();
+        let mut store = Store::open(&dir.join("amigos.json")).unwrap();
+        assert_eq!(store.secret.public().to_string(), known);
+        let (hers, other) = (SecretKey::from_bytes(&secret).public(), SecretKey::generate().public());
+        assert_eq!(store.authenticate(&ana, other).err(), Some(REFUSALS[1].0.into()));
+        assert_eq!(store.authenticate(&ana, hers).unwrap().slot, 1);
+        assert_eq!(store.authenticate(&luis, other).unwrap().slot, 3, "it was still free");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

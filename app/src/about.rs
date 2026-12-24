@@ -121,7 +121,8 @@ pub fn About() -> Element {
                                     li { key: "{i}", "{note}" }
                                 }
                             }
-                            if !off.is_empty() {
+                            // Elsewhere only the page opens, and nothing is turned off.
+                            if cfg!(windows) && !off.is_empty() {
                                 p { class: "small muted", "{off}" }
                             }
                         }

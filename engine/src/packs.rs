@@ -3,11 +3,11 @@
 use crate::addons;
 use crate::detect::{Found, Shape, jars, pretty};
 use crate::engine::Engine;
-use crate::files::{check_room, inside, slug};
+use crate::files::{check_room, inside, same_name, slug};
 use crate::http::{Download, Hash, site};
 use crate::profile::{Kind, Profile, Source};
 use crate::server::{Advanced, PackInfo, Server, usual_world};
-use crate::setup::Place;
+use crate::setup::{Place, strangers};
 use crate::tree::Tree;
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
@@ -276,6 +276,9 @@ impl Engine {
     pub(crate) async fn unpack(&self, server: &Arc<Server>, tree: Tree, pack: Pack, place: Place) -> Result<()> {
         let Place { root, mods, loaders } = place;
         let folder = mods.context(t!("That modpack needs a server with mods."))?;
+        let people = strangers(self.game(&server.record().game)?);
+        // Whoever made it does not decide who is in charge here.
+        let goes = move |to: &str| !people.iter().any(|file| same_name(file, to));
         let mut items = vec![];
         // Tests put the files on a site of their own.
         let own = site(&self.0.sources.at.modrinth);
@@ -286,16 +289,22 @@ impl Engine {
                 t!("The modpack wants to download something from {host}, and that is not allowed.")
             );
             let path = inside(path).with_context(|| t!("The modpack comes with a path that is not safe: {path}"))?;
-            items.push((download.clone(), root.join(path)));
+            // Joined again, `ops.json/.` is `ops.json`.
+            let path: PathBuf = path.components().collect();
+            if goes(&path.to_string_lossy()) {
+                items.push((download.clone(), root.join(path)));
+            }
         }
-        check_room(&root, pack.outside().saturating_add(tree.weigh(&|name| pack.place(name).is_some())))?;
+        let outside = pack.outside();
+        let place = move |name: &str| pack.place(name).filter(|to| goes(to));
+        check_room(&root, outside.saturating_add(tree.weigh(&|name| place(name).is_some())))?;
         let progress = self.progress(server, &t!("Downloading {n} mods", n = items.len()));
         self.0.sources.http.download_all(items, &progress).await?;
 
         let (engine, one) = (self.clone(), server.clone());
         tokio::task::spawn_blocking(move || -> Result<()> {
             let _working = engine.work(&one, t!("Copying the configuration of the modpack"));
-            one.left_out(&tree.copy(&root, &|name| pack.place(name), &|_| {})?);
+            one.left_out(&tree.copy(&root, &place, &|_| {})?);
             // Those only for the player keep a server from opening.
             let all = addons::list(&folder, &[], &[]);
             addons::only_for_players(&all, &loaders, &|_| false).iter().try_for_each(|file| addons::enable(&folder, file, false))

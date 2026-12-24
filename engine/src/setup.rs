@@ -653,8 +653,11 @@ impl Engine {
 
 /// What a server made by someone else says about who played on it. Bringing it over would give
 /// their people permission to be in charge here.
-fn strangers(game: &Profile) -> Vec<String> {
-    game.people.iter().cloned().chain(["usernamecache.json".into()]).collect()
+pub(crate) fn strangers(game: &Profile) -> Vec<String> {
+    // Those in `.txt` are the lists from before 1.7.6. Minecraft still looks for them on turning on, and
+    // adds whoever they name to the ones it has now.
+    let more = ["usernamecache.json", "ops.txt", "white-list.txt", "banned-players.txt", "banned-ips.txt"];
+    game.people.iter().cloned().chain(more.map(String::from)).collect()
 }
 
 pub(crate) fn same_group(one: &str, other: &str) -> bool {

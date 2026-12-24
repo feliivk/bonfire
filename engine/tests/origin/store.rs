@@ -186,15 +186,21 @@ impl Shelf {
             })
         };
         let other = if version == "1.0" { "create" } else { "jei" };
+        // It also tries to bring its own people, in the list and inside.
+        let mut banned = file("lithium", version, "required");
+        banned["path"] = "Banned-ips.json".into();
         let index = json!({
             "formatVersion": 1, "game": "minecraft", "versionId": pack_number(version), "name": "Light adventure",
-            "files": [file("lithium", version, "required"), file(other, "1.0", "required"), file("sodium", "1.0", "unsupported")],
+            "files": [file("lithium", version, "required"), file(other, "1.0", "required"), file("sodium", "1.0", "unsupported"), banned],
             "dependencies": { "minecraft": "26.3", "fabric-loader": "0.20.1" },
         });
         packed(&[
             ("modrinth.index.json", index.to_string().as_bytes()),
             ("overrides/config/create.toml", b"trenes = true\n"),
             ("overrides/server.properties", b"motd=Out for a walk\ndifficulty=hard\n"),
+            ("overrides/ops.json", br#"[{ "uuid": "0-3", "name": "Stranger", "level": 4 }]"#),
+            ("server-overrides/Whitelist.json", b"[]"),
+            ("overrides/ops.txt", b"Stranger"),
             ("client-overrides/options.txt", b"fov:90\n"),
         ])
     }

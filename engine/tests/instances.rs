@@ -298,11 +298,12 @@ async fn copies_groups_exports_and_brings_back() {
     }
     // Neither do those written in another way, which Windows opens just the same.
     let card = unpacked(&to, "bonfire.json");
-    let odd: [(&str, &[u8]); 5] = [
+    let odd: [(&str, &[u8]); 6] = [
         ("bonfire.json", &card),
         ("servidor/server.properties", b"level-name=realm"),
         ("servidor/Ops.json", b"[]"),
         ("servidor/whitelist.json/.", b"[]"),
+        ("servidor/OPS.txt", b"Luis"),
         ("servidor/config/ops.json", b"of a mod"),
     ];
     put(&disk.0, "odd.zip", origin::packed(&odd));
@@ -311,7 +312,7 @@ async fn copies_groups_exports_and_brings_back() {
     let files = other.server_folder(&there).unwrap();
     let loose: Vec<_> =
         std::fs::read_dir(&files).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_lowercase()).collect();
-    assert!(!loose.iter().any(|name| ["ops.json", "whitelist.json"].contains(&name.as_str())), "{loose:?}");
+    assert!(!loose.iter().any(|name| ["ops.json", "whitelist.json", "ops.txt"].contains(&name.as_str())), "{loose:?}");
     assert!(files.join("config/ops.json").exists() && files.join("server.properties").exists());
 }
 
@@ -364,6 +365,10 @@ async fn sets_up_a_modrinth_modpack_and_one_arriving_in_downloads() {
     assert_eq!(names(&now), named(&[("Create", true), ("Lithium", true)]));
     let files = engine.server_folder(&id).unwrap();
     assert_eq!((text(files.join("config/create.toml")).as_str(), files.join("options.txt").exists()), ("trenes = true\n", false));
+    // Whoever made it does not decide who joins nor who is in charge here.
+    for file in ["ops.json", "whitelist.json", "banned-ips.json", "ops.txt"] {
+        assert!(!files.join(file).exists(), "{file}");
+    }
     assert!(engine.update(&id, "26.4.1").await.unwrap_err().to_string().contains("modpack"));
     assert!(engine.update_addons(&id).await.is_err());
     let left: Vec<_> =

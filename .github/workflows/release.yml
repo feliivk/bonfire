@@ -40,9 +40,16 @@ jobs:
         run: |
           dotnet tool install --tool-path wix wix --version 5.0.2
           ./wix/wix build installer/bonfire.wxs -arch x64 -d "Version=$VERSION" -d "Program=out/bonfire-$VERSION.exe" -pdbtype none -o "out/bonfire-$VERSION.msi"
+      # The latest one published, since this one is not yet. The name of the repository is written
+      # out so that it also works when this is tried in another one.
+      - name: Get the previous installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --repo feliivk/bonfire --pattern '*.msi' --dir previous
       - name: Try the installer
         shell: pwsh
-        run: installer/test.ps1 "out/bonfire-$env:VERSION.msi" "out/bonfire-$env:VERSION.exe"
+        run: installer/test.ps1 "out/bonfire-$env:VERSION.msi" "out/bonfire-$env:VERSION.exe" (Get-Item previous/*.msi).FullName
       - id: files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

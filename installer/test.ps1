@@ -1,8 +1,9 @@
 # Installs the .msi as anyone would, checks that it works, installs on top again and removes it.
-# Only used on GitHub: it really installs.
+# With the .msi of the previous version as well, it first tries updating from that one. Only used on
+# GitHub: it really installs.
 #
-# installer/test.ps1 out/bonfire-0.3.7.msi out/bonfire-0.3.7.exe
-param([string]$Msi, [string]$Exe)
+# installer/test.ps1 out/bonfire-0.3.7.msi out/bonfire-0.3.7.exe previous/bonfire-0.3.6.msi
+param([string]$Msi, [string]$Exe, [string]$Old)
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'This really installs bonfire: it is only for GitHub.' }
 
@@ -11,9 +12,9 @@ $program = Join-Path $home_ 'bonfire.exe'
 $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'bonfire.lnk'
 $servers = Join-Path $env:USERPROFILE 'bonfire'
 
-function Invoke-Msi([string]$What, [string]$How = '/qn') {
+function Invoke-Msi([string]$What, [string]$How = '/qn', [string]$File = $Msi) {
   $log = Join-Path $env:RUNNER_TEMP 'msi.log'
-  $done = Start-Process msiexec -ArgumentList $What, "`"$(Resolve-Path $Msi)`"", $How, '/norestart', '/l*v', "`"$log`"" -Wait -PassThru
+  $done = Start-Process msiexec -ArgumentList $What, "`"$(Resolve-Path $File)`"", $How, '/norestart', '/l*v', "`"$log`"" -Wait -PassThru
   if ($done.ExitCode) { Get-Content $log -Tail 60; throw "msiexec $What ended with $($done.ExitCode)" }
 }
 function Get-Bonfire { Get-Process bonfire -ErrorAction SilentlyContinue | Where-Object Path -eq $program | Select-Object -First 1 }
@@ -28,6 +29,24 @@ function Assert([bool]$Good, [string]$What) {
 
 New-Item -ItemType Directory -Force $servers | Out-Null
 Set-Content (Join-Path $servers 'world.txt') 'this is not touched'
+
+# What whoever already has it does. For Windows it is not the same as installing one twice: it is
+# another program, which has to take the place of the previous one.
+if ($Old) {
+  $before, $now = $Old, $Msi | ForEach-Object { [regex]::Match((Split-Path -Leaf $_), '\d+(\.\d+)+').Value }
+  Invoke-Msi '/i' -File $Old
+  $entry = @(Get-Entry)
+  Assert ($entry.Count -eq 1 -and $entry[0].DisplayVersion -eq $before) "the previous version is installed ($($entry.DisplayVersion))"
+  Invoke-Msi '/i'
+  $entry = @(Get-Entry)
+  Assert ($entry.Count -eq 1 -and $entry[0].DisplayVersion -eq $now) "the new one takes its place in Installed apps ($($entry.DisplayVersion))"
+  Assert ((Get-FileHash $program).Hash -eq (Get-FileHash $Exe).Hash) 'and its program is the new one'
+  Assert (Test-Path $link) 'it is still in the Start menu'
+  Assert ((Get-Content (Join-Path $servers 'world.txt')) -eq 'this is not touched') 'and the servers are as they were'
+  # The rest starts with nothing installed, like the first time.
+  Invoke-Msi '/x'
+  Assert (-not (Test-Path $home_) -and -not (Get-Entry)) 'after updating it is also removed whole'
+}
 
 Invoke-Msi '/i'
 Assert ((Get-FileHash $program).Hash -eq (Get-FileHash $Exe).Hash) 'it installs the signed program, as it is'

@@ -115,9 +115,27 @@ pub fn under(saves: &Path) -> Vec<World> {
 }
 
 /// While it has it open, Minecraft locks that file.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn in_use(folder: &Path) -> bool {
     let lock = File::options().write(true).open(folder.join("session.lock"));
     lock.is_ok_and(|file| file.try_lock().is_err())
+}
+
+/// While it has it open, Minecraft locks that file. Linux has two kinds of lock that do not see each
+/// other, and Java takes the one Rust does not ask about.
+///
+/// It only asks to share it, which collides with whoever has it for themselves and for which reading
+/// is enough: a server may belong to another user. And on a network disk, where both kinds do see
+/// each other, the first question does not get in the way of the second.
+#[cfg(target_os = "linux")]
+pub(crate) fn in_use(folder: &Path) -> bool {
+    use rustix::{fs, io::Errno};
+    use std::fs::TryLockError;
+    // Any other error is a disk without locks, and says nothing about who has it open.
+    File::open(folder.join("session.lock")).is_ok_and(|file| {
+        matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
+            || matches!(fs::fcntl_lock(&file, fs::FlockOperation::NonBlockingLockShared), Err(Errno::AGAIN | Errno::ACCESS))
+    })
 }
 
 /// Copied while being written, it would come out with parts from two moments.

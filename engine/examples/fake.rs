@@ -99,6 +99,14 @@ async fn voice() -> Option<UdpSocket> {
     exit(1)
 }
 
+/// Locks the world like Java does: on Linux, with a lock that Rust's own does not see.
+fn only_one(lock: &std::fs::File) -> bool {
+    #[cfg(target_os = "linux")]
+    return rustix::fs::fcntl_lock(lock, rustix::fs::FlockOperation::NonBlockingLockExclusive).is_ok();
+    #[cfg(not(target_os = "linux"))]
+    lock.try_lock().is_ok()
+}
+
 /// The world folder, wherever the file says, like the real one.
 static WORLD: LazyLock<String> =
     LazyLock::new(|| Some(property("level-name")).filter(|name| !name.is_empty()).unwrap_or("world".into()));
@@ -263,7 +271,7 @@ async fn main() {
     }
     std::fs::create_dir_all(world("region")).unwrap();
     let lock = std::fs::File::create(world("session.lock")).unwrap();
-    if lock.try_lock().is_err() {
+    if !only_one(&lock) {
         say("ERROR", "session.lock: already locked (possibly by other Minecraft instance?)");
         exit(1);
     }

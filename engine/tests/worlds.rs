@@ -71,6 +71,48 @@ async fn carries_on_a_world_with_the_rules_it_had() {
     engine.shutdown().await;
 }
 
+/// Copied while the game writes it, a world would come out with parts from two moments.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_world_open_somewhere_else_is_not_copied() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("playing"), Folder::new("wants-it"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Playing")).await;
+    let files = engine.server_folder(&id).unwrap();
+    pc::world(&files.join("world"), "The lake house", "26.3");
+    put(&files, "start.bat", "java -jar server.jar nogui");
+    engine.start(&id).await.unwrap();
+    phase(&engine, Phase::On).await;
+
+    // To another bonfire, that server is just a folder: only the world's lock says it is on.
+    let other = open(&away.0, &origin).await.unwrap();
+    let lock = files.join("world/session.lock");
+    let usual = lock.metadata().unwrap().permissions();
+    if cfg!(unix) {
+        // Another user's server lets this one read and nothing else.
+        let mut locked = usual.clone();
+        locked.set_readonly(true);
+        std::fs::set_permissions(&lock, locked).unwrap();
+    }
+    let found = other.look("minecraft", &files).await.unwrap();
+    std::fs::set_permissions(&lock, usual).unwrap();
+    assert!(found.running);
+    let refused = other.create(new("Copy", NewWay::Import(Box::new(found)))).unwrap_err().to_string();
+    assert!(refused.contains("That server is on"), "{refused}");
+    let follow = || with_world("House", "26.3", &[], files.join("world"));
+    let refused = other.create(follow()).unwrap_err().to_string();
+    assert!(refused.contains("“The lake house” is open"), "{refused}");
+    assert!(other.snapshot().servers.is_empty());
+
+    // The lock file is still there with the server off, and holds nobody back.
+    engine.stop(&id).await.unwrap();
+    phase(&engine, Phase::Off).await;
+    assert!(lock.exists());
+    assert!(!other.look("minecraft", &files).await.unwrap().running);
+    installed(&other, follow()).await;
+    engine.shutdown().await;
+    other.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn starts_with_a_downloaded_map() {
     let (origin, home, down) = (Origin::start(0, Duration::ZERO).await, Folder::new("map"), Folder::new("mapas"));

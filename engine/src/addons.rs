@@ -1,6 +1,6 @@
 //! Plugins and mods: the files in the folder and what is known about each one.
 
-use crate::files::slug;
+use crate::files::{same_name, slug};
 use crate::http::{Download, Progress};
 use crate::jar::{self, JarInfo};
 use crate::profile::Addons;
@@ -353,7 +353,9 @@ pub fn replace(dir: &Path, old: &str, new: &str) -> Result<()> {
             return std::fs::remove_file(off).with_context(|| t!("Couldn't remove {old}"));
         }
     }
-    if old != new { remove(dir, old) } else { Ok(()) }
+    // To Windows, one that only changes its capitals is the one just put there.
+    let same = old == new || cfg!(windows) && same_name(old, new);
+    if same { Ok(()) } else { remove(dir, old) }
 }
 
 pub fn enable(dir: &Path, file: &str, enabled: bool) -> Result<()> {
@@ -388,6 +390,30 @@ mod tests {
         remove(&dir, "old.jar").unwrap();
         assert_eq!(state(&dir), []);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_new_file_takes_the_place_of_the_old_one() {
+        let after = |was: &str, old: &str, new: &str| {
+            let dir = temp("replace");
+            put(&dir, was, "old");
+            // Just as it arrives.
+            put(&dir, "download", "new");
+            std::fs::rename(dir.join("download"), dir.join(new)).unwrap();
+            replace(&dir, old, new).unwrap();
+            let left = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap());
+            let left: Vec<_> = left.map(|e| (e.file_name().into_string().unwrap(), std::fs::read(e.path()).unwrap())).collect();
+            std::fs::remove_dir_all(&dir).unwrap();
+            left
+        };
+        let only = |file: &str| vec![(file.to_string(), b"new".to_vec())];
+        assert_eq!(after("a-1.jar", "a-1.jar", "a-2.jar"), only("a-2.jar"));
+        assert_eq!(after("a.jar", "a.jar", "a.jar"), only("a.jar"));
+        // On Windows they are the same file, and on Linux two.
+        assert_eq!(after("Chunky.jar", "Chunky.jar", "chunky.jar"), only("chunky.jar"));
+        for off in ["Chunky.jar.apagado", "Chunky.jar.disabled"] {
+            assert_eq!(after(off, "Chunky.jar", "chunky.jar"), only("chunky.jar"));
+        }
     }
 
     #[test]

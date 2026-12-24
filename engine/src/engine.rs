@@ -497,13 +497,15 @@ impl Engine {
             let host = host.as_ref().context(t!("Couldn't get the connection ready."))?;
             (host.invite(&friend)?.to_string(), host.online(ONLINE))
         };
+        // Before waiting: meanwhile their access may be removed, and writing them down afterwards
+        // would bring them back.
+        server.edit(|r| _ = r.friends.entry(friend).or_default())?;
+        self.changed(&server);
         // A code used before this PC is reachable fails on the first try. Without internet it is
         // handed out all the same: it will work when it comes back.
         if self.0.network != Network::Local {
             online.await;
         }
-        server.edit(|r| _ = r.friends.entry(friend).or_default())?;
-        self.changed(&server);
         Ok(code)
     }
 

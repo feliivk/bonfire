@@ -251,7 +251,7 @@ fn Installed(view: ServerView, rules: Rules, onadd: EventHandler<String>) -> Ele
             Notice {
                 bad: true,
                 title: lacking_title(lacking.len(), packs),
-                text: t!("Without it, the server may not turn on."),
+                text: t!("The server may not turn on like this."),
                 ul { class: "missing",
                     for (name, who) in lacking {
                         li { key: "{name}",

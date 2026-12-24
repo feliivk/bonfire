@@ -144,7 +144,7 @@ msgid "They are not on Modrinth or among those of your other launchers."
 msgstr "Ils ne sont ni sur Modrinth ni parmi ceux de tes autres launchers."
 
 #: app/src/addons.rs
-msgid "Without it, the server may not turn on."
+msgid "The server may not turn on like this."
 msgstr "Sans ça, le serveur risque de ne pas s’allumer."
 
 #: app/src/addons.rs

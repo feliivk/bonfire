@@ -63,7 +63,8 @@ impl Tree {
         for i in 0..zip.len() {
             let entry = zip.by_index_raw(i)?;
             let name = entry.name()?.replace('\\', "/");
-            if !entry.is_dir() && !name.ends_with('/') && !name.starts_with("__MACOSX/") {
+            let folder = entry.is_dir() || name.ends_with('/') || name.ends_with("/.");
+            if !folder && !name.starts_with("__MACOSX/") {
                 files.insert(name.clone(), entry.size());
                 places.insert(name, i);
             }
@@ -254,6 +255,20 @@ pub(crate) mod tests {
         for file in files {
             assert_eq!(std::fs::read_to_string(dir.join("to").join(file)).unwrap(), "something", "{file}");
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Windows makes a file `ops.json` when asked for `ops.json/.`, whoever looks at the name does not
+    /// see it, and the folders of some programs are written like that.
+    #[test]
+    fn what_ends_in_a_dot_is_a_folder() {
+        let dir = temp("dot");
+        put(&dir, "pack.zip", zip(&[("ops.json/.", b"1"), ("mods/.", b""), ("mods/one.jar", b"22"), (".mixin", b"3")]));
+        let tree = Tree::open(&dir.join("pack.zip")).unwrap();
+        assert_eq!(tree.files.keys().collect::<Vec<_>>(), [".mixin", "mods/one.jar"]);
+        assert!(tree.copy(&dir.join("out"), &|n| Some(n.into()), &|_| {}).unwrap().is_empty());
+        assert_eq!(std::fs::read(dir.join("out/mods/one.jar")).unwrap(), b"22");
+        assert!(!dir.join("out/ops.json").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

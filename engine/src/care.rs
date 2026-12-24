@@ -5,6 +5,7 @@ use crate::backup::{self, Made, Plan, Print, Reason, Restored};
 use crate::engine::Engine;
 use crate::explain;
 use crate::renew;
+use crate::run::shut;
 use crate::server::{Phase, Record, Same, Server, State, Usage, What};
 use crate::version::Version;
 use anyhow::{Context, Result, bail, ensure};
@@ -301,6 +302,8 @@ impl Engine {
         let on = phase == Phase::On;
         // Halfway through turning on or off, it is writing the world, and cannot be asked to wait.
         ensure!(on || !phase.alive(), t!("To make a backup, the server has to be either off or fully on."));
+        let proto = game.ports[0].proto;
+        let open = on && !shut(server, proto);
         if on {
             let saved = server.saved.notified();
             tokio::pin!(saved);
@@ -340,12 +343,13 @@ impl Engine {
         }
         let Made { file: made, missed } = result??;
         // Someone may have typed "stop" in the game: on closing it saves the world, and the backup
-        // would hold one part from before and another from after.
-        let cut = on && {
+        // would hold one part from before and another from after. The console says so, but a player can
+        // also write it there: if its port was open, what counts is whether it still is.
+        let (idle, ending) = {
             let state = server.state();
-            state.phase.idle() || state.fall.ending()
+            (state.phase.idle(), state.fall.ending())
         };
-        if cut {
+        if on && (idle || if open { shut(server, proto) } else { ending }) {
             let _ = std::fs::remove_file(dir.join(&made));
             bail!(t!("The server turned off while the backup was being made, so it would be no good. Make another one now."));
         }

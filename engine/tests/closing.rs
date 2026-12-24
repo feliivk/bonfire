@@ -94,6 +94,11 @@ fn hurry(home: &Folder) {
     put(&home.0, "perfiles/minecraft.toml", quick);
 }
 
+/// Waits for the server to say that, and it counts from here on.
+async fn said(engine: &Engine, id: &str, line: &str) {
+    until(engine, line, |_| engine.lines(id, 0).iter().any(|l| l.text == line)).await;
+}
+
 /// Since 26.3 no server says that it has saved everything, and with some mods the program stays open.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_hangs_on_closing_is_closed() {
@@ -120,4 +125,52 @@ async fn a_server_that_hangs_on_closing_is_closed() {
         assert_eq!(server.phase, Phase::Off, "it is not a crash: someone asked for it");
         assert_eq!(server.events[0].what, What::Forced, "it is not known whether it had finished saving");
     }
+}
+
+/// In creative, a line break in the name of an animal is enough to write a whole line in the console.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_player_writes_does_not_cost_a_backup() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("forged"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Creative")).await;
+    engine.start(&id).await.unwrap();
+    phase(&engine, Phase::On).await;
+    let forged = [
+        ("INFO", "Stopping server"),
+        ("ERROR", "Encountered an unexpected exception"),
+        ("ERROR", "[voicechat] Failed to run voice chat at UDP port 1"),
+    ];
+    for (made, (level, line)) in forged.into_iter().enumerate() {
+        engine.command(&id, &format!("write {level} {line}")).unwrap();
+        said(&engine, &id, line).await;
+        engine.backup(&id).await.unwrap_or_else(|e| panic!("{line}: {e}"));
+        assert_eq!((copies(&home, &id).len(), view(&engine, &id).backups.len()), (made + 1, made + 1), "{line}");
+    }
+    assert_eq!(view(&engine, &id).phase, Phase::On);
+    engine.shutdown().await;
+}
+
+/// On closing it saves the world: the backup would hold one part from before and another from after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_cut_by_the_server_closing_is_thrown_away() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("cut"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let id = installed(&engine, basic("Cut")).await;
+    let files = engine.server_folder(&id).unwrap();
+    put(&files, "hangs-on-exit.txt", "");
+    engine.edit(&id, |r| r.restart = false).unwrap();
+    engine.start(&id).await.unwrap();
+    phase(&engine, Phase::On).await;
+    engine.backup(&id).await.unwrap();
+    let good = copies(&home, &id);
+    assert_eq!(good.len(), 1);
+
+    // It stays open, so all there is to know it by is what the console says and its port.
+    put(&files, "closes-saving.txt", "");
+    let error = engine.backup(&id).await.unwrap_err().to_string();
+    assert!(error.contains("turned off while the backup"), "{error}");
+    let now = view(&engine, &id);
+    assert_eq!((copies(&home, &id), now.backups.len(), now.phase), (good, 1, Phase::On));
+    engine.command(&id, "crash").unwrap();
+    until(&engine, "it ends", |s| s.servers[0].phase.idle()).await;
 }

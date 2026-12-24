@@ -379,6 +379,10 @@ async fn obey(line: &str) {
                 breaks("java.lang.IllegalStateException: broken while saving");
                 exit(3);
             }
+            // Someone types "stop" in the game right then, and it takes a while to end.
+            if Path::new("closes-saving.txt").exists() {
+                close().await;
+            }
             answer("Saved the game");
         }
         ["gamerule", rule, value] => answer(&format!("Gamerule {rule} is now set to: {value}")),

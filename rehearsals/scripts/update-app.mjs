@@ -105,6 +105,7 @@ try {
     await p.text('Version 9.9.9 is here');
     await p.wait(1200); // reads the notice again
     await p.shot('143-with-one-on');
+    ok(await p.js(`document.querySelector('.dialog').innerText.includes('turns off Still here')`), 'and it says so first');
     await p.js(`document.querySelector('.dialog .btn-main').click()`);
     await p.follow();
     await p.text('Servers');

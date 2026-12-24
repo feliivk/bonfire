@@ -126,6 +126,9 @@ pub(crate) struct Inner {
     pub guests: Mutex<Vec<Arc<Guest>>>,
     /// The previous list could not be read, so it is not written either.
     pub guests_kept: AtomicBool,
+    /// Which server a map's port is for is decided one at a time: two looking at once would not see
+    /// each other, and both would keep it.
+    pub maps: Mutex<()>,
     /// Goes up with each change, so the window draws itself again.
     pub tick: watch::Sender<u64>,
     /// The version lists, with when they were requested.
@@ -271,6 +274,7 @@ impl Engine {
             servers: Mutex::new(servers),
             guests: Default::default(),
             guests_kept: Default::default(),
+            maps: Mutex::default(),
             tick: watch::Sender::new(0),
             releases: Default::default(),
             prefs: Mutex::new(prefs),

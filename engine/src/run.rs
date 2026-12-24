@@ -10,7 +10,7 @@ use crate::guests::REFUSALS;
 use crate::java;
 use crate::log::{self, Level};
 use crate::profile::SidePort;
-use crate::server::{Phase, Player, Process, Record, Server, Side, Trouble, What, Who};
+use crate::server::{Phase, Player, Process, Record, Server, Side, State, Trouble, What, Who};
 use anyhow::{Context, Result, bail, ensure};
 use chrono::Local;
 use i18n::t;
@@ -155,6 +155,10 @@ impl Engine {
                 let mut state = server.state();
                 state.phase = Phase::Starting(t!("Getting ready").into());
                 state.fall = Fall::default();
+                // The ones from last time are not its own yet. And from here on another one that is
+                // starting can take its map away.
+                state.sides.clear();
+                state.taken.clear();
             }
             self.changed(server);
             self.launch(server).await
@@ -238,26 +242,69 @@ impl Engine {
 
     /// The ports its mods open always use the same number: they are taken from whoever can give
     /// them up and, if another running server has them, it says which. The voice one shuts the
-    /// whole server down when it cannot open its own.
+    /// whole server down when it cannot open its own. Without its page it works just the same.
     async fn clear_sides(&self, server: &Arc<Server>, record: &Record) -> Result<()> {
-        let (_, sides) = self.shared_ports(server, record)?;
-        for (side, number) in sides.iter().filter(|(side, _)| !side.page) {
-            let rival = self.servers().into_iter().filter(|s| s.id != server.id).find_map(|s| {
-                let state = s.state();
-                let same = state.phase.alive() && state.sides.iter().any(|(_, n)| n == number);
-                same.then(|| state.record.name.clone())
-            });
-            if let Some(rival) = rival {
-                bail!(t!(
-                    "“{rival}” is on and uses the same port, {number} ({what}). Turn it off first, or change that number in the mod's configuration.",
-                    what = side.name
-                ));
+        let numbers: Vec<u16> = {
+            let _one = self.0.maps.lock().unwrap();
+            let (_, mut sides) = self.shared_ports(server, record)?;
+            for (side, number) in sides.iter().filter(|(side, _)| !side.page) {
+                if let Some(rival) = self.rival(server, |state| state.shares(side, *number)) {
+                    bail!(clash(&rival, side, *number));
+                }
             }
-        }
-        let numbers: Vec<u16> = sides.iter().map(|(_, number)| *number).collect();
-        server.state().sides = sides;
+            sides.retain(|(side, number)| !side.page || !self.is_taken(server, side, *number));
+            let numbers = sides.iter().map(|(_, number)| *number).collect();
+            server.state().sides = sides;
+            numbers
+        };
         self.make_room(&numbers).await;
         Ok(())
+    }
+
+    /// Another of your servers that is on and has that port.
+    fn rival(&self, server: &Server, has: impl Fn(&State) -> bool) -> Option<Arc<Server>> {
+        self.servers().into_iter().filter(|s| s.id != server.id).find(|s| {
+            let state = s.state();
+            state.phase.alive() && has(&state)
+        })
+    }
+
+    /// Whether the port of a page is someone else's. A friend would see there the map of a server
+    /// they were not invited to, or another program of this PC. If so, the page is left out until
+    /// the next start, even if whoever has the port leaves: the server will not have opened it.
+    fn is_taken(&self, server: &Server, side: &Side, number: u16) -> bool {
+        // Once it is on, whoever has it may be itself. And looking could get in its way right when
+        // it is about to open it.
+        let opened = server.state().running();
+        let free = !opened && tunnel::port_is_free(Port { proto: Proto::Tcp, number });
+        let rival = self.rival(server, |state| {
+            // One whose page was left out opens it all the same if it gets there first.
+            let may_open = !opened && matches!(state.phase, Phase::Starting(_)) && state.taken.contains(&number);
+            state.shares(side, number) || may_open
+        });
+        // It is about to give it up. When this one is on it is looked at again.
+        if rival.as_ref().is_some_and(|rival| rival.state().phase == Phase::Stopping) {
+            return true;
+        }
+        let why = match &rival {
+            Some(rival) => clash(rival, side, number),
+            None if opened || free => return false,
+            None => t!(
+                "Another program uses the same port, {number} ({what}). Close it first, or change that number in the mod's configuration.",
+                what = side.name
+            ),
+        };
+        leave_out(server, number, &why);
+        // If the two are starting, whichever opens it first keeps it, and there is no knowing
+        // which: it is not the other one's either.
+        if let Some(rival) = rival.filter(|r| matches!(r.state().phase, Phase::Starting(_)) && (opened || free)) {
+            leave_out(&rival, number, &clash(server, side, number));
+            if !rival.record().friends.is_empty() {
+                let engine = self.clone();
+                tokio::spawn(async move { engine.host_or_warn(&rival).await });
+            }
+        }
+        true
     }
 
     async fn watch(self, server: Arc<Server>, mut child: Child, stdin: ChildStdin, inbox: mpsc::UnboundedReceiver<String>) {
@@ -403,9 +450,7 @@ impl Engine {
             server.event(What::On);
             // Mods that open a port write the number when they start.
             let record = server.record();
-            if let Ok((_, sides)) = self.shared_ports(server, &record) {
-                server.state().sides = sides;
-            }
+            let _ = self.share(server, &record);
             if !record.friends.is_empty() {
                 let (engine, server) = (self.clone(), server.clone());
                 tokio::spawn(async move { engine.host_or_warn(&server).await });
@@ -675,8 +720,7 @@ impl Engine {
     pub(crate) async fn host_ready(&self, server: &Arc<Server>) -> Result<()> {
         let _one = server.hosting.lock().await;
         let record = server.record();
-        let (ports, sides) = self.shared_ports(server, &record)?;
-        server.state().sides = sides;
+        let ports = self.share(server, &record)?;
         if let Some(open) = &*server.host.lock().unwrap() {
             return open.set_ports(ports);
         }
@@ -697,6 +741,14 @@ impl Engine {
         Ok(())
     }
 
+    /// Notes down what it shares now, and returns its ports.
+    fn share(&self, server: &Server, record: &Record) -> Result<Vec<Port>> {
+        let _one = self.0.maps.lock().unwrap();
+        let (ports, sides) = self.shared_ports(server, record)?;
+        server.state().sides = sides;
+        Ok(ports)
+    }
+
     /// The game's port and the ones its mods open, with what goes over each of the latter.
     fn shared_ports(&self, server: &Server, record: &Record) -> Result<(Vec<Port>, Vec<(Side, u16)>)> {
         let game = self.game(&record.game)?;
@@ -714,10 +766,17 @@ impl Engine {
                 continue;
             };
             let port = Port { proto: side.proto, number };
-            if !ports.contains(&port) {
-                ports.push(port);
-                sides.push((Side { name: side.name.clone(), page: side.page }, number));
+            let side = Side { name: side.name.clone(), page: side.page };
+            let (running, left_out) = {
+                let state = server.state();
+                (state.running(), state.taken.contains(&number))
+            };
+            // Before it opens, `clear_sides` is the one that looks.
+            if ports.contains(&port) || side.page && (left_out || running && self.is_taken(server, &side, number)) {
+                continue;
             }
+            ports.push(port);
+            sides.push((side, number));
         }
         Ok((ports, sides))
     }
@@ -751,6 +810,23 @@ impl Engine {
     #[doc(hidden)]
     pub fn host_addr(&self, id: &str) -> Option<tunnel::EndpointAddr> {
         self.server(id).ok()?.host.lock().unwrap().as_ref().map(|h| h.addr())
+    }
+}
+
+/// What to say when another of your servers already has that port.
+fn clash(rival: &Server, side: &Side, number: u16) -> String {
+    let rival = &rival.record().name;
+    t!(
+        "“{rival}” is on and uses the same port, {number} ({what}). Turn it off first, or change that number in the mod's configuration.",
+        what = side.name
+    )
+}
+
+fn leave_out(server: &Server, number: u16, why: &str) {
+    let mut state = server.state();
+    if !state.taken.contains(&number) {
+        state.taken.push(number);
+        state.push(Level::Warn, why);
     }
 }
 

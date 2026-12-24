@@ -3,11 +3,12 @@
 mod common;
 
 use chrono::Datelike;
-use common::origin::{Origin, put, side_mods};
+use common::origin::{Origin, addon, put, side_mods};
 use common::*;
 use engine::art::Flame;
 use engine::backup::Reason;
 use engine::land::Land;
+use engine::log::Level;
 use engine::profile::Value;
 use engine::providers::{Provider, Query};
 use engine::schedule::Schedule;
@@ -15,7 +16,7 @@ use engine::*;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::timeout;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -347,6 +348,16 @@ async fn asking_many_times_is_asking_once() {
     friend.shutdown().await;
 }
 
+/// What the map at that address answers to a hello.
+async fn look(page: &str) -> String {
+    let number = page.rsplit(':').next().unwrap().parse::<u16>().unwrap();
+    let mut visit = TcpStream::connect(("127.0.0.1", number)).await.unwrap();
+    visit.write_all(b"hello").await.unwrap();
+    let mut said = String::new();
+    timeout(LIMIT, visit.read_to_string(&mut said)).await.unwrap().unwrap();
+    said
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn voice_chat_and_map_get_through_too() {
     let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("voice"), Folder::new("voice-friend"));
@@ -361,8 +372,8 @@ async fn voice_chat_and_map_get_through_too() {
     // Mods write their port the first time they start.
     let numbers = (port(), port());
     let voice = UdpSocket::bind(("127.0.0.1", numbers.0)).await.unwrap();
-    let map = TcpListener::bind(("127.0.0.1", numbers.1)).await.unwrap();
     let files = engine.server_folder(&id).unwrap();
+    put(&files, "map.txt", numbers.1.to_string());
     // Of the one already removed only its file is left, and its port is for nobody.
     put(&files, "plugins/dynmap/configuration.txt", format!("webserver-port: {}\n", port()));
     side_mods(&files);
@@ -382,12 +393,8 @@ async fn voice_chat_and_map_get_through_too() {
     assert!(now.sides[0].blocked && now.sides[0].page.is_none());
 
     let page = now.sides[1].page.clone().unwrap();
-    let number = page.strip_prefix("http://friend-1.localhost:").expect("each friend, with their name").parse::<u16>().unwrap();
-    let mut visit = TcpStream::connect(("127.0.0.1", number)).await.unwrap();
-    visit.write_all(b"hello").await.unwrap();
-    let (mut arrived, mut heard) = (map.accept().await.unwrap().0, [0; 5]);
-    arrived.read_exact(&mut heard).await.unwrap();
-    assert_eq!(&heard, b"hello");
+    assert!(page.starts_with("http://friend-1.localhost:"), "each friend, with their name: {page}");
+    assert_eq!(look(&page).await, "voice: hello");
     let mouth = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut said = vec![0; 2000];
     let size = loop {
@@ -529,6 +536,276 @@ async fn if_it_saved_and_does_not_exit_it_is_closed_without_waiting() {
     engine.command(&id, "stop").unwrap();
     let now = until(&engine, "it closes", |s| s.servers[0].phase.idle()).await;
     assert_eq!(now.servers[0].phase, Phase::Off, "it is not a crash: it had already saved");
+}
+
+/// A server with a map mod that has never been turned on: its file is not there yet.
+async fn with_map(engine: &Engine, name: &str, port: u16) -> String {
+    let id = installed(engine, basic(name)).await;
+    let files = engine.server_folder(&id).unwrap();
+    put(&files, "plugins/bluemap-1.0.jar", addon("bluemap", "1.0"));
+    put(&files, "map.txt", port.to_string());
+    id
+}
+
+async fn turn(engine: &Engine, id: &str, on: bool) {
+    let wanted =
+        if on { engine.start(id).await.map(|()| Phase::On) } else { engine.stop(id).await.map(|()| Phase::Off) }.unwrap();
+    until(engine, "it turns on or off", |_| view(engine, id).phase == wanted).await;
+}
+
+/// The page of its map, as whoever has the server sees it.
+fn map_of(engine: &Engine, id: &str) -> Option<String> {
+    view(engine, id).sides.into_iter().find_map(|side| side.page)
+}
+
+fn warned(engine: &Engine, id: &str, what: &str) -> usize {
+    engine.lines(id, 0).iter().filter(|line| line.level == Level::Warn && line.text.contains(what)).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_map_of_one_server_is_not_shown_on_another() {
+    let (origin, home, away) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps"), Folder::new("maps-friend"));
+    let me = open(&home.0, &origin).await.unwrap();
+    let number = port();
+    let (one, two) = (with_map(&me, "One", number).await, with_map(&me, "Two", number).await);
+    let code = me.invite(&two, "Ana").await.unwrap();
+    let ana = open(&away.0, &origin).await.unwrap();
+    ana.join_at(&code, me.host_addr(&two)).unwrap();
+    let told = async |state: HostState| {
+        let same = |s: &Snapshot| s.guests[0].news.as_ref().is_some_and(|n| n.state == state);
+        until(&ana, "the news", same).await.guests.remove(0).sides
+    };
+
+    turn(&me, &one, true).await;
+    // Its file has just been written: the number is read a moment after it is on.
+    until(&me, "its map", |_| map_of(&me, &one).is_some()).await;
+    assert_eq!(look(&map_of(&me, &one).unwrap()).await, "one: hello");
+    // It works just the same, but what is on that port is the map of the other one.
+    turn(&me, &two, true).await;
+    assert_eq!((told(HostState::On).await, map_of(&me, &two)), (vec![], None));
+    assert_eq!(warned(&me, &two, &format!("“One” is on and uses the same port, {number} (Map)")), 1);
+
+    // With the other one off its map does not open on its own, and somebody else could be there.
+    turn(&me, &one, false).await;
+    me.invite(&two, "Luis").await.unwrap();
+    assert_eq!((told(HostState::On).await, map_of(&me, &two)), (vec![], None));
+    turn(&me, &one, true).await;
+    assert_eq!(look(&map_of(&me, &one).unwrap()).await, "one: hello", "it does not lose it to the one that never had it");
+    turn(&me, &one, false).await;
+
+    // The next time the number is free.
+    turn(&me, &two, false).await;
+    told(HostState::Off).await;
+    turn(&me, &two, true).await;
+    let shared = until(&ana, "the map", |s| s.guests[0].sides.iter().any(|side| side.page.is_some())).await;
+    assert_eq!(look(shared.guests[0].sides[0].page.as_ref().unwrap()).await, "two: hello");
+    // And now that its file is there, the first one is told before it opens.
+    turn(&me, &one, true).await;
+    assert_eq!((map_of(&me, &one), warned(&me, &one, "“Two” is on and uses the same port")), (None, 1));
+    assert_eq!(look(&map_of(&me, &two).unwrap()).await, "two: hello");
+    me.shutdown().await;
+    ana.shutdown().await;
+}
+
+/// The slow one has the number first, but the other opens it before.
+#[tokio::test(flavor = "multi_thread")]
+async fn if_two_maps_open_at_once_neither_is_shown() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps-at-once"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let number = port();
+    let (slow, quick) = (with_map(&engine, "Slow", number).await, with_map(&engine, "Quick", number).await);
+    // Whether the other one finds out before opening, or afterwards because its file was not there.
+    for (time, known) in [(1, true), (2, false)] {
+        for id in [&slow, &quick] {
+            let file = "plugins/BlueMap/webserver.conf";
+            let _ = std::fs::remove_file(engine.server_folder(id).unwrap().join(file));
+            if known || id == &slow {
+                put(&engine.server_folder(id).unwrap(), file, format!("port: {number}\n"));
+            }
+        }
+        let wait = engine.server_folder(&slow).unwrap().join("wait.txt");
+        std::fs::write(&wait, "").unwrap();
+        engine.start(&slow).await.unwrap();
+        assert!(map_of(&engine, &slow).is_some(), "for now the number is its own");
+        turn(&engine, &quick, true).await;
+        assert_eq!(look(&format!("http://127.0.0.1:{number}")).await, "quick: hello");
+        until(&engine, "it is said", |_| warned(&engine, &slow, "“Quick” is on and uses the same port") == time).await;
+        assert_eq!(warned(&engine, &quick, "“Slow” is on and uses the same port"), time);
+        std::fs::remove_file(&wait).unwrap();
+        until(&engine, "the slow one", |_| view(&engine, &slow).phase == Phase::On).await;
+        // On inviting someone it is looked at again.
+        engine.invite(&slow, "Ana").await.unwrap();
+        assert_eq!((map_of(&engine, &slow), map_of(&engine, &quick)), (None, None), "{known}");
+        turn(&engine, &slow, false).await;
+        turn(&engine, &quick, false).await;
+    }
+    assert_eq!(warned(&engine, &slow, "the same port") + warned(&engine, &quick, "the same port"), 4, "once each time");
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_that_does_not_get_to_start_takes_no_map_away() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps-voice"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let (map, voice) = (port(), port());
+    let (first, second) = (with_map(&engine, "First", map).await, with_map(&engine, "Second", map).await);
+    for id in [&first, &second] {
+        let files = engine.server_folder(id).unwrap();
+        side_mods(&files);
+        put(&files, "plugins/BlueMap/webserver.conf", format!("port: {map}\n"));
+        put(&files, "plugins/voicechat/voicechat-server.properties", format!("port={voice}\n"));
+    }
+    let wait = engine.server_folder(&first).unwrap().join("wait.txt");
+    std::fs::write(&wait, "").unwrap();
+    engine.start(&first).await.unwrap();
+    let why = engine.start(&second).await.unwrap_err().to_string();
+    assert!(why.contains(&format!("{voice} (Voice chat)")), "{why}");
+    std::fs::remove_file(&wait).unwrap();
+    until(&engine, "the first one", |_| view(&engine, &first).phase == Phase::On).await;
+    assert_eq!(look(&map_of(&engine, &first).unwrap()).await, "first: hello");
+    assert_eq!(warned(&engine, &first, "the same port") + warned(&engine, &second, "the same port"), 0);
+    engine.shutdown().await;
+}
+
+/// While it exists, that server does not finish starting nor opens its map.
+struct Waits(std::path::PathBuf);
+
+fn waits(engine: &Engine, id: &str) -> Waits {
+    let file = engine.server_folder(id).unwrap().join("wait.txt");
+    std::fs::write(&file, "").unwrap();
+    Waits(file)
+}
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+async fn until_on(engine: &Engine, id: &str) {
+    until(engine, "it turns on", |_| view(engine, id).phase == Phase::On).await;
+}
+
+/// It takes long to get ready, and by then the other one is already going for the same port.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_map_of_whoever_opens_first_is_not_shown_on_one_still_getting_ready() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps-java"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let number = port();
+    let (first, late) = (with_map(&engine, "First", number).await, with_map(&engine, "Late", number).await);
+    // Both have been on before, so their files are there and it is known what each one shared.
+    for id in [&first, &late] {
+        turn(&engine, id, true).await;
+        until(&engine, "its map", |_| map_of(&engine, id).is_some()).await;
+        turn(&engine, id, false).await;
+    }
+    // Its Java is another one, and it is missing.
+    engine.edit(&late, |r| r.build.as_mut().unwrap().java = 17).unwrap();
+    origin.hold.store(true, Ordering::Relaxed);
+    let (one, two) = (waits(&engine, &first), waits(&engine, &late));
+    let getting_ready = tokio::spawn({
+        let (engine, late) = (engine.clone(), late.clone());
+        async move { engine.start(&late).await }
+    });
+    until(&engine, "its Java", |_| view(&engine, &late).job.is_some_and(|job| job.label.contains("Java"))).await;
+    engine.start(&first).await.unwrap();
+    origin.hold.store(false, Ordering::Relaxed);
+    getting_ready.await.unwrap().unwrap();
+
+    drop(one);
+    until_on(&engine, &first).await;
+    drop(two);
+    until_on(&engine, &late).await;
+    engine.invite(&late, "Luis").await.unwrap();
+    assert_eq!(look(&format!("http://127.0.0.1:{number}")).await, "first: hello");
+    assert_eq!(map_of(&engine, &late), None);
+    assert_eq!(warned(&engine, &late, "“First” is on and uses the same port"), 1);
+    engine.shutdown().await;
+}
+
+/// The second one was left without its map, but it still tries to open it: if the first one is turned
+/// on again meanwhile, it can find it taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn turning_on_again_does_not_show_the_map_of_one_that_was_left_out() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps-again"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let number = port();
+    let (one, two) = (with_map(&engine, "One", number).await, with_map(&engine, "Two", number).await);
+    turn(&engine, &one, true).await;
+    until(&engine, "its map", |_| map_of(&engine, &one).is_some()).await;
+    put(&engine.server_folder(&two).unwrap(), "plugins/BlueMap/webserver.conf", format!("port: {number}\n"));
+    let second = waits(&engine, &two);
+    engine.start(&two).await.unwrap();
+    turn(&engine, &one, false).await;
+    let first = waits(&engine, &one);
+    engine.start(&one).await.unwrap();
+
+    drop(second);
+    until_on(&engine, &two).await;
+    drop(first);
+    until_on(&engine, &one).await;
+    engine.invite(&one, "Ana").await.unwrap();
+    assert_eq!(look(&format!("http://127.0.0.1:{number}")).await, "two: hello");
+    assert_eq!((map_of(&engine, &one), map_of(&engine, &two)), (None, None));
+    engine.shutdown().await;
+}
+
+/// Turning one off and another on right away is the most usual, and the first one is still saving.
+#[tokio::test(flavor = "multi_thread")]
+async fn going_from_one_server_to_another_keeps_the_map() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps-change"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let number = port();
+    let (one, two) = (with_map(&engine, "One", number).await, with_map(&engine, "Two", number).await);
+    put(&engine.server_folder(&two).unwrap(), "plugins/BlueMap/webserver.conf", format!("port: {number}\n"));
+    turn(&engine, &one, true).await;
+    until(&engine, "its map", |_| map_of(&engine, &one).is_some()).await;
+    std::fs::write(engine.server_folder(&one).unwrap().join("slow.txt"), "700").unwrap();
+    let closing = tokio::spawn({
+        let (engine, one) = (engine.clone(), one.clone());
+        async move { engine.stop(&one).await }
+    });
+    until(&engine, "it is closing", |_| view(&engine, &one).phase == Phase::Stopping).await;
+    let second = waits(&engine, &two);
+    engine.start(&two).await.unwrap();
+    assert_eq!((view(&engine, &one).phase, map_of(&engine, &two)), (Phase::Stopping, None), "it is still the other one's");
+    closing.await.unwrap().unwrap();
+    until(&engine, "it closes", |_| view(&engine, &one).phase == Phase::Off).await;
+    drop(second);
+    until_on(&engine, &two).await;
+    until(&engine, "the map", |_| map_of(&engine, &two).is_some()).await;
+    assert_eq!(look(&map_of(&engine, &two).unwrap()).await, "two: hello");
+    assert_eq!(warned(&engine, &two, "the same port"), 0);
+    engine.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_map_is_shared_every_time_unless_another_program_has_its_port() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("map"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let number = port();
+    let id = with_map(&engine, "Alone", number).await;
+    engine.invite(&id, "Ana").await.unwrap();
+    // The first time, before there is a file, and the ones after it. Right after a visit, too.
+    for time in 1..=3 {
+        turn(&engine, &id, true).await;
+        engine.invite(&id, &format!("Friend {time}")).await.unwrap();
+        assert_eq!(look(&map_of(&engine, &id).expect("it has its map")).await, "alone: hello", "time {time}");
+        turn(&engine, &id, false).await;
+    }
+    assert_eq!(warned(&engine, &id, "the same port"), 0);
+
+    let other = std::net::TcpListener::bind(("127.0.0.1", number)).unwrap();
+    turn(&engine, &id, true).await;
+    assert_eq!((map_of(&engine, &id), warned(&engine, &id, "Another program uses the same port")), (None, 1));
+    // Even if it goes away: until it is turned on again nothing of the server's is there.
+    drop(other);
+    engine.invite(&id, "Luis").await.unwrap();
+    assert_eq!(map_of(&engine, &id), None);
+    turn(&engine, &id, false).await;
+    turn(&engine, &id, true).await;
+    assert_eq!(look(&map_of(&engine, &id).unwrap()).await, "alone: hello");
+    engine.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

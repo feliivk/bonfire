@@ -517,6 +517,8 @@ pub(crate) struct State {
     pub fall: Fall,
     /// What is shared besides the game, with its port on this PC.
     pub sides: Vec<(Side, u16)>,
+    /// The ports of its pages that were someone else's when it turned on. They are not shared.
+    pub taken: Vec<u16>,
     pub events: VecDeque<Event>,
     /// Who has played, and how much.
     pub diary: Diary,
@@ -535,6 +537,12 @@ impl State {
     /// The server program is open, and what is on its port is its own.
     pub fn running(&self) -> bool {
         self.launched.is_some() || self.phase == Phase::Orphan
+    }
+
+    /// Whether that is shared from there. Voice and pages do not get in each other's way: one is UDP
+    /// and the other TCP.
+    pub fn shares(&self, side: &Side, number: u16) -> bool {
+        self.sides.iter().any(|(other, n)| (other.page, *n) == (side.page, number))
     }
 
     pub fn push(&mut self, level: Level, text: &str) {
@@ -611,6 +619,7 @@ impl Server {
                 job: None,
                 fall: Fall::default(),
                 sides: vec![],
+                taken: vec![],
                 events,
                 diary,
                 played: false,

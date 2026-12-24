@@ -14,7 +14,7 @@ use std::path::Path;
 use std::process::exit;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -105,6 +105,30 @@ fn only_one(lock: &std::fs::File) -> bool {
     return rustix::fs::fcntl_lock(lock, rustix::fs::FlockOperation::NonBlockingLockExclusive).is_ok();
     #[cfg(not(target_os = "linux"))]
     lock.try_lock().is_ok()
+}
+
+/// With `map.txt`, it opens a map like BlueMap: the first time it writes down that number, and if
+/// something else is there it goes on without it. It answers with its server's name and what it was
+/// told.
+async fn map() {
+    const FILE: &str = "plugins/BlueMap/webserver.conf";
+    let Ok(port) = read("map.txt").trim().parse::<u16>() else { return };
+    if !Path::new(FILE).exists() {
+        std::fs::create_dir_all("plugins/BlueMap").unwrap();
+        std::fs::write(FILE, format!("enabled: true\n  port: {port}\n")).unwrap();
+    }
+    let Ok(listener) = TcpListener::bind(("127.0.0.1", port)).await else {
+        return say("WARN", "[BlueMap] The webserver could not start: the port is already in use");
+    };
+    let here = std::env::current_dir().unwrap();
+    let server = here.parent().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    tokio::spawn(async move {
+        while let Ok((mut visit, _)) = listener.accept().await {
+            let mut told = [0; 100];
+            let many = visit.read(&mut told).await.unwrap_or(0);
+            let _ = visit.write_all(&[server.as_bytes(), b": ", &told[..many]].concat()).await;
+        }
+    });
 }
 
 /// The world folder, wherever the file says, like the real one.
@@ -298,6 +322,20 @@ async fn main() {
     }
     let wait = std::env::var("FAKE_WAIT").ok().and_then(|t| t.parse().ok()).unwrap_or(200);
     sleep(Duration::from_millis(wait)).await;
+    // Minecraft stays on even if whoever opened it closes. This one does not stay forever, so as
+    // not to be left there if a test fails.
+    let life = std::env::var("FAKE_LIFE").ok().and_then(|t| t.parse().ok()).unwrap_or(40);
+    let life = Duration::from_secs(life);
+    // With `wait.txt`, it does not finish starting until it is removed.
+    let removed = async {
+        while Path::new("wait.txt").exists() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    if tokio::time::timeout(life, removed).await.is_err() {
+        return;
+    }
+    map().await;
     info("Done (0.214s)! For help, type \"help\"");
     *DOOR.lock().unwrap() = Some(tokio::spawn(async move {
         loop {
@@ -322,10 +360,7 @@ async fn main() {
         }
         obey(&line).await;
     }
-    // Minecraft stays on even if whoever opened it closes. This one does not stay forever, so as
-    // not to be left there if a test fails.
-    let life = std::env::var("FAKE_LIFE").ok().and_then(|t| t.parse().ok()).unwrap_or(40);
-    sleep(Duration::from_secs(life)).await;
+    sleep(life).await;
     drop(lock);
 }
 

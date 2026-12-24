@@ -4568,8 +4568,8 @@ msgid "Couldn't turn it on"
 msgstr "No se pudo encender"
 
 #: engine/src/run.rs
-msgid "“{rival}” is on and uses the same port, {number} ({what}). Turn it off first, or change that number in the mod's configuration."
-msgstr "«{rival}» está encendido y usa el mismo puerto, el {number} ({what}). Apágalo primero, o cambia ese número en la configuración del mod."
+msgid "Another program uses the same port, {number} ({what}). Close it first, or change that number in the mod's configuration."
+msgstr "Otro programa usa el mismo puerto, el {number} ({what}). Ciérralo primero, o cambia ese número en la configuración del mod."
 
 #: engine/src/run.rs
 msgid "Something failed. Closing"
@@ -4586,6 +4586,10 @@ msgstr "No se le pudo pedir que se apague. Entra al juego con tu jugador y escri
 #: engine/src/run.rs
 msgid "Your friends can't join: {explain}"
 msgstr "Tus amigos no pueden entrar: {explain}"
+
+#: engine/src/run.rs
+msgid "“{rival}” is on and uses the same port, {number} ({what}). Turn it off first, or change that number in the mod's configuration."
+msgstr "«{rival}» está encendido y usa el mismo puerto, el {number} ({what}). Apágalo primero, o cambia ese número en la configuración del mod."
 
 #: engine/src/server.rs
 msgid "{path} is missing"

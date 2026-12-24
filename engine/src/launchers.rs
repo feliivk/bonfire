@@ -580,7 +580,7 @@ impl Instance {
             lan: false,
             icon: self.icon.clone(),
             mods,
-            own: mods,
+            own: detect::programs(tree, &|name| self.place(name)),
             files: vec![],
             size: tree.weigh(&|name| self.place(name).is_some()),
             running: false,
@@ -930,6 +930,12 @@ mod tests {
             own("neoforge", "1.21.1", "21.1.77")
         );
         assert_eq!(kind(&[("net.minecraft", "26.3")]).unwrap(), own("vanilla", "26.3", ""));
+        // In a file someone else made, no mod goes unannounced for being in `Mods`.
+        put(&root, "one/.minecraft/Extra/lib/b.JAR", "1");
+        put(&root, "one/.minecraft/config/c.toml", "1");
+        put(&root, "one/.minecraft/saves/d.jar", "1");
+        let found = detect::inspect(&root.join("one"), &game()).unwrap();
+        assert_eq!((found.mods, found.own), (1, 2));
         let quilt = kind(&[("net.minecraft", "1.21.1"), ("org.quiltmc.quilt-loader", "0.26.0")]);
         assert!(quilt.unwrap_err().to_string().contains("Quilt"));
         let old = kind(&[("net.minecraft", "1.7.10"), ("net.minecraftforge", "10.13.4.1614")]);

@@ -23,7 +23,7 @@ use anyhow::{Context, Result, bail, ensure};
 use i18n::t;
 use regex_lite::{Captures, Regex};
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -224,6 +224,13 @@ fn weigh(tree: &Tree, shape: Shape) -> u64 {
 
 pub(crate) fn jars(tree: &Tree, folder: &str) -> Vec<String> {
     tree.under(folder).filter(|f| !f.contains('/') && f.ends_with(".jar")).map(String::from).collect()
+}
+
+/// How many programs there are among what `place` takes, wherever it takes them: to Windows `Mods`
+/// is `mods`, and some loaders also open other names and folders.
+pub(crate) fn programs(tree: &Tree, place: &dyn Fn(&str) -> Option<String>) -> usize {
+    let all = tree.files.keys().filter_map(|name| place(name)).map(|to| to.to_lowercase());
+    all.filter(|to| to.ends_with(".jar")).collect::<BTreeSet<String>>().len()
 }
 
 impl Found {

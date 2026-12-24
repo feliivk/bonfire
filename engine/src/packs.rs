@@ -1,7 +1,7 @@
 //! Modpacks: the list of mods each format carries and how they are set up on a server.
 
 use crate::addons;
-use crate::detect::{Found, Shape, jars, pretty};
+use crate::detect::{Found, Shape, jars, pretty, programs};
 use crate::engine::Engine;
 use crate::files::{check_room, inside, same_name, slug};
 use crate::http::{Download, Hash, site};
@@ -258,7 +258,7 @@ impl Pack {
             lan: false,
             icon: tree.bytes("icon.png", 4 << 20),
             mods: self.files.len() + brought.len(),
-            own: elsewhere + brought.len(),
+            own: elsewhere + programs(tree, &|name| self.place(name)),
             files: vec![],
             size: inside.saturating_add(self.outside()),
             running: false,
@@ -395,6 +395,19 @@ mod tests {
         let files: Vec<(&str, &[u8])> = [(INDEX, index.as_bytes())].into_iter().chain(inside.map(|f| (f, &b"x"[..]))).collect();
         let (_, found) = look(&files).unwrap().unwrap();
         assert_eq!((found.mods, found.own), (3, 2));
+        // Nor does it hide where nobody would look: to Windows `Mods` is `mods`, and some loaders
+        // open other names and folders.
+        let index = index.replace("https://github.com/someone", "https://cdn.modrinth.com");
+        let own = |inside: &[&str]| {
+            let files = inside.iter().map(|file| (*file, &b"x"[..]));
+            let files: Vec<(&str, &[u8])> = [(INDEX, index.as_bytes())].into_iter().chain(files).collect();
+            look(&files).unwrap().unwrap().1.own
+        };
+        for hidden in ["overrides/Mods/evil.jar", "overrides/mods/evil.JAR", "server-overrides/mods/1.12.2/evil.jar"] {
+            assert_eq!(own(&[hidden]), 1, "{hidden}");
+        }
+        assert_eq!(own(&["overrides/mods/evil.jar", "server-overrides/Mods/Evil.jar"]), 1, "it is the same one twice");
+        assert_eq!(own(&["overrides/config/a.toml", "overrides/mods/evil.jar.disabled", "client-overrides/mods/d.jar"]), 0);
     }
 
     #[test]

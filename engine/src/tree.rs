@@ -266,11 +266,10 @@ pub(crate) mod tests {
         rights.set_readonly(true);
         std::fs::set_permissions(&path, rights).unwrap();
         Tree::open(&dir.join("from")).unwrap().copy(&dir.join("a"), &|n| Some(n.into()), &|_| {}).unwrap();
-        if cfg!(windows) {
-            std::fs::write(dir.join("a/world/level.dat"), "it can be saved").unwrap();
-            assert!(path.metadata().unwrap().permissions().readonly(), "the original stays as it was");
-            files::open_up(&path).unwrap();
-        }
+        let locked = |path: &Path| path.metadata().unwrap().permissions().readonly();
+        assert!(!locked(&dir.join("a/world/level.dat")) && locked(&path), "the original stays as it was");
+        std::fs::write(dir.join("a/world/level.dat"), "it can be saved").unwrap();
+        files::open_up(&path).unwrap();
 
         // With a different checksum, it is not what was saved.
         let mut raw = zip(&[("a.txt", b"hello hello hello")]);

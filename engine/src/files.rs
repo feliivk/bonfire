@@ -132,7 +132,13 @@ pub(crate) fn open_up(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn open_up(_: &Path) -> io::Result<()> {
+pub(crate) fn open_up(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = path.metadata()?.permissions().mode();
+    // Only for its owner: who else can write is not up to bonfire.
+    if mode & 0o200 == 0 {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o200))?;
+    }
     Ok(())
 }
 
@@ -358,6 +364,21 @@ mod tests {
             assert_eq!((checked(out, false), local(out), odd(out)), (None, None, out.is_empty()), "{out}");
         }
         assert!(!cfg!(windows) || local("C:\\aux").is_none() && !odd("C:\\aux"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opening_up_a_file_only_adds_that_its_owner_can_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let file = std::env::temp_dir().join(format!("bonfire-rights-{}", std::process::id()));
+        std::fs::write(&file, "something").unwrap();
+        for (before, after) in [(0o444, 0o644), (0o500, 0o700), (0o060, 0o260), (0o600, 0o600), (0o755, 0o755)] {
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(before)).unwrap();
+            open_up(&file).unwrap();
+            assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, after, "{before:o}");
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(open_up(&file).is_err());
     }
 
     #[test]

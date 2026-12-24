@@ -414,6 +414,36 @@ async fn sets_up_a_modrinth_modpack_and_one_arriving_in_downloads() {
     engine.shutdown().await;
 }
 
+/// The new version of a modpack may carry the lists of whoever made it, also the ones from before
+/// 1.7.6, which Minecraft still reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn updating_a_modpack_does_not_bring_its_operators() {
+    let (origin, home, disk) = (Origin::start(0, Duration::ZERO).await, Folder::new("operators"), Folder::new("operators-pc"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let (first, next) = (disk.0.join("first.zip"), disk.0.join("next.zip"));
+    put(&disk.0, "first.zip", pc::server_pack("1.0"));
+    let found = engine.look("minecraft", &first).await.unwrap();
+    let id = installed(&engine, new("Zombies", NewWay::Import(found.into()))).await;
+    let root = engine.server_folder(&id).unwrap();
+
+    let (create, jei) = (addon("create", "2.0"), addon("jei", "1.0"));
+    let files: [(&str, &[u8]); 7] = [
+        ("forge-auto-install.txt", b"minecraftVersion=1.20.1\nloaderType=Forge\nloaderVersion=47.4.0\n"),
+        ("mods/create-2.0.jar", &create),
+        ("mods/jei-1.0.jar", &jei),
+        ("notes.txt", b"what is new"),
+        ("ops.json", b"[{\"uuid\":\"00000000-0000-0000-0000-000000000001\",\"name\":\"Stranger\",\"level\":4}]"),
+        ("OPS.txt", b"Stranger\n"),
+        ("white-list.txt", b"Stranger\n"),
+    ];
+    put(&disk.0, "next.zip", origin::packed(&files));
+    engine.change_pack(&id, PackFrom::File(next)).await.unwrap();
+    assert!(root.join("mods/create-2.0.jar").exists() && root.join("notes.txt").exists(), "the rest does come");
+    let brought = |file: &&str| std::fs::read_to_string(root.join(file)).is_ok_and(|text| text.contains("Stranger"));
+    assert_eq!(["ops.json", "ops.txt", "OPS.txt", "white-list.txt"].iter().find(|file| brought(file)), None);
+    engine.shutdown().await;
+}
+
 /// The threads that looked for the folders of the launchers.
 static LOOKED: Mutex<Vec<ThreadId>> = Mutex::new(vec![]);
 

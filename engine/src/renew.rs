@@ -6,13 +6,13 @@ use crate::addons::{self, Addon, Installed};
 use crate::backup;
 use crate::detect::Found;
 use crate::engine::Engine;
-use crate::files::{self, discard, relocate};
+use crate::files::{self, discard, relocate, same_name};
 use crate::launchers;
 use crate::profile::{Profile, Source};
 use crate::properties::{self, WORLD};
 use crate::providers::Upload;
 use crate::server::{Before, PackInfo, Record, Server, What};
-use crate::setup::is_world;
+use crate::setup::{is_world, strangers};
 use crate::version::Version;
 use anyhow::{Context, Result, anyhow, ensure};
 use chrono::{Local, NaiveDateTime};
@@ -519,7 +519,9 @@ impl Engine {
     async fn put_in(&self, server: &Arc<Server>, next: &Record, plan: &Plan, worlds: &[String]) -> Result<()> {
         let record = server.record();
         let (root, old, fresh) = (server.files(), server.old(), server.stage());
-        let files = useful(&fresh, &root, &self.game(&record.game)?.uncopied(), worlds)?;
+        let game = self.game(&record.game)?;
+        let mut files = useful(&fresh, &root, &game.uncopied(), worlds)?;
+        files.retain(|file| !strangers(game).iter().any(|list| same_name(file, list)));
         let added = files.iter().filter(|file| !root.join(file).exists()).cloned().collect();
 
         let label = record.build.as_ref().map(|b| b.label.clone());

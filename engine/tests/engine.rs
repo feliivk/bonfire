@@ -520,7 +520,8 @@ async fn if_it_breaks_and_does_not_close_bonfire_closes_it() {
 async fn if_it_saved_and_does_not_exit_it_is_closed_without_waiting() {
     let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("stuck"));
     let engine = open(&home.0, &origin).await.unwrap();
-    let id = installed(&engine, scratch("Stuck", "fabric", "26.3")).await;
+    // One of the old ones, which says so when it has saved everything.
+    let id = installed(&engine, scratch("Stuck", "forge", "1.20.1")).await;
     std::fs::write(engine.server_folder(&id).unwrap().join("hangs-on-exit.txt"), "").unwrap();
     engine.start(&id).await.unwrap();
     phase(&engine, Phase::On).await;

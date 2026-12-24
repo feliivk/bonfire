@@ -56,7 +56,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["signal"] }
+tokio = { version = "1", features = ["signal", "test-util"] }
 
 [lints]
 workspace = true

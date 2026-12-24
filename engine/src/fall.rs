@@ -76,6 +76,11 @@ impl Fall {
         self.closing || self.broken || self.closes
     }
 
+    /// Whether it is closing with nothing having failed: someone asked for it.
+    pub fn asked(&self) -> bool {
+        self.closing && !self.broken && !self.closes
+    }
+
     fn sign(&mut self, game: &Profile, kind: &str, heard: &Heard, open: bool) -> Option<Sign> {
         let saved = game.kind(kind).ok().and_then(|k| k.saved.as_ref());
         let says = |rule: &Pattern| heard.told() && rule.0.is_match(&heard.text);

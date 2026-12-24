@@ -155,7 +155,7 @@ pub struct Kind {
     pub addons: Option<Addons>,
     /// With this in the console everything is saved. Some mods leave the program open forever; if
     /// it then goes silent, bonfire closes it. Not set on those that keep writing to disk later,
-    /// such as Paper.
+    /// such as Paper. Minecraft stopped saying it in 26.3: there it is given more time.
     pub saved: Option<Pattern>,
     pub shouts: Option<Shouts>,
     /// Not offered when creating a new one; only shows up when importing.

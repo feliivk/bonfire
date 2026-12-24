@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::origin::Origin;
+use common::origin::{Origin, put};
 use common::*;
 use engine::*;
 use std::sync::atomic::Ordering;
@@ -84,4 +84,40 @@ async fn a_backup_does_not_wait_for_a_server_that_died() {
 fn copies(home: &Folder, id: &str) -> Vec<String> {
     let all = std::fs::read_dir(home.0.join("copias").join(id)).into_iter().flatten().flatten();
     all.map(|file| file.file_name().to_string_lossy().into_owned()).collect()
+}
+
+/// The game's profile, with less patience for a server that does not finish turning off.
+fn hurry(home: &Folder) {
+    let own = include_str!("../profiles/minecraft.toml");
+    let quick = own.replace("stop_seconds = 90", "stop_seconds = 2");
+    assert_ne!(own, quick);
+    put(&home.0, "perfiles/minecraft.toml", quick);
+}
+
+/// Since 26.3 no server says that it has saved everything, and with some mods the program stays open.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_hangs_on_closing_is_closed() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("hangs"));
+    hurry(&home);
+    let engine = open(&home.0, &origin).await.unwrap();
+    let mut all = vec![];
+    for kind in ["fabric", "paper", "vanilla"] {
+        let id = installed(&engine, scratch(kind, kind, "26.3")).await;
+        put(&engine.server_folder(&id).unwrap(), "hangs-on-exit.txt", "");
+        engine.start(&id).await.unwrap();
+        all.push(id);
+    }
+    until(&engine, "all on", |s| s.servers.iter().all(|v| v.phase == Phase::On)).await;
+    for id in &all {
+        assert!(view(&engine, id).record.restart, "it comes back by itself if it crashes");
+        // Typed in the game, so that bonfire does not know someone wanted to turn it off.
+        engine.command(id, "stop").unwrap();
+    }
+    // The log is the last thing written.
+    let told = |s: &Snapshot| s.servers.iter().all(|v| v.phase.idle() && v.events[0].what != What::On);
+    let now = until(&engine, "they close", told).await;
+    for server in now.servers {
+        assert_eq!(server.phase, Phase::Off, "it is not a crash: someone asked for it");
+        assert_eq!(server.events[0].what, What::Forced, "it is not known whether it had finished saving");
+    }
 }

@@ -44,15 +44,23 @@ struct Patience {
     most: u64,
     /// Writing to disk is also doing something.
     disk: bool,
+    /// What it writes without a word may be the world. However long it takes, it does not count
+    /// towards the total.
+    world: bool,
 }
 
 /// It has nothing left to save: if it goes quiet, it is hung.
-const SAVED: Patience = Patience { quiet: 15, most: 90, disk: false };
+const SAVED: Patience = Patience { quiet: 15, most: 90, disk: false, world: false };
 
 /// It may be saving. A large world takes minutes, and it does not report it.
 fn saving(quiet: u64) -> Patience {
-    Patience { quiet, most: quiet.max(600), disk: true }
+    Patience { quiet, most: quiet.max(600), disk: true, world: false }
 }
+
+/// How long its port may take to close after it says it is closing, in seconds. Paper turns off its
+/// plugins first, and some have a lot to put away. Falling short would take a real crash for a line
+/// of a player, and the server would not come back by itself: it is as long as Turn off waits.
+const DOUBT: u64 = 600;
 
 /// Checks whether a program is still doing something. It counts one-second turns and not the clock:
 /// if the PC sleeps, the time jumps and it would look as if it had been still for hours.
@@ -84,7 +92,9 @@ impl Eye {
     fn tired(&mut self, lines: u64) -> bool {
         let now = (lines, self.written().unwrap_or_default());
         self.still = if now == self.last { self.still + 1 } else { 0 };
-        (self.last, self.turns) = (now, self.turns + 1);
+        let silent = now.0 == self.last.0 && now.1 != self.last.1;
+        self.turns += u64::from(!(self.patience.world && silent));
+        self.last = now;
         self.still >= self.patience.quiet || self.turns >= self.patience.most
     }
 }
@@ -315,13 +325,16 @@ impl Engine {
         let mut gone = false;
         let mut knocked = false;
         let mut patience = None;
+        let mut closing = false;
         {
             let mut state = server.state();
             state.push(heard.level, text);
             if heard.level == Level::Error && log::gist(text).is_some() {
                 state.said = state.count;
             }
+            let already = state.fall.ending();
             let sign = state.fall.learn(game, &record.kind, &heard, !starting);
+            let ends = !already && state.fall.ending();
             if starting {
                 state.fall.clues.learn(&game.log, text);
             }
@@ -332,8 +345,7 @@ impl Engine {
                     *step = t!("Something failed. Closing").into();
                     patience = Some(SAVED);
                 }
-                // With an open world it can spend a long while saving in silence.
-                Phase::On if sign == Some(Sign::Closing) && broken => patience = Some(saving(game.launch.stop_seconds)),
+                Phase::On if ends => closing = true,
                 Phase::Starting(_) if game.log.ready.0.is_match(text) => {
                     ready = true;
                     state.phase = Phase::On;
@@ -367,8 +379,17 @@ impl Engine {
                 gone = state.players.len() != before;
             }
         }
-        if let Some(patience) = patience {
-            close_if_stuck(server, patience, game.ports[0].proto);
+        let proto = game.ports[0].proto;
+        // By the time it has saved everything, its port has been closed for a while. If not, a player
+        // wrote it.
+        if let Some(patience) = patience.filter(|_| starting || shut(server, proto)) {
+            tokio::spawn(close_if_stuck(server.clone(), patience, proto));
+        }
+        if closing {
+            // Nobody is waiting for it, and with an open world it can spend a long while saving in
+            // silence.
+            let patience = Patience { world: true, ..saving(game.launch.stop_seconds) };
+            tokio::spawn(see_out(server.clone(), patience, proto));
         }
         if told && game.backup.saved.0.is_match(text) {
             server.saved.notify_waiters();
@@ -431,7 +452,9 @@ impl Engine {
         let (crash, again, lost) = {
             let mut state = server.state();
             let lost = forced && !state.fall.saved;
-            let clean = status.is_some_and(|s| s.success()) || state.fall.saved && (forced || !state.fall.closes);
+            let clean = status.is_some_and(|s| s.success())
+                || state.fall.saved && (forced || !state.fall.closes)
+                || forced && state.fall.asked();
             let was_on = state.phase == Phase::On;
             let fall = std::mem::take(&mut state.fall);
             // On and with a clean exit: someone typed "stop" in the game. Minecraft exits just as
@@ -731,26 +754,42 @@ impl Engine {
     }
 }
 
-/// With some mods, the program stays open even though the game has ended. It is closed when
-/// patience runs out.
-fn close_if_stuck(server: &Arc<Server>, patience: Patience, proto: Proto) {
-    let server = server.clone();
-    tokio::spawn(async move {
-        if settles(&server, patience).await {
+/// Whether the server no longer has its port open. The first thing it does on closing is close it,
+/// before saving, and unlike what the console says, no player can fake it.
+pub(crate) fn shut(server: &Server, proto: Proto) -> bool {
+    // The one it was opened with: in the settings it may already be another.
+    let number = server.state().launched.as_ref().map(|launched| launched.port);
+    number.is_none_or(|number| tunnel::port_is_free(Port { proto, number }))
+}
+
+/// It has said that it is closing, with people inside. If it is true, it is waited for until it
+/// ends; if not, one of them wrote it and it is forgotten.
+async fn see_out(server: Arc<Server>, patience: Patience, proto: Proto) {
+    let mut running = server.running.subscribe();
+    for _ in 0..DOUBT {
+        if shut(&server, proto) {
+            return close_if_stuck(server, patience, proto).await;
+        }
+        if timeout(SECOND, running.wait_for(|r| !r)).await.is_ok() {
             return;
         }
-        let (on, number) = {
-            let state = server.state();
-            (state.phase == Phase::On, state.record.port)
-        };
-        // The first thing it does on finishing is close its port. If it can still be joined, that
-        // line was not from the game.
-        if on && !tunnel::port_is_free(Port { proto, number }) {
-            server.state().fall = Fall::default();
-        } else {
-            server.kill.notify_waiters();
-        }
-    });
+    }
+    server.state().fall = Fall::default();
+}
+
+/// With some mods, the program stays open even though the game has ended. It is closed when
+/// patience runs out.
+async fn close_if_stuck(server: Arc<Server>, patience: Patience, proto: Proto) {
+    if settles(&server, patience).await {
+        return;
+    }
+    let on = server.state().phase == Phase::On;
+    // If it can still be joined, it did get to open, or that line was not from the game.
+    if on && !shut(&server, proto) {
+        server.state().fall = Fall::default();
+    } else {
+        server.kill.notify_waiters();
+    }
 }
 
 async fn write(mut stdin: ChildStdin, mut inbox: mpsc::UnboundedReceiver<String>) {
@@ -769,15 +808,20 @@ async fn write(mut stdin: ChildStdin, mut inbox: mpsc::UnboundedReceiver<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::{Config, Places};
+    use crate::server::Launched;
+    use crate::sources::Endpoints;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
     fn waits_while_it_is_doing_something() {
-        let mut eye = Eye::on(None, Patience { quiet: 3, most: 8, disk: false });
+        let patience = Patience { quiet: 3, most: 8, disk: false, world: false };
+        let mut eye = Eye::on(None, patience);
         // The lines written so far at each turn.
         let turns = [1, 1, 1, 2, 2, 2].map(|lines| eye.tired(lines));
         assert_eq!(turns, [false; 6], "it spoke in time");
         assert!(eye.tired(2), "it has been silent for three rounds");
-        let mut eye = Eye::on(None, Patience { quiet: 3, most: 8, disk: false });
+        let mut eye = Eye::on(None, patience);
         assert_eq!((1..=8).find(|turn| eye.tired(*turn)), Some(8), "it does not wait forever either");
     }
 
@@ -785,12 +829,182 @@ mod tests {
     fn saving_in_silence_is_also_doing_something() {
         let pid = std::process::id();
         let own = started(pid).map(|started| Process { pid, started });
-        let mut eye = Eye::on(own, Patience { quiet: 2, most: 50, disk: true });
+        let mut eye = Eye::on(own, Patience { quiet: 2, most: 50, disk: true, world: false });
         let file = std::env::temp_dir().join(format!("bonfire-guard-{pid}"));
         for turn in 0..5 {
             std::fs::write(&file, vec![turn; 1 << 20]).unwrap();
             assert!(!eye.tired(7), "round {turn}");
         }
         std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn a_world_that_takes_long_to_save_is_waited_for() {
+        let pid = std::process::id();
+        let own = started(pid).map(|started| Process { pid, started });
+        let mut eye = Eye::on(own, Patience { quiet: 2, most: 3, disk: true, world: true });
+        let file = std::env::temp_dir().join(format!("bonfire-world-{pid}"));
+        for turn in 0..9 {
+            std::fs::write(&file, vec![turn; 1 << 20]).unwrap();
+            assert!(!eye.tired(7), "round {turn}");
+        }
+        std::fs::remove_file(&file).unwrap();
+        // Saying things without end is not saving.
+        assert_eq!((8..20).find(|lines| eye.tired(*lines)), Some(9));
+    }
+
+    /// A server that is on as far as bonfire knows, with no program behind: its port is `door`, and
+    /// it says what each test wants.
+    struct Stage {
+        engine: Engine,
+        server: Arc<Server>,
+        door: Option<std::net::TcpListener>,
+    }
+
+    /// The clock is made up: it jumps ahead when there is nothing left to do, so minutes take no
+    /// time.
+    fn on_stage(kind: &str, test: impl AsyncFnOnce(Stage)) {
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("bonfire-stage-{}-{made}", std::process::id()));
+        let clock = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap();
+        clock.block_on(async {
+            let engine = Engine::open(Config {
+                dir: root.clone(),
+                endpoints: Endpoints::default(),
+                network: tunnel::Network::Local,
+                helper: Default::default(),
+                system_java: false,
+                places: Places::default(),
+            });
+            let engine = engine.await.unwrap();
+            let dir = root.join("servidores").join("stage");
+            Server::save_new(&dir, &Record::new("Stage".into(), "minecraft", kind, "26.3")).unwrap();
+            let server = Arc::new(Server::load("stage".into(), dir, &engine.0.dirs).unwrap());
+            let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            {
+                let mut state = server.state();
+                state.phase = Phase::On;
+                state.launched = Some(Launched { port: door.local_addr().unwrap().port(), ..engine.launch_facts(&state) });
+            }
+            server.running.send_replace(true);
+            test(Stage { engine, server, door: Some(door) }).await;
+        });
+        drop(clock);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    impl Stage {
+        fn says(&self, level: &str, text: &str) {
+            self.engine.hear(&self.server, &format!("[21:46:05] [Server thread/{level}]: {text}"));
+        }
+
+        /// In how many seconds it is closed by force, if that happens before `limit`.
+        async fn killed(&self, limit: u64) -> Option<u64> {
+            let from = tokio::time::Instant::now();
+            timeout(Duration::from_secs(limit), self.server.kill.notified()).await.ok()?;
+            Some(from.elapsed().as_secs())
+        }
+
+        fn ending(&self) -> bool {
+            self.server.state().fall.ending()
+        }
+    }
+
+    #[test]
+    fn what_a_player_writes_is_forgotten() {
+        for (level, line) in [
+            ("INFO", "Stopping server"),
+            ("ERROR", "Encountered an unexpected exception"),
+            ("ERROR", "[voicechat] Failed to run voice chat at UDP port 1"),
+        ] {
+            on_stage("paper", async |mut stage| {
+                stage.says(level, line);
+                assert!(stage.ending(), "{line}");
+                assert_eq!(stage.killed(DOUBT + 2).await, None, "{line}");
+                assert!(!stage.ending(), "its port is still open: {line}");
+                assert_eq!(stage.killed(3600).await, None, "{line}");
+                // On the day it is true, it is noticed.
+                stage.door = None;
+                stage.says("INFO", "Stopping server");
+                assert!(stage.killed(3600).await.is_some(), "{line}");
+            });
+        }
+    }
+
+    #[test]
+    fn a_server_that_is_closing_is_given_time_to_save() {
+        on_stage("fabric", async |mut stage| {
+            // Paper turns off its plugins before closing its port, and they may take a while.
+            stage.says("INFO", "Stopping server");
+            assert_eq!(stage.killed(DOUBT - 5).await, None);
+            stage.door = None;
+            // As long as it does something, it is not touched.
+            for _ in 0..4 {
+                assert_eq!(stage.killed(80).await, None);
+                stage.says("INFO", "Saving chunks for level 'ServerLevel[world]'/minecraft:overworld");
+            }
+            let quiet = stage.killed(3600).await.expect("it is left open forever");
+            assert!((89..=92).contains(&quiet), "{quiet}");
+            assert!(stage.server.state().fall.asked(), "it is not a crash");
+        });
+    }
+
+    #[test]
+    fn a_crash_that_hangs_is_still_a_crash() {
+        on_stage("fabric", async |mut stage| {
+            stage.says("ERROR", "Encountered an unexpected exception");
+            // It writes down everything about the PC before closing.
+            assert_eq!(stage.killed(10).await, None);
+            stage.says("INFO", "Stopping server");
+            stage.door = None;
+            assert!(stage.killed(3600).await.is_some(), "it is left open forever");
+            let state = stage.server.state();
+            assert!(state.fall.broken && !state.fall.asked());
+        });
+    }
+
+    #[test]
+    fn a_crash_with_slow_plugins_is_still_a_crash() {
+        on_stage("paper", async |mut stage| {
+            stage.says("ERROR", "Encountered an unexpected exception");
+            assert_eq!(stage.killed(10).await, None);
+            stage.says("INFO", "Stopping server");
+            assert_eq!(stage.killed(120).await, None, "its plugins are still putting things away");
+            stage.door = None;
+            assert_eq!(stage.killed(5).await, None);
+            assert!(stage.server.state().fall.broken, "it would not be turned on again");
+        });
+    }
+
+    #[test]
+    fn if_it_ends_on_its_own_it_is_left_alone() {
+        on_stage("fabric", async |mut stage| {
+            stage.says("INFO", "Stopping server");
+            stage.door = None;
+            assert_eq!(stage.killed(5).await, None);
+            stage.server.running.send_replace(false);
+            assert_eq!(stage.killed(3600).await, None, "it could be the next one");
+        });
+    }
+
+    #[test]
+    fn saying_that_it_saved_only_counts_with_the_port_closed() {
+        let saved = "ThreadedAnvilChunkStorage: All dimensions are saved";
+        on_stage("forge", async |mut stage| {
+            stage.door = None;
+            stage.says("INFO", "Stopping server");
+            stage.says("INFO", saved);
+            let quiet = stage.killed(3600).await.expect("it is left open forever");
+            assert!((14..=17).contains(&quiet), "it has nothing left to do: {quiet}");
+        });
+        // A player writes both, and right then the owner turns it off. Saving takes a while.
+        on_stage("forge", async |mut stage| {
+            stage.says("INFO", "Stopping server");
+            stage.says("INFO", saved);
+            stage.server.state().phase = Phase::Stopping;
+            stage.door = None;
+            assert_eq!(stage.killed(80).await, None, "it was saving the world");
+        });
     }
 }

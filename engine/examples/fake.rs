@@ -17,6 +17,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 use tokio::time::sleep;
 
 /// Like Java, it keeps going even if nobody reads its console any more.
@@ -94,8 +95,7 @@ async fn voice() -> Option<UdpSocket> {
     say("ERROR", &format!("[voicechat] Failed to run voice chat at UDP port {port}, {tail}"));
     say("ERROR", "[voicechat] Voice chat server error");
     print("java.net.BindException: Address already in use: bind");
-    info("Stopping server");
-    info("ThreadedAnvilChunkStorage: All dimensions are saved");
+    close().await;
     exit(1)
 }
 
@@ -164,8 +164,25 @@ fn is_operator(name: &str) -> bool {
     all.iter().any(|one| one["uuid"] == account(name))
 }
 
-/// The first thing Minecraft does on turning off is close its port.
-static DOOR: Notify = Notify::const_new();
+/// Whoever attends those who arrive.
+static DOOR: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+/// Turns off like the real one: first it closes its port, and only then does it save. Since 26.3 it
+/// does not say when it has finished; the Forge here, which is an older one, does.
+async fn close() {
+    info("Stopping server");
+    let door = DOOR.lock().unwrap().take();
+    if let Some(door) = door {
+        door.abort();
+        let _ = door.await;
+    }
+    info("Saving players");
+    info("Saving worlds");
+    info(&format!("Saving chunks for level 'ServerLevel[{}]'/minecraft:overworld", *WORLD));
+    if *FORGE {
+        info("ThreadedAnvilChunkStorage: All dimensions are saved");
+    }
+}
 
 /// Each name's place: two people do not fit, and the one arriving kicks out the other.
 #[derive(Default)]
@@ -282,17 +299,14 @@ async fn main() {
     let wait = std::env::var("FAKE_WAIT").ok().and_then(|t| t.parse().ok()).unwrap_or(200);
     sleep(Duration::from_millis(wait)).await;
     info("Done (0.214s)! For help, type \"help\"");
-    let _voice = voice().await;
-
-    let lock = Arc::new(lock);
-    tokio::spawn(async move {
+    *DOOR.lock().unwrap() = Some(tokio::spawn(async move {
         loop {
-            tokio::select! {
-                Ok((stream, _)) = listener.accept() => drop(tokio::spawn(play(stream))),
-                () = DOOR.notified() => return,
+            if let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(play(stream));
             }
         }
-    });
+    }));
+    let _voice = voice().await;
     tokio::spawn(async {
         // This is how an orderly shutdown is told apart from a forced one.
         tokio::signal::ctrl_c().await.unwrap();
@@ -306,7 +320,7 @@ async fn main() {
         if let Ok(wait) = read("slow.txt").trim().parse() {
             sleep(Duration::from_millis(wait)).await;
         }
-        obey(&line);
+        obey(&line).await;
     }
     // Minecraft stays on even if whoever opened it closes. This one does not stay forever, so as
     // not to be left there if a test fails.
@@ -335,19 +349,18 @@ fn breaks(why: &str) {
     print(why);
 }
 
-fn obey(line: &str) {
+async fn obey(line: &str) {
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open("orders.txt").unwrap();
     writeln!(log, "{line}").unwrap();
     let words: Vec<&str> = line.split(' ').collect();
     match words[..] {
         ["stop"] => {
             answer("Stopping the server");
-            if Path::new("hangs-on-exit.txt").exists() {
-                info("Stopping server");
-                DOOR.notify_one();
-                return info("ThreadedAnvilChunkStorage: All dimensions are saved");
+            close().await;
+            // As with some mods: the game has ended and the program stays open.
+            if !Path::new("hangs-on-exit.txt").exists() {
+                exit(0);
             }
-            exit(0);
         }
         ["crash"] => {
             breaks("java.lang.IllegalStateException: broken on purpose");

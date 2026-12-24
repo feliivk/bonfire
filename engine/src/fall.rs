@@ -27,7 +27,8 @@ pub struct Fall {
     pub saved: bool,
     /// Something was seen that closes the server, even if it says goodbye as if nothing happened.
     pub closes: bool,
-    closing: bool,
+    /// It said that it is closing.
+    pub closing: bool,
     /// A failure of the kind the profile knows how to explain.
     known: Option<Problem>,
     /// Seen after it broke, so it is that one.

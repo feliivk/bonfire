@@ -44,23 +44,25 @@ struct Patience {
     most: u64,
     /// Writing to disk is also doing something.
     disk: bool,
-    /// What it writes without a word may be the world. However long it takes, it does not count
-    /// towards the total.
-    world: bool,
+    /// What it writes without a word may be the world. This much does not count towards the total.
+    world: u64,
 }
 
 /// It has nothing left to save: if it goes quiet, it is hung.
-const SAVED: Patience = Patience { quiet: 15, most: 90, disk: false, world: false };
+const SAVED: Patience = Patience { quiet: 15, most: 90, disk: false, world: 0 };
 
 /// It may be saving. A large world takes minutes, and it does not report it.
 fn saving(quiet: u64) -> Patience {
-    Patience { quiet, most: quiet.max(600), disk: true, world: false }
+    Patience { quiet, most: quiet.max(600), disk: true, world: 0 }
 }
 
 /// How long its port may take to close after it says it is closing, in seconds. Paper turns off its
 /// plugins first, and some have a lot to put away. Falling short would take a real crash for a line
 /// of a player, and the server would not come back by itself: it is as long as Turn off waits.
 const DOUBT: u64 = 600;
+
+/// After saying that it broke, the game says goodbye as soon as it has written down why. In seconds.
+const GOODBYE: u64 = 60;
 
 /// How long to wait for another server to give up the port of its map, in seconds.
 const HANDOVER: u64 = 30;
@@ -74,12 +76,13 @@ struct Eye {
     last: (u64, u64),
     still: u64,
     turns: u64,
+    saving: u64,
 }
 
 impl Eye {
     fn on(process: Option<Process>, patience: Patience) -> Eye {
         let system = System::new().ok().filter(|_| patience.disk);
-        Eye { patience, system, process, last: (0, 0), still: 0, turns: 0 }
+        Eye { patience, system, process, last: (0, 0), still: 0, turns: 0, saving: 0 }
     }
 
     fn written(&mut self) -> Option<u64> {
@@ -96,7 +99,11 @@ impl Eye {
         let now = (lines, self.written().unwrap_or_default());
         self.still = if now == self.last { self.still + 1 } else { 0 };
         let silent = now.0 == self.last.0 && now.1 != self.last.1;
-        self.turns += u64::from(!(self.patience.world && silent));
+        if silent && self.saving < self.patience.world {
+            self.saving += 1;
+        } else {
+            self.turns += 1;
+        }
         self.last = now;
         self.still >= self.patience.quiet || self.turns >= self.patience.most
     }
@@ -455,7 +462,7 @@ impl Engine {
         if closing {
             // Nobody is waiting for it, and with an open world it can spend a long while saving in
             // silence.
-            let patience = Patience { world: true, ..saving(game.launch.stop_seconds) };
+            let patience = Patience { world: 3600, ..saving(game.launch.stop_seconds) };
             tokio::spawn(see_out(server.clone(), patience, proto));
         }
         if told && game.backup.saved.0.is_match(text) {
@@ -862,9 +869,12 @@ pub(crate) fn shut(server: &Server, proto: Proto) -> bool {
 /// ends; if not, one of them wrote it and it is forgotten.
 async fn see_out(server: Arc<Server>, patience: Patience, proto: Proto) {
     let mut running = server.running.subscribe();
-    for _ in 0..DOUBT {
+    for turn in 0..DOUBT {
         if shut(&server, proto) {
             return close_if_stuck(server, patience, proto).await;
+        }
+        if turn >= GOODBYE && !server.state().fall.closing {
+            break;
         }
         if timeout(SECOND, running.wait_for(|r| !r)).await.is_ok() {
             return;
@@ -911,7 +921,7 @@ mod tests {
 
     #[test]
     fn waits_while_it_is_doing_something() {
-        let patience = Patience { quiet: 3, most: 8, disk: false, world: false };
+        let patience = Patience { quiet: 3, most: 8, disk: false, world: 0 };
         let mut eye = Eye::on(None, patience);
         // The lines written so far at each turn.
         let turns = [1, 1, 1, 2, 2, 2].map(|lines| eye.tired(lines));
@@ -925,7 +935,7 @@ mod tests {
     fn saving_in_silence_is_also_doing_something() {
         let pid = std::process::id();
         let own = started(pid).map(|started| Process { pid, started });
-        let mut eye = Eye::on(own, Patience { quiet: 2, most: 50, disk: true, world: false });
+        let mut eye = Eye::on(own, Patience { quiet: 2, most: 50, disk: true, world: 0 });
         let file = std::env::temp_dir().join(format!("bonfire-guard-{pid}"));
         for turn in 0..5 {
             std::fs::write(&file, vec![turn; 1 << 20]).unwrap();
@@ -938,15 +948,22 @@ mod tests {
     fn a_world_that_takes_long_to_save_is_waited_for() {
         let pid = std::process::id();
         let own = started(pid).map(|started| Process { pid, started });
-        let mut eye = Eye::on(own, Patience { quiet: 2, most: 3, disk: true, world: true });
+        let patience = Patience { quiet: 2, most: 3, disk: true, world: 8 };
+        let mut eye = Eye::on(own, patience);
         let file = std::env::temp_dir().join(format!("bonfire-world-{pid}"));
-        for turn in 0..9 {
-            std::fs::write(&file, vec![turn; 1 << 20]).unwrap();
-            assert!(!eye.tired(7), "round {turn}");
+        let writes = |eye: &mut Eye| {
+            std::fs::write(&file, vec![7; 1 << 20]).unwrap();
+            eye.tired(7)
+        };
+        for round in 0..9 {
+            assert!(!writes(&mut eye), "round {round}");
         }
-        std::fs::remove_file(&file).unwrap();
         // Saying things without end is not saving.
         assert_eq!((8..20).find(|lines| eye.tired(*lines)), Some(9));
+        // Nor is writing without end.
+        let mut eye = Eye::on(own, patience);
+        assert_eq!((0..20).find(|_| writes(&mut eye)), Some(10));
+        std::fs::remove_file(&file).unwrap();
     }
 
     /// A server that is on as far as bonfire knows, with no program behind: its port is `door`, and
@@ -1017,7 +1034,11 @@ mod tests {
             on_stage("paper", async |mut stage| {
                 stage.says(level, line);
                 assert!(stage.ending(), "{line}");
-                assert_eq!(stage.killed(DOUBT + 2).await, None, "{line}");
+                // Only the goodbye can take long.
+                let limit = if line == "Stopping server" { DOUBT } else { GOODBYE };
+                assert_eq!(stage.killed(limit - 5).await, None, "{line}");
+                assert!(stage.ending(), "too soon: {line}");
+                assert_eq!(stage.killed(7).await, None, "{line}");
                 assert!(!stage.ending(), "its port is still open: {line}");
                 assert_eq!(stage.killed(3600).await, None, "{line}");
                 // On the day it is true, it is noticed.

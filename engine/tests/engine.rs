@@ -667,11 +667,16 @@ async fn one_that_does_not_get_to_start_takes_no_map_away() {
     engine.shutdown().await;
 }
 
-/// While it exists, that server does not finish starting nor opens its map.
+/// While it exists, that server does not go on.
 struct Waits(std::path::PathBuf);
 
+/// It does not finish starting nor opens its map.
 fn waits(engine: &Engine, id: &str) -> Waits {
-    let file = engine.server_folder(id).unwrap().join("wait.txt");
+    waits_at(engine, id, "wait.txt")
+}
+
+fn waits_at(engine: &Engine, id: &str, file: &str) -> Waits {
+    let file = engine.server_folder(id).unwrap().join(file);
     std::fs::write(&file, "").unwrap();
     Waits(file)
 }
@@ -750,7 +755,7 @@ async fn turning_on_again_does_not_show_the_map_of_one_that_was_left_out() {
     engine.shutdown().await;
 }
 
-/// Turning one off and another on right away is the most usual, and the first one is still saving.
+/// Turning one off and another on right away is the most usual, and the first one is still closing.
 #[tokio::test(flavor = "multi_thread")]
 async fn going_from_one_server_to_another_keeps_the_map() {
     let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps-change"));
@@ -758,24 +763,79 @@ async fn going_from_one_server_to_another_keeps_the_map() {
     let number = port();
     let (one, two) = (with_map(&engine, "One", number).await, with_map(&engine, "Two", number).await);
     put(&engine.server_folder(&two).unwrap(), "plugins/BlueMap/webserver.conf", format!("port: {number}\n"));
+    engine.invite(&two, "Ana").await.unwrap();
     turn(&engine, &one, true).await;
     until(&engine, "its map", |_| map_of(&engine, &one).is_some()).await;
-    std::fs::write(engine.server_folder(&one).unwrap().join("slow.txt"), "700").unwrap();
-    let closing = tokio::spawn({
+
+    let closing = waits_at(&engine, &one, "wait-closing.txt");
+    let first = tokio::spawn({
         let (engine, one) = (engine.clone(), one.clone());
         async move { engine.stop(&one).await }
     });
     until(&engine, "it is closing", |_| view(&engine, &one).phase == Phase::Stopping).await;
-    let second = waits(&engine, &two);
-    engine.start(&two).await.unwrap();
-    assert_eq!((view(&engine, &one).phase, map_of(&engine, &two)), (Phase::Stopping, None), "it is still the other one's");
-    closing.await.unwrap().unwrap();
-    until(&engine, "it closes", |_| view(&engine, &one).phase == Phase::Off).await;
-    drop(second);
+    let mut second = tokio::spawn({
+        let (engine, two) = (engine.clone(), two.clone());
+        async move { engine.start(&two).await }
+    });
+    // The program does not open until the other one's is gone, so Ana cannot see that map.
+    timeout(Duration::from_millis(600), &mut second).await.expect_err("it does not wait");
+    assert!(matches!(view(&engine, &two).phase, Phase::Starting(_)));
+    drop(closing);
+    first.await.unwrap().unwrap();
+    second.await.unwrap().unwrap();
     until_on(&engine, &two).await;
     until(&engine, "the map", |_| map_of(&engine, &two).is_some()).await;
     assert_eq!(look(&map_of(&engine, &two).unwrap()).await, "two: hello");
     assert_eq!(warned(&engine, &two, "the same port"), 0);
+
+    // And whoever changes their mind does not wait.
+    turn(&engine, &two, false).await;
+    turn(&engine, &one, true).await;
+    let closing = waits_at(&engine, &one, "wait-closing.txt");
+    let first = tokio::spawn({
+        let (engine, one) = (engine.clone(), one.clone());
+        async move { engine.stop(&one).await }
+    });
+    until(&engine, "it is closing", |_| view(&engine, &one).phase == Phase::Stopping).await;
+    let second = tokio::spawn({
+        let (engine, two) = (engine.clone(), two.clone());
+        async move { engine.start(&two).await }
+    });
+    until(&engine, "it waits", |_| matches!(view(&engine, &two).phase, Phase::Starting(_))).await;
+    timeout(LIMIT, engine.stop(&two)).await.expect("it goes on waiting").unwrap();
+    second.await.unwrap().unwrap();
+    assert_eq!((view(&engine, &one).phase, view(&engine, &two).phase), (Phase::Stopping, Phase::Off));
+    drop(closing);
+    first.await.unwrap().unwrap();
+    engine.shutdown().await;
+}
+
+/// The first time, a server says which port its map uses once it is already on. Another one that was
+/// left without its own may have opened it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_time_the_map_of_one_that_was_left_out_is_not_shown() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("maps-three"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let number = port();
+    let mut all = vec![];
+    for name in ["One", "Two", "New"] {
+        all.push(with_map(&engine, name, number).await);
+    }
+    let [one, two, new] = &all[..] else { unreachable!() };
+    for id in [one, two] {
+        put(&engine.server_folder(id).unwrap(), "plugins/BlueMap/webserver.conf", format!("port: {number}\n"));
+    }
+    // The two start at once: neither shares it, but one of them opens it.
+    let wait = waits(&engine, one);
+    engine.start(one).await.unwrap();
+    turn(&engine, two, true).await;
+    drop(wait);
+    until_on(&engine, one).await;
+    turn(&engine, new, true).await;
+    engine.invite(new, "Ana").await.unwrap();
+    assert_eq!(look(&format!("http://127.0.0.1:{number}")).await, "two: hello");
+    assert_eq!(all.iter().filter_map(|id| map_of(&engine, id)).count(), 0);
+    assert_eq!(warned(&engine, new, "the same port"), 1);
     engine.shutdown().await;
 }
 

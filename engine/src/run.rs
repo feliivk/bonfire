@@ -62,6 +62,9 @@ fn saving(quiet: u64) -> Patience {
 /// of a player, and the server would not come back by itself: it is as long as Turn off waits.
 const DOUBT: u64 = 600;
 
+/// How long to wait for another server to give up the port of its map, in seconds.
+const HANDOVER: u64 = 30;
+
 /// Checks whether a program is still doing something. It counts one-second turns and not the clock:
 /// if the PC sleeps, the time jumps and it would look as if it had been still for hours.
 struct Eye {
@@ -201,8 +204,10 @@ impl Engine {
         if port != record.port {
             server.edit(|r| r.port = port)?;
         }
+        self.wait_for_maps(server, &record).await?;
         self.clear_sides(server, &record).await?;
-        if !record.friends.is_empty() {
+        // Someone may have been invited while it got ready.
+        if !server.record().friends.is_empty() {
             self.host_or_warn(server).await;
         }
         let launched = self.write_files(server)?;
@@ -240,6 +245,21 @@ impl Engine {
         Ok(true)
     }
 
+    /// Turning one off and another on right away is the most usual. If the first one's map is where
+    /// this one's goes, it is waited for: until it leaves, a friend of this one would see it.
+    async fn wait_for_maps(&self, server: &Server, record: &Record) -> Result<()> {
+        let (_, sides) = self.shared_ports(server, record)?;
+        let shares = |state: &State| sides.iter().any(|(side, number)| side.page && state.shares(side, *number));
+        for _ in 0..HANDOVER * 4 {
+            let leaving = self.rival(server, |state| state.phase == Phase::Stopping && shares(state));
+            if leaving.is_none() || !matches!(server.state().phase, Phase::Starting(_)) {
+                break;
+            }
+            sleep(SECOND / 4).await;
+        }
+        Ok(())
+    }
+
     /// The ports its mods open always use the same number: they are taken from whoever can give
     /// them up and, if another running server has them, it says which. The voice one shuts the
     /// whole server down when it cannot open its own. Without its page it works just the same.
@@ -275,17 +295,17 @@ impl Engine {
     fn is_taken(&self, server: &Server, side: &Side, number: u16) -> bool {
         // Once it is on, whoever has it may be itself. And looking could get in its way right when
         // it is about to open it.
-        let opened = server.state().running();
+        let (opened, known) = {
+            let state = server.state();
+            (state.running(), state.shares(side, number))
+        };
         let free = !opened && tunnel::port_is_free(Port { proto: Proto::Tcp, number });
         let rival = self.rival(server, |state| {
-            // One whose page was left out opens it all the same if it gets there first.
-            let may_open = !opened && matches!(state.phase, Phase::Starting(_)) && state.taken.contains(&number);
-            state.shares(side, number) || may_open
+            // One whose page was left out opens it all the same if it gets there first. And if this
+            // one has just chosen the number, nobody looked before it opened.
+            let may_have = if opened { !known } else { matches!(state.phase, Phase::Starting(_)) };
+            state.shares(side, number) || may_have && state.taken.contains(&number)
         });
-        // It is about to give it up. When this one is on it is looked at again.
-        if rival.as_ref().is_some_and(|rival| rival.state().phase == Phase::Stopping) {
-            return true;
-        }
         let why = match &rival {
             Some(rival) => clash(rival, side, number),
             None if opened || free => return false,

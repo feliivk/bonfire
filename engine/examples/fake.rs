@@ -192,9 +192,13 @@ fn is_operator(name: &str) -> bool {
 static DOOR: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 /// Turns off like the real one: first it closes its port, and only then does it save. Since 26.3 it
-/// does not say when it has finished; the Forge here, which is an older one, does.
+/// does not say when it has finished; the Forge here, which is an older one, does. With
+/// `wait-closing.txt`, it does not go on until it is removed.
 async fn close() {
     info("Stopping server");
+    while Path::new("wait-closing.txt").exists() {
+        sleep(Duration::from_millis(5)).await;
+    }
     let door = DOOR.lock().unwrap().take();
     if let Some(door) = door {
         door.abort();

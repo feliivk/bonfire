@@ -215,3 +215,49 @@ async fn a_new_setting_does_not_overwrite_hand_edits() {
     }
     engine.shutdown().await;
 }
+
+/// Deleting is the only thing that takes away a whole world with all its backups.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_server_takes_only_its_own() {
+    let (origin, home) = (Origin::start(0, Duration::ZERO).await, Folder::new("delete"));
+    let engine = open(&home.0, &origin).await.unwrap();
+    let (keep, gone) = (installed(&engine, basic("Keep")).await, installed(&engine, basic("Gone")).await);
+    let copies = |id: &str| -> Vec<String> {
+        let all = std::fs::read_dir(home.0.join("copias").join(id)).into_iter().flatten().flatten();
+        let mut names: Vec<String> = all.map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    };
+    let level = |id: &str| text(home.0.join("servidores").join(id).join("servidor/world/level.dat"));
+    for id in [&keep, &gone] {
+        put(&engine.server_folder(id).unwrap(), "world/level.dat", id.as_str());
+        engine.backup(id).await.unwrap();
+        engine.backup(id).await.unwrap();
+    }
+    let (kept, both) = (copies(&keep), copies(&gone));
+    assert_eq!((kept.len(), both.len()), (2, 2));
+
+    // While it is on, nothing of it is touched.
+    engine.start(&gone).await.unwrap();
+    until(&engine, "it turns on", |s| s.servers.iter().any(|v| v.id == gone && v.phase == Phase::On)).await;
+    let error = engine.delete(&gone).await.unwrap_err().to_string();
+    assert!(error.contains("Turn off the server"), "{error}");
+    assert_eq!((level(&gone), copies(&gone)), (gone.clone(), both.clone()));
+    engine.stop(&gone).await.unwrap();
+    // It writes it down after everything else, and only then are its files let go.
+    until(&engine, "it turns off", |s| s.servers.iter().any(|v| v.id == gone && v.events[0].what == What::Off)).await;
+
+    // A backup goes on its own, and once it is gone deleting it again is no failure.
+    for _ in 0..2 {
+        engine.delete_backup(&gone, &both[0]).await.unwrap();
+        assert_eq!((copies(&gone), view(&engine, &gone).backups.len()), (both[1..].to_vec(), 1));
+    }
+    assert_eq!(level(&gone), gone);
+
+    engine.delete(&gone).await.unwrap();
+    assert!(!home.0.join("servidores").join(&gone).exists() && !home.0.join("copias").join(&gone).exists());
+    assert_eq!(engine.snapshot().servers.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), [&keep]);
+    assert_eq!((level(&keep), copies(&keep)), (keep.clone(), kept));
+    assert!(engine.delete(&gone).await.is_err(), "there is no such server any more");
+    engine.shutdown().await;
+}
